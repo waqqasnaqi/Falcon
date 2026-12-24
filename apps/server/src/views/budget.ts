@@ -58,8 +58,8 @@ export async function readBudget(tx: Tx, planId: string, filter: BudgetFilter, {
     const gap = t.estimate === null ? 0 : Number(t.estimate) - Number(t.forecast);
     return !filter.show || (filter.show === 'missing' ? t.missing : filter.show === 'recorded' ? t.actual !== null : filter.show === 'over' ? gap > 0 : gap < 0);
   };
-  const inside = filter.group ? withInside(groups, filter.group) : undefined;
-  const kept = rows.filter((r) => (!inside || (r.groupId && inside.has(r.groupId))) && matches(r));
+  const inside = filter.group ? new Set(filter.group.flatMap((id) => (id === 'none' ? [] : [...withInside(groups, id)]))) : undefined;
+  const kept = rows.filter((r) => (!inside || (r.groupId ? inside.has(r.groupId) : r.kind === 'rest' && filter.group!.includes('none'))) && matches(r));
   const top = Math.min(...kept.map((r) => r.depth));
   const inPlan = budget && worth(budget.currency).mul(budget.amount);
   return {

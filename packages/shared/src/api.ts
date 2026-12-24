@@ -1,9 +1,10 @@
-import type { Access } from './access.ts';
+import type { Access, Level, Page, Permission, RoleGrant } from './access.ts';
+import type { CostSplit, DatePreset } from './schemas.ts';
 
 export type Session = { state: 'setup' } | { state: 'signed-out' } | { state: 'signed-in'; username: string; access: Access; /** For themselves, or for others if they manage leave. */ canBookLeave: boolean };
 export interface PlanSummary { id: string; name: string; currency: string; startDate: string; endDate: string; status: string; committed: boolean; revision: number; lineCount: number; sponsor: string; manager: string; department: string; notes: string }
 /** `costs.budget` is in the plan's own currency. */
-export interface PlansView { plans: (PlanSummary & { costs?: { budget: string | null } })[]; total: number; departments: string[]; currencies: string[] }
+export interface PlansView { plans: (PlanSummary & { costs?: { budget: string | null } })[]; total: number; departments: string[]; sponsors: string[]; managers: string[]; currencies: string[] }
 /** Money, in the plan currency. The server removes any `cost`, `costs` or `rates` field unless the user has "view-costs". */
 export interface Costs { total: string; months: Record<string, string> }
 export interface LineView {
@@ -19,10 +20,10 @@ export interface LineView {
 export interface CostItemView { id: string; name: string; amount: string; currency: string; quantity: string; unit: 'month' | 'year' | 'once'; yearlyIncrease: string; costGroupId: string | null; total: string }
 export interface CostGroupView { id: string; name: string; parentId: string | null }
 export interface MoneyValue { amount: string; currency: string }
-export interface ProjectView { plan: PlanSummary; costGroups: CostGroupView[]; months: string[]; workstreams: string[]; archivedCount: number; lines: LineView[]; costs?: Costs }
+export interface ProjectView { plan: PlanSummary; costGroups: CostGroupView[]; months: string[]; workstreams: string[]; teams: Choice[]; archivedCount: number; lines: LineView[]; costs?: Costs }
 export interface RateView { id: string; startDate: string; amount: string; currency: string; unit: string }
 export interface RoleView { id: string; name: string; grade: number; typeId: string; type: string; rates?: RateView[] }
-export interface CatalogueView { plan: PlanSummary; roleTypes: { id: string; name: string }[]; roles: RoleView[]; teams: { id: string; name: string; organisationTeamId: string | null; roles: { roleId: string; roleName: string; quantity: string }[] }[]; /** Empty for people who cannot open Capacity. */ organisationTeams: { id: string; name: string }[]; exchange: { currency: string; value: string }[] }
+export interface CatalogueView { plan: PlanSummary; roleTypes: { id: string; name: string }[]; roles: RoleView[]; teams: { id: string; name: string; organisationTeamId: string | null; roles: { roleId: string; roleName: string; quantity: string }[] }[]; /** Empty for people who cannot open Capacity. */ organisationTeams: { id: string; name: string }[]; exchange: { currency: string; value: string }[]; /** Ids of what the filters leave. */ shown: { teams: string[]; roles: string[] } }
 export interface MilestoneView { id: string; name: string; targetDate: string; status: string; ownerId: string | null; ownerName: string | null; lineId: string | null; lineName: string | null; workstream: string | null; notes: string; overdue: boolean }
 export interface MilestonesView { plan: PlanSummary; milestones: MilestoneView[]; total: number; lines: { id: string; name: string; workstream: string }[]; owners: { id: string; name: string }[] }
 /** The server removes `contact` unless the user has "view-contacts". */
@@ -31,12 +32,23 @@ export interface PeopleView { people: PersonView[]; total: number; types: { id: 
 export interface PersonName { id: string; name: string; active: boolean }
 export interface VersionView { id: string; name: string; createdAt: string; createdBy: string; lineCount: number }
 /** Entries about rates carry their detail in `costs`, so it is hidden with all other money. */
-export interface HistoryEntry { id: string; at: string; username: string; record: string; label: string; action: string; changes?: Record<string, unknown>; costs?: Record<string, unknown> }
-export interface HistoryView { plan: PlanSummary; versions: VersionView[]; entries: HistoryEntry[]; users: string[]; records: string[] }
+export interface HistoryEntry { id: string; at: string; username: string; record: string; label: string; action: string; changes?: Record<string, unknown>; costs?: Record<string, unknown>; /** The plan it belongs to, where the page covers more than one. */ plan?: string }
+export interface HistoryView { plan: PlanSummary; versions: VersionView[]; entries: HistoryEntry[]; users: string[]; records: string[]; actions: string[] }
+/** Every change in the workspace, including those that belong to no plan. */
+export interface WorkspaceHistoryView { entries: HistoryEntry[]; total: number; users: string[]; records: string[]; actions: string[]; plans: Choice[] }
 export interface ExplanationRow { month: string; from: string; to: string; team: string; role: string; workingDays: number; dailyRate: string; quantity: string; allocation: string; fx: string; amount: string }
 export interface Explanation { people: ExplanationRow[]; peopleTotal: string; other: { month: string; name: string; /** 0 unless it is charged by the month. */ days: number; daysInMonth: number; amount: string }[]; otherTotal: string }
-export interface UserView { id: string; username: string; active: boolean; superAdmin: boolean; groupIds: string[]; personId: string | null; personName: string | null }
-export interface UsersView { users: UserView[]; groups: { id: string; name: string; roles: string[] }[] }
+export interface UserView { id: string; username: string; active: boolean; superAdmin: boolean; groupIds: string[]; personId: string | null; personName: string | null; lastSignIn: string | null }
+export interface AccessRoleView extends RoleGrant { id: string; name: string; /** Groups that include it. */ groups: string[] }
+export interface AccessGroupView { id: string; name: string; roleIds: string[]; members: number }
+export interface UsersView { users: UserView[]; total: number; groups: AccessGroupView[]; roles: AccessRoleView[] }
+/** What the reader may do, and which of their groups allows it. */
+export interface OwnAccessView { username: string; person: string | null; superAdmin: boolean; groups: { name: string; roles: string[] }[]; pages: { page: Page; level: Level; from: string[] }[]; permissions: { permission: Permission; from: string[] }[] }
+export interface WorkspaceView { timeZone: string; startMonth: number; timeZones: string[]; /** Plans with a yearly rate, whose costs follow the financial year. */ yearlyPlans: number; types: (Choice & { people: number; plans: number })[] }
+/** What a named date range means today. */
+export interface DateRangeView { key: DatePreset; from: string; to: string }
+export interface DatesView { ranges: DateRangeView[]; startMonth: number }
+export interface PlanSettingsView { plan: PlanSummary; hoursPerDay: string; /** 'standard', 'own' or the id of a country. */ calendar: string; weekend: number[]; holidays: { date: string; name: string }[]; calendars: (Choice & { weekend: number[]; holidays: number })[] }
 export interface SafetyCopy { name: string; at: string; reason: string; size: number }
 export interface BackupView { copies: SafetyCopy[]; folder: string }
 export interface RestoreReport { from: string; notes: string[]; tables: { name: string; now: number; then: number }[]; historyAdded: number; missingLogins: string[] }
@@ -76,7 +88,8 @@ export interface MemberView { id: string; name: string; type: string; included: 
 export interface OrganisationView { units: (UnitView & { people: number })[]; people: MemberView[]; total: number; types: Choice[]; countries: Choice[]; locations: string[] }
 export interface LeaveTypeView { id: string; name: string; maxDays: number }
 /** `weekend` is the standard calendar's: for sprints, and for everyone without a country. */
-export interface CapacitySettings { weekend: number[]; countries: CountryView[]; /** People who follow the standard calendar. */ withoutCountry: number; sprintDays: number; pastLeaveOpen: boolean; holidays: Holiday[]; types: LeaveTypeView[] }
+export interface CapacitySettings extends CalendarSettings { /** Plans that follow each calendar, by country id or 'standard'. */ followers: Record<string, number> }
+export interface CalendarSettings { weekend: number[]; countries: CountryView[]; /** People who follow the standard calendar. */ withoutCountry: number; sprintDays: number; pastLeaveOpen: boolean; holidays: Holiday[]; types: LeaveTypeView[] }
 export interface HolidayReport { added: number; skipped: { line: string; reason: string }[] }
 /** `detail` is present only on a person's own leave and for people who manage others' leave. */
 export interface LeaveView { id: string; startDate: string; endDate: string; startHalf: boolean; endHalf: boolean; days: number; canEdit: boolean; detail?: { typeId: string; type: string; note: string } }
@@ -109,7 +122,7 @@ export interface BudgetView {
 }
 
 /** One thing to look into, with the page and filters that show it. */
-export interface Attention { kind: string; tone: 'bad' | 'warn'; title: string; detail: string; page: 'project' | 'milestones' | 'resourcing' | 'budget'; search: Record<string, string> }
+export interface Attention { kind: string; tone: 'bad' | 'warn'; title: string; detail: string; page: 'project' | 'milestones' | 'resourcing' | 'budget'; search: Record<string, string | string[]> }
 /** Only the steps the reader can do something about. `left` counts what is missing, where that can be counted. */
 export interface SetupStep { key: 'roles' | 'teams' | 'lines' | 'work' | 'people' | 'budget'; done: boolean; left: number }
 export interface StreamView { name: string; from: string | null; to: string | null; lines: number; delayed: number; atRisk: number; complete: number; milestones: { id: string; name: string; targetDate: string; status: string; overdue: boolean }[] }
@@ -132,3 +145,12 @@ export type SearchKind = 'plan' | 'line' | 'milestone' | 'team' | 'person' | 'or
 export interface SearchResult { id: string; name: string; detail: string; status: string | null; date: string | null; planId: string | null; planName: string | null }
 /** Only kinds with something found, best match first. `more` means there are others that are not listed. */
 export interface SearchView { groups: { kind: SearchKind; results: SearchResult[]; more: boolean }[] }
+
+export interface CostRow { key: string; name: string; detail: string; total: string; cells: string[] }
+/** Values in arrays line up with the periods. */
+export interface CostView {
+  plan: PlanSummary; split: CostSplit; by: 'month' | 'quarter' | 'year'; periods: PeriodView[]; from: string; to: string; costs: { rows: CostRow[]; total: string; cells: string[] };
+  facets: { groups: CostGroupView[]; workstreams: string[]; lines: Choice[]; teams: Choice[]; roles: Choice[]; types: Choice[]; grades: string[]; currencies: string[] };
+}
+/** The lines behind one amount, biggest first. The working is there only when one line is asked for. */
+export interface Breakdown { costs: { total: string; lines: { id: string; name: string; workstream: string; total: string }[]; working?: Explanation; actuals?: { place: string; month: string; amount: string; currency: string; inPlan: string }[] } }

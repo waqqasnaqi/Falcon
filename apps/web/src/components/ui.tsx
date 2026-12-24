@@ -183,6 +183,10 @@ export function Notifications({ children }: { children: ReactNode }) {
   );
 }
 
+/** A table that can be wider than its page. Named and focusable, so it can also be scrolled with the keyboard. */
+export const TableBox = ({ label, children }: { label: string; children: ReactNode }) =>
+  <div role="region" aria-label={label} tabIndex={0} className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">{children}</table></div>;
+
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="max-w-[56ch] py-14"><h2>{title}</h2><div className="mt-1 text-quiet">{children}</div></div>;
 }

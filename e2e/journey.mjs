@@ -27,6 +27,13 @@ const open = async (options = {}) => {
   return page;
 };
 const fill = async (page, values) => { for (const [label, v] of Object.entries(values)) { const f = page.getByLabel(label, { exact: true }); (await f.evaluate((e) => e.tagName)) === 'SELECT' ? await f.selectOption({ label: v }) : await f.fill(v); } };
+/** Ticks values in a filter that takes several. */
+const tick = async (page, label, ...values) => {
+  await page.getByRole('button', { name: new RegExp(`^${label}: `) }).click();
+  for (const v of values) await page.getByRole('menuitemcheckbox', { name: v, exact: true }).click();
+  await page.keyboard.press('Escape');
+};
+const menu = async (page, actions, item) => { await press(page, actions); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
 const press = (page, name) => page.getByRole('button', { name, exact: true }).click();
 const accessible = async (page, name) => {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
@@ -49,7 +56,7 @@ try {
     await admin.getByRole('link', { name: 'My first plan' }).waitFor();
   });
   await step('add a plan manager and a viewer', async () => {
-    await admin.getByRole('link', { name: 'Users' }).click();
+    await admin.getByRole('link', { name: 'Admin' }).click();
     for (const [name, group] of [['maya', 'Plan managers'], ['viewer', 'Plan viewers'], ['rana', 'Resource managers'], ['cara', 'Capacity managers'], ['sam', 'Team members']]) {
       await press(admin, 'Add user');
       await fill(admin, { Username: name, Password: PW });
@@ -114,10 +121,10 @@ try {
     await add('Add anyway');
     await rana.getByText('2 in the directory').waitFor();
     await accessible(rana, 'people');
-    await rana.getByLabel('Employer').selectOption('Acme');
+    await tick(rana, 'Employer', 'Acme');
     await rana.getByText('1 of 2').waitFor();
     assert(rana.url().includes('employer=Acme'));
-    await maya.getByRole('link', { name: 'All plans' }).click();
+    await maya.getByRole('link', { name: 'Plans', exact: true }).click();
     await maya.getByRole('link', { name: 'People' }).click();
     await maya.getByRole('cell', { name: 'Sam Lee' }).first().waitFor();
     assert(!maya.payloads.join().includes('sam@example.com'), 'Plan manager received contact details');
@@ -266,7 +273,7 @@ try {
   });
   await step('book leave, and keep its type and note private', async () => {
     await admin.goto(`${URL_}/users`);
-    await admin.getByRole('row', { name: /^sam/ }).getByRole('button').first().click();
+    await menu(admin, 'Actions for sam', 'Change access');
     await admin.getByLabel('Person in the directory').selectOption({ index: 1 });
     await press(admin, 'Save access');
     const sam = await signIn('sam', {}, 'Leave'), cara = await signIn('cara', {}, 'Leave');
@@ -337,7 +344,7 @@ try {
     await accessible(maya, 'commit-warning');
     await press(maya, 'Cancel');
     await accessible(maya, 'plans');
-    await maya.getByLabel('Status').selectOption('Active');
+    await tick(maya, 'Status', 'Active', 'On Hold');
     await maya.getByRole('link', { name: 'Payments 2027 copy', exact: true }).waitFor({ state: 'detached' });
     await press(maya, 'Clear filters');
     await menu('Payments 2027 copy', 'Delete');
@@ -380,7 +387,7 @@ try {
     await fill(maya, { Budget: '30,000' });
     await accessible(maya, 'set-budget');
     await press(maya, 'Save budget');
-    await maya.getByText('2,500 under').waitFor();
+    await maya.getByText('3,750 under').waitFor();
     for (const [name, inside] of [['Payments'], ['Cards', 'Payments'], ['Fraud', 'Payments']]) {
       await press(maya, 'Add cost group');
       const dialog = maya.getByRole('dialog');
@@ -403,7 +410,7 @@ try {
     await accessible(maya, 'other-cost');
     await press(maya, 'Add cost');
     await maya.getByText('Other costs = AED 1,000.00').waitFor();
-    await maya.getByText('Total AED 28,500.00').waitFor();
+    await maya.getByText('Total AED 27,250.00').waitFor();
     await maya.keyboard.press('Escape');
     // Type an actual; Enter moves down to the next group.
     await maya.goto(`${budgetUrl}?from=2027-04&to=2027-05`);
@@ -449,7 +456,7 @@ try {
     await maya.getByRole('heading', { name: 'Payments 2027', exact: true }).waitFor();
     await maya.getByText('Next milestones').waitFor();
     assert.equal(await maya.getByText('Finish setting up').count(), 0, 'Setup is complete, so the checklist is gone');
-    await maya.getByRole('cell', { name: /Forecast 28.5k/ }).waitFor();
+    await maya.getByRole('cell', { name: /Forecast 27.3k/ }).waitFor();
     await maya.getByText(/Go live, Apr 20, 2027, At Risk/).waitFor();
     await accessible(maya, 'overview');
     await maya.getByLabel('View by').selectOption('quarter');
@@ -458,7 +465,7 @@ try {
     await maya.getByRole('cell', { name: 'Go live', exact: true }).waitFor();
     assert(maya.url().includes('status=At'));
     // Plans can be found by budget.
-    await maya.getByRole('link', { name: 'All plans' }).click();
+    await maya.getByRole('link', { name: 'Plans', exact: true }).click();
     await maya.getByRole('cell', { name: '30,000' }).waitFor();
     await press(maya, 'More filters');
     await maya.getByLabel('Budget from').fill('30,001');
@@ -508,6 +515,63 @@ try {
     await maya.getByRole('cell', { name: 'Board sign-off', exact: true }).waitFor();
     assert.deepEqual(maya.problems, []);
   });
+  await step('split the cost, open any amount, and take the filters to the next tab', async () => {
+    await maya.goto(projectUrl);
+    await maya.getByRole('link', { name: 'Cost', exact: true }).click();
+    await maya.getByLabel('Split by').selectOption({ label: 'Role' });
+    await press(maya, /^Developer, Apr 2027: 21,000/);
+    await maya.getByRole('dialog').getByRole('cell', { name: '1,000.00' }).waitFor();
+    await maya.waitForTimeout(300);
+    await accessible(maya, 'cost-breakdown');
+    await maya.keyboard.press('Escape');
+    await press(maya, 'More filters');
+    await tick(maya, 'Role', 'Developer', 'Tester');
+    await maya.getByRole('cell', { name: 'Other costs' }).waitFor({ state: 'detached' });
+    assert.match(maya.url(), /role=.+role=/);
+    await maya.getByLabel('Dates').selectOption('custom');
+    await maya.getByLabel('From', { exact: true }).fill('2027-04-01'); await maya.getByLabel('From', { exact: true }).press('Enter');
+    await maya.getByLabel('To', { exact: true }).fill('2027-06-30'); await maya.getByLabel('To', { exact: true }).press('Enter');
+    await maya.waitForURL(/to=2027-06-30/);
+    await accessible(maya, 'cost');
+    await maya.getByRole('link', { name: 'Budget', exact: true }).click();
+    await maya.waitForURL(/from=2027-04/);
+    await press(maya, /^Forecast for Cards, Apr 2027: 26,250/);
+    await maya.getByText(/Actuals AED 26,000.50/).waitFor();
+    await maya.waitForTimeout(300);
+    await accessible(maya, 'budget-breakdown');
+    await maya.keyboard.press('Escape');
+    // A new financial quarter is one choice, and says which dates it means.
+    await press(maya, 'Clear filters');
+    await maya.getByLabel('Dates').selectOption('this-quarter');
+    await maya.waitForURL(/dates=this-quarter/);
+    await press(maya, 'Clear filters');
+    assert.deepEqual(maya.problems, []);
+  });
+  await step('a holiday lowers the cost of a plan, and others see it without reloading', async () => {
+    const other = await signIn('admin');
+    await other.clock.install();
+    await other.goto(projectUrl);
+    await other.getByText(/costing AED 27,250/).waitFor();
+    // 5 April is a holiday in the standard calendar, which new plans follow. This plan stops following it.
+    await maya.getByRole('link', { name: 'Settings', exact: true }).click();
+    await maya.getByText('Spring holiday').waitFor();
+    await maya.getByLabel('Holidays and weekend').selectOption('own');
+    await fill(maya, { 'Hours in a working day': '7.5' });
+    await accessible(maya, 'plan-settings');
+    await press(maya, 'Save settings');
+    await maya.getByRole('button', { name: /^Delete Spring holiday/ }).click();
+    await maya.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await maya.getByText('No holidays fall within the plan').waitFor();
+    // It asks every 30 seconds. Moving this page's clock on saves the wait.
+    await other.clock.fastForward(31_000); await other.clock.resume();
+    await other.getByText(/costing AED 28,500/).waitFor();
+    await maya.getByLabel('Holidays and weekend').selectOption({ index: 0 });
+    await press(maya, 'Save settings');
+    await maya.getByText('Spring holiday').waitFor();
+    await maya.goto(projectUrl);
+    await maya.getByText(/costing AED 27,250/).waitFor();
+    assert.deepEqual([...maya.problems, ...other.problems], []);
+  });
   await step('a viewer sees the same plan and never receives a cost', async () => {
     const viewer = await signIn('viewer', { colorScheme: 'dark' });
     await viewer.goto(projectUrl);
@@ -528,28 +592,93 @@ try {
     await viewer.getByRole('link', { name: 'History' }).click();
     await viewer.getByText('Approved').first().waitFor();
     const seen = (await viewer.locator('body').innerText()) + viewer.payloads.filter((p) => !p.includes('"state"')).join();
-    for (const leak of ['27,500', '27500', '22000', '1000', '"costs"', '"rates"', '26000', '30000', 'Fraud licences']) assert(!seen.includes(leak), `Viewer received ${leak}`);
+    for (const leak of ['27,500', '27500', '22000', '26,250', '26250', '21000', '1000', '"costs"', '"rates"', '26000', '30000', 'Fraud licences']) assert(!seen.includes(leak), `Viewer received ${leak}`);
     assert.equal(await viewer.getByRole('button', { name: /^Add/ }).count(), 0);
     assert.deepEqual(viewer.problems, []);
   });
   await step('no page scrolls sideways on a phone', async () => {
     const phone = await signIn('admin', { viewport: { width: 390, height: 844 } });
     const plan = projectUrl.replace(/\/project.*/, '');
-    for (const [name, url] of Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, overview: `${plan}/overview`, project: `${plan}/project`, budget: `${plan}/budget`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, history: `${plan}/history` })) {
+    const pages = Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, history: `${URL_}/history`, settings: `${URL_}/settings`, groups: `${URL_}/users?view=groups`, roles: `${URL_}/users?view=roles`, access: `${URL_}/access`, 'plan-settings': `${plan}/settings`, cost: `${plan}/cost`, overview: `${plan}/overview`, project: `${plan}/project`, budget: `${plan}/budget`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, 'plan-history': `${plan}/history` });
+    const visit = async (phone) => { for (let next; (next = pages.shift());) { const [name, url] = next;
       await phone.goto(url);
       await phone.getByRole('heading', { level: 1 }).waitFor();
       assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${name} scrolls sideways`);
       await accessible(phone, `phone-${name}`);
-    }
+    } };
+    // Three pages at a time, sharing one sign-in.
+    const others = await Promise.all([1, 2].map(async () => { const p = await phone.context().newPage(); p.setDefaultTimeout(8000); return p; }));
+    await Promise.all([phone, ...others].map(visit));
     await press(phone, 'Search or add');
     await phone.getByRole('option', { name: 'Add line' }).waitFor();
     await accessible(phone, 'phone-finder');
     await phone.keyboard.press('Escape');
     await phone.goto(`${plan}/project`);
     await press(phone, 'Filters');
-    await phone.getByRole('search').getByLabel('Status').selectOption('Planned');
+    await tick(phone, 'Status', 'Planned');
     await press(phone, 'Clear filters');
     assert.deepEqual(phone.problems, []);
+  });
+  await step('run the workspace: roles, groups, a forgotten password, settings and history', async () => {
+    const boss = await signIn('admin'), dialog = boss.getByRole('dialog'), send = (name) => dialog.getByRole('button', { name, exact: true }).click();
+    await boss.goto(`${URL_}/users`);
+    await press(boss, 'Roles');
+    await menu(boss, 'Actions for Plan viewer', 'Copy');
+    await fill(boss, { Name: 'Auditor' });
+    await dialog.getByText('Set single pages').first().click();
+    await dialog.getByLabel('History and versions').selectOption('write');
+    await boss.waitForTimeout(300);
+    await accessible(boss, 'role');
+    await send('Add role');
+    await boss.getByRole('cell', { name: 'Auditor', exact: true }).waitFor();
+    await accessible(boss, 'roles');
+    await press(boss, 'Groups');
+    await press(boss, 'Add group');
+    await fill(boss, { Name: 'Auditors' });
+    await dialog.getByLabel('Auditor').check();
+    await send('Add group');
+    await boss.getByRole('cell', { name: 'Auditors', exact: true }).waitFor();
+    await accessible(boss, 'groups');
+    await press(boss, 'Users');
+    await menu(boss, 'Actions for viewer', 'Change access');
+    await dialog.getByLabel('Plan viewers').uncheck(); await dialog.getByLabel('Auditors').check();
+    await send('Save access');
+    await menu(boss, 'Actions for viewer', 'Reset password');
+    await accessible(boss, 'reset-password');
+    const next = await dialog.getByLabel('New password').inputValue();
+    assert.match(next, /^(\w{4}-){3}\w{4}$/);
+    await send('Reset password');
+    await boss.getByText('Password of viewer reset').waitFor();
+    // The old password is gone, the new one works, and they can see what they may do and why.
+    const viewer = await open();
+    await fill(viewer, { Username: 'viewer', Password: PW }); await press(viewer, 'Sign in');
+    await viewer.getByText('The username or password is not right').or(viewer.getByRole('alert')).first().waitFor();
+    await fill(viewer, { Password: next }); await press(viewer, 'Sign in');
+    await viewer.getByRole('heading', { name: 'Plans', exact: true }).waitFor();
+    await menu(viewer, 'viewer', 'My access');
+    await viewer.getByRole('row', { name: /^History and versions View and change Auditor/ }).waitFor();
+    await accessible(viewer, 'access');
+
+    await boss.getByRole('link', { name: 'Settings', exact: true }).click();
+    await boss.getByLabel('Financial year starts in').selectOption({ label: 'January' });
+    await press(boss, 'Save settings');
+    await boss.getByText('Settings saved').waitFor();
+    await press(boss, 'Add type');
+    await fill(boss, { Name: 'Intern' });
+    await send('Add type');
+    await boss.getByRole('cell', { name: 'Intern', exact: true }).waitFor();
+    await accessible(boss, 'settings');
+    await boss.goto(`${projectUrl.replace(/\/project.*/, '/cost')}?by=quarter`);
+    await press(boss, /^All shown, Q2 .*: 27,250/);
+    await boss.keyboard.press('Escape');
+    await boss.goto(`${URL_}/history`);
+    await tick(boss, 'Plan', 'Outside plans');
+    await boss.getByRole('cell', { name: /Group Auditors added/ }).waitFor();
+    await boss.getByRole('cell', { name: /viewer given a new password/ }).waitFor();
+    await boss.getByText('Financial year starts in month: 4 to 1').waitFor();
+    assert(!boss.payloads.join().includes(next), 'A password came back from the server');
+    await accessible(boss, 'workspace-history');
+    assert.deepEqual([...boss.problems, ...viewer.problems], []);
   });
   await step('export, back up, stop for the weekend, and restore', async () => {
     const boss = await signIn('admin');

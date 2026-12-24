@@ -5,7 +5,7 @@ Condensed from the Falcon functional specification: 80 numbered requirements red
 - Sections 1–3 are the overview and features.
 - Sections 4–5 are the requirements and calculation rules.
 - Section 6 lists what was dropped or replaced.
-- Section 7 records the design decisions, all applied in sections 4–5, and what is still open.
+- Section 7 records the design decisions, all applied in sections 4–5.
 
 ## 1. Overview
 
@@ -77,7 +77,7 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 | --- | --- | --- |
 | R1 | **Sign-in.** Every page and API request is authenticated. Usernames are unique and case-insensitive. Deactivated users are refused on their next request. Users can change their own password, which invalidates the old one. Administrator-set passwords have at least 12 characters. After five failures for a username, sign-in is delayed 30 seconds, doubling to a maximum of 15 minutes; success resets it. The first SuperAdmin is created at setup; failed setup never allows anonymous access. | SR-01, ACC-01, ACC-02, ACC-03, NFR-02 |
 | R2 | **Permissions.** People get roles only through groups. A role gives None, Read or Write for a capability, and can set a different level for a page. It can also include named permissions (listed below). When someone has several roles, the highest level applies to each page. Access is denied by default and enforced on the server, including in exports and search; the interface shows only what is permitted. Changes apply from the next request. Users can view their own access and which group gave it. | SR-02, ACC-03, CAP-02 |
-| R3 | **Administration.** SuperAdmin is set on the account, not through a group; SuperAdmins have full access and manage users, groups and roles. Capability administrators manage settings for their capability and membership of groups whose roles cover only that capability. They cannot edit roles or their own access, and gain no data access from being administrators. A SuperAdmin setting controls whether they can appoint others. The last active SuperAdmin cannot be removed, demoted or deactivated. | ACC-04, ACC-05, ACC-06 |
+| R3 | **Administration.** SuperAdmin is set on the account, not through a group; SuperAdmins have full access. They manage users, groups and roles, set the workspace time zone, financial-year start and worker types, and see every change in one history. They can set a new password for anyone else, which signs that person out everywhere. If no SuperAdmin can sign in, a command on the server sets a new password. The last active SuperAdmin cannot be removed, demoted or deactivated. | ACC-04, ACC-05, ACC-06 |
 
 **Named permissions**
 
@@ -111,19 +111,19 @@ SuperAdmins can change these later.
 | ID | Requirement | Source |
 | --- | --- | --- |
 | R4 | **Validation and deletion.** Invalid changes are rejected with a clear error and nothing is saved; success is shown only after the save. Records in use cannot be deleted: teams, roles, role types, resources with assignment history, cost groups with children or actuals, organisation items and leave types. The last plan cannot be deleted. | SR-03, SR-05, PLAN-11, DATA-01 |
-| R5 | **Audit and versions.** Every change, including permission changes, records who, what and when. Audit entries cannot be edited, and are kept for a set period rather than a set number. Users can save and restore plan versions; restoring keeps the version history. | SR-06, DATA-07, DATA-10 |
+| R5 | **Audit and versions.** Every change, including permission changes, records who, what and when. Audit entries cannot be edited, and are kept for good. Each plan shows its own history, and SuperAdmins see everything, in plans and outside them. Users can save and restore plan versions; restoring keeps the version history. | SR-06, DATA-07, DATA-10 |
 | R6 | **Concurrent editing.** Edits to different fields are merged. A same-field conflict is rejected without overwriting, and the user is asked to reload and reapply. If a save fails, the user can download the unsaved work. Open plans refresh periodically, but never during a field edit or open dialog. | DATA-02, DATA-03 |
 | R7 | **Search and filters.** Every list, chart, grid and report uses the same filter bar, following the filter rules and table below. Plan has global search, recent pages and quick add, limited to what the user may access. | SR-04, PLAN-19 |
 | R8 | **Exports.** Excel only, from every page, easy to read and with a summary. This includes the overview (cost by month, quarter and year, plus manpower), cost groups, own leave, and capacity by day, sprint, month or quarter. Exports respect the filters in use and state them in the file. | FIN-12, FIN-13, CAP-05, CAP-19 |
-| R9 | **Backup, restore and migration.** A SuperAdmin can export and, after confirmation, restore Plan and Team Capacity data, together or separately. Backups include the people directory but exclude logins, permissions and credentials. Migration matches existing plan resources and Team Capacity users by employee ID or email; uncertain matches go to an administrator for review and are never merged automatically. Failures, corrupt data and incomplete exports are reported, never hidden or replaced with sample data. Schema-version-1 workspaces are upgraded with calculated costs preserved and obsolete vacancy records removed. Existing actuals are kept as whole-plan actuals. Plan and milestone statuses that differ from the new lists are mapped, with the mapping approved by a SuperAdmin. | DATA-04, DATA-05, DATA-06, DATA-08, DATA-11, NFR-03 |
-| R10 | **People and calendars.** One shared directory holds each person once: name, type, status and dates, with optional employee, employer, contact and location details. A login is optional and linked to the person. Plan assignments and Team Capacity allocations both refer to the directory but remain separate records. Contact details are visible only with permission. Plan and Team Capacity keep separate calendars. One workspace fiscal year (default April–March) sets quarters and years throughout; the leave year is separate. Both default to Saturday/Sunday weekends. Plan defaults: eight hours a day, no holidays. Team Capacity defaults: January leave year, past edits restricted, ten-day sprints. | SR-07, NFR-04, PLAN-01, CAP-01 |
+| R9 | **Backup, restore and migration.** A SuperAdmin can export and, after confirmation, restore Plan and Team Capacity data together. Backups include the people directory but exclude logins, permissions and credentials. Migration matches existing plan resources and Team Capacity users by employee ID or email; uncertain matches go to an administrator for review and are never merged automatically. Failures, corrupt data and incomplete exports are reported, never hidden or replaced with sample data. Schema-version-1 workspaces are upgraded with calculated costs preserved and obsolete vacancy records removed. Existing actuals are kept as whole-plan actuals. Plan and milestone statuses that differ from the new lists are mapped, with the mapping approved by a SuperAdmin. | DATA-04, DATA-05, DATA-06, DATA-08, DATA-11, NFR-03 |
+| R10 | **People and calendars.** One shared directory holds each person once: name, type, status and dates, with optional employee, employer, contact and location details. A login is optional and linked to the person. Plan assignments and Team Capacity allocations both refer to the directory but remain separate records. Contact details are visible only with permission. Holidays and weekends are entered once, in Team Capacity: a standard calendar and one for each country. A plan follows one of them (the standard calendar by default) or keeps its own, so a holiday lowers both capacity and cost. Hours in a working day are set for each plan (default eight) and turn hourly rates into daily costs. One workspace fiscal year (default April–March) sets quarters and years throughout. Weekends default to Saturday and Sunday. Team Capacity defaults: past edits restricted, ten-day sprints. | SR-07, NFR-04, PLAN-01, CAP-01 |
 
 **Filter rules**
 
 - **Combining:** several values in one filter widen the results; different filters narrow them.
 - **Dates:** presets (today, this month, quarter, financial year, PI, sprint) or a custom range. Records show if they overlap the range; costs, demand and capacity count only the part inside it.
 - **Consistent results:** filters apply to rows, totals, charts, drill-downs and exports alike.
-- **Easy to use:** active filters are always visible and can be removed singly or all at once. They carry over between tabs where relevant, and are kept in the page address for sharing. Users can save named filter sets.
+- **Easy to use:** active filters are always visible and can be removed singly or all at once. They carry over between tabs where relevant, and are kept in the page address, so a filtered view can be shared or bookmarked.
 - **Private by design:** filters never reveal hidden data. Cost filters need View rates and costs; leave type needs Manage others' leave, except on a person's own leave.
 
 **Filters by view**
@@ -131,7 +131,7 @@ SuperAdmins can change these later.
 | View | Dates | People and teams | Cost and other |
 | --- | --- | --- | --- |
 | Plans | Plan dates | Sponsor, manager, department | Status, Committed, currency, budget range |
-| Project plan and timeline | Line dates | Delivery team | Workstream, status, cost group, category, module, cost range, archived |
+| Project plan and timeline | Line dates | Delivery team | Workstream, status, cost group, cost range, archived |
 | Milestones | Target date, overdue | Owner | Status, workstream, linked line |
 | Delivery teams, roles and rates | Rate effective date | Delivery team, linked organisation team, role, role type, grade | Rate range, currency |
 | Resourcing | Assignment dates | Person, person type and status, employer, location, delivery team, role, role type, grade | Filled, vacant or over-allocated; Committed |
@@ -151,7 +151,7 @@ Cost cannot be filtered by named person, because it is calculated from role rate
 | ID | Requirement | Source |
 | --- | --- | --- |
 | R11 | **Plans.** Create, select, edit, duplicate and delete. A plan has a name, currency, dates (maximum 120 months) and status (Draft, Active, On Hold, Closed). New and duplicated plans start as Draft. A new plan copies setup only: roles, rates, teams, cost groups, resource assignments and configuration. People are referenced, never copied. A duplicate also copies work, costs and milestones, but not actuals. Neither copies audit or versions. Each plan has a Committed setting, separate from its status and off by default; changing it needs permission and is audited. The selected plan is per user and part of the page address, so plans can be linked to and one user's choice never affects another's. A new workspace starts with "My first plan" in AED (FX rate 1) for the current calendar year. | PLAN-01, PLAN-02, PLAN-03, PLAN-04 |
-| R12 | **Project lines.** Name, workstream, dates within the plan, and status (Not Started, Planned, In Progress, At Risk, Complete, Delayed, Cancelled); optional cost group, category, module and description. Edit inline, duplicate, delete, archive and restore. Bulk-change dates or cost group, keeping existing overrides. Duplicating copies assignments and cost items. Deleting removes them but keeps linked milestones, unlinked. | PLAN-05, PLAN-06, PLAN-07, PLAN-08 |
+| R12 | **Project lines.** Name, workstream, dates within the plan, and status (Not Started, Planned, In Progress, At Risk, Complete, Delayed, Cancelled); optional cost group and description. Edit inline, duplicate, delete, archive and restore. Bulk-change dates or cost group, keeping existing overrides. Duplicating copies assignments and cost items. Deleting removes them but keeps linked milestones, unlinked. | PLAN-05, PLAN-06, PLAN-07, PLAN-08 |
 | R13 | **Milestones.** Name, target date within the plan and status (Planned, At Risk, Achieved, Missed); optional owner, notes and linked line. Linked milestones appear on the timeline. | PLAN-09 |
 | R14 | **Delivery teams and roles.** A delivery team is a set of roles with quantities (fractions allowed), each role once. It can link to one organisation team; an organisation team can have many linked delivery teams. The link is optional and does not assign people. Roles have a grade (5–12) and a configurable type (default FTE, Flexi, Contract), shared with people. | PLAN-10 |
 | R15 | **Assign delivery teams to lines.** By allocation percentage, with optional cost-group override and cost exclusion. Demand is role quantity × allocation. Loading above 100% in a month is highlighted, not blocked. | PLAN-12 |
@@ -229,6 +229,11 @@ In the sprint formula, "working days" must exclude weekends only. Holidays are s
 | Separate plan resources and Team Capacity people (part of SR-07, NFR-04, PLAN-13) | Replaced by one people directory (D1) | Shows over-allocation across plans; lets demand be compared with capacity |
 | Direct grants, panel-level access and capability limits (part of SR-02, ACC-04 and section 2) | Replaced by group roles and named permissions (D3). Existing access is converted to groups; a SuperAdmin reviews every difference before go-live, and nobody gains access automatically | Makes it clear why someone has access |
 | Rate end dates and overlap checks (part of FIN-03) | Replaced by a start date only | Gaps already fall back to the previous rate, so results are the same for valid data |
+| Category and module on lines (part of PLAN-05) | Dropped | Workstream and cost group already sort lines, and nothing reported on these |
+| Capability administrators (ACC-05, ACC-06) | Dropped: SuperAdmins manage access | Roles already allow settings pages to be handed over, so a second kind of administrator added rules without a new ability |
+| Restoring Plan and Team Capacity separately (part of DATA-06) | Dropped: a backup is restored whole | They share people, teams and calendars, so half a restore would leave links to things that are gone |
+| Saved filter sets (part of SR-04) | Dropped | A filtered page is its own address, so a bookmark does the same |
+| Separate Plan and Team Capacity calendars (part of NFR-04) | Replaced: plans follow a Capacity calendar, or keep their own if they need to | Entering each holiday twice meant one of the two was wrong |
 
 ## 7. Decisions
 
@@ -243,7 +248,7 @@ All are agreed and applied. The right-hand column shows what was adopted.
 | D5 | **Sick leave is visible to colleagues.** Leave types appear in the team views, which may expose health information. | Show colleagues "Away"; limit type and notes to the person and authorised administrators. |
 | D6 | **Variance is undefined.** The plan has one budget and monthly actuals, with no monthly budget or actuals by cost group. | Define variance as actual against forecast by period, and estimate at completion against total budget. Record actuals by cost group. Applied in R20, R22 and section 5. |
 | D7 | **Changing currency rewrites recorded actuals.** | Store original amount and currency; convert for display. |
-| D8 | **Audit is editable and capped,** so older evidence disappears. | Append-only, with a time-based retention period. |
+| D8 | **Audit is editable and capped,** so older evidence disappears. | Append-only, and kept for good. Applied in R5. |
 | D9 | **The active plan is stored on the workspace,** so one user's selection could switch everyone's. | Make it per user and put the plan in the URL. |
 | D10 | **Closing a PI locks overlapping leave,** which blocks late sick-leave corrections and may lock leave spanning an open PI. | Snapshot capacity at closure and leave the leave records editable under normal rules. |
 | D11 | **The 60-day limit blocks parental and long-term leave.** | Make the maximum configurable by leave type. |
@@ -252,10 +257,6 @@ All are agreed and applied. The right-hand column shows what was adopted.
 | D14 | **Which plans count towards a person's total allocation?** Counting drafts and duplicates would create false over-allocation. | **Agreed: the current plan plus Committed plans only.** Applied in R11 and R16. |
 | D15 | **What does variance compare actuals with?** A live forecast moves when the plan is edited; a saved baseline does not. | **Agreed: the live forecast.** Applied in R22. Past variances can therefore change after a period closes. |
 | D16 | **Plan and milestone statuses, and what a duplicate includes, were not defined.** | **Agreed:** the status lists in R11 and R13; duplicates include milestones but not actuals. |
-
-**Open question**
-
-1. How long should audit records be kept?
 
 **Still missing from the specification**
 
@@ -269,4 +270,4 @@ All are agreed and applied. The right-hand column shows what was adopted.
 - **Access:** User (login, → Person), Group (→ Access roles), Access role (capability and page levels, named permissions)
 - **Plan:** Plan → Project line → Team assignment, Cost item; Milestone; Cost group (tree); Role → Rate; Delivery team (→ optional Organisation team) → Role quantity; Resource assignment (→ Person); Monthly actual (→ Cost group or whole plan); Version
 - **Team Capacity:** Portfolio → Area → Organisation team; Capacity profile (→ Person) → Team allocation (dated); Leave (→ Person), Leave type; PI → Sprint → Person override
-- **Shared:** Person, Calendar (weekends, holidays), Audit entry, Saved filter
+- **Shared:** Person, Calendar (weekends, holidays), Audit entry

@@ -21,7 +21,7 @@ interface Snapshot { schema: 1; settings: Row; holidays: Row[]; roles: Row[]; te
 export async function takeSnapshot(tx: Tx, planId: string): Promise<Snapshot> {
   const all = (table: 'plan_holiday' | 'role' | 'delivery_team' | 'delivery_team_role' | 'project_line' | 'line_team' | 'milestone' | 'cost_group') =>
     tx.selectFrom(table).selectAll().where('plan_id', '=', planId).execute() as Promise<Row[]>;
-  const settings = await tx.selectFrom('plan').select(['name', 'currency', 'start_date', 'end_date', 'hours_per_day', 'weekend', 'sponsor', 'manager', 'department', 'notes']).where('id', '=', planId).executeTakeFirst();
+  const settings = await tx.selectFrom('plan').select(['name', 'currency', 'start_date', 'end_date', 'hours_per_day', 'weekend', 'own_calendar', 'country_id', 'sponsor', 'manager', 'department', 'notes']).where('id', '=', planId).executeTakeFirst();
   if (!settings) throw notFound('plan');
   const extra: Record<string, unknown> = {};
   for (const part of parts.values()) extra[part.key] = await part.read(tx, planId);
@@ -91,7 +91,8 @@ export const restoreVersion = (db: Db, actor: Actor, planId: string, versionId: 
   for (const part of parts.values()) await part.clear?.(tx, planId);
   for (const table of ['milestone', 'line_team', 'project_line', 'delivery_team_role', 'delivery_team', 'role', 'plan_holiday', 'cost_group'] as const) await tx.deleteFrom(table).where('plan_id', '=', planId).execute();
   const snapshot = version.snapshot as Snapshot;
-  await tx.updateTable('plan').set(snapshot.settings).where('id', '=', planId).execute();
+  // Versions saved before plans could follow a calendar in Capacity had their own.
+  await tx.updateTable('plan').set({ own_calendar: true, country_id: null, ...snapshot.settings }).where('id', '=', planId).execute();
   await writeSnapshot(tx, planId, { ...snapshot, costGroups: groupsAfterRestore(snapshot.costGroups ?? [], groupsNow, needed) }, (id) => id);
   return { entries: [{ record: 'version', recordId: versionId, label: version.name, action: 'restore' }], result: undefined };
 }, confirmed);

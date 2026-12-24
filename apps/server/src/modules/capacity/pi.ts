@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { WorkCalendar, generateSprints, isWeekend, reachOverWeekends, toDay, toIso } from '@falcon/engine';
-import { overrideFields, piFields, sprintFields, wholePi, type CapacitySettings, type PiField, type PiView, type PisView, type newPi } from '@falcon/shared';
+import { overrideFields, piFields, sprintFields, wholePi, type CalendarSettings, type PiField, type PiView, type PisView, type newPi } from '@falcon/shared';
 import { applyChanges, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound, parse } from '../../errors.ts';
@@ -21,7 +21,7 @@ export async function getPis(db: Db | Tx): Promise<Pi[]> {
     sprints: (sprints.get(p.id) ?? []).map((s) => ({ id: s.id, name: s.name, startDate: s.start_date, endDate: s.end_date, activeCapacity: numberOr(s.active_capacity) })) }));
 }
 /** PIs with sprints as capacity counts them: reaching over a weekend that some country works. */
-export async function getWorkedPis(tx: Tx, settings: CapacitySettings): Promise<Pi[]> {
+export async function getWorkedPis(tx: Tx, settings: CalendarSettings): Promise<Pi[]> {
   const of = calendarsOf(settings), standard = of(null), countries = settings.countries.map((c) => of(c.id));
   const works = (day: number) => countries.some((c) => !isWeekend(c, day));
   return (await getPis(tx)).map((p) => ({ ...p, sprints: reachOverWeekends(p.sprints.map((s) => ({ s, from: toDay(s.startDate), to: toDay(s.endDate) })), toDay(p.endDate), standard, works).map(({ s, to }) => ({ ...s, endDate: toIso(to) })) }));
@@ -29,12 +29,12 @@ export async function getWorkedPis(tx: Tx, settings: CapacitySettings): Promise<
 export async function getOverrides(db: Db | Tx) {
   return (await db.selectFrom('sprint_override').selectAll().execute()).map((o) => ({ sprintId: o.sprint_id, personId: o.person_id, allocation: numberOr(o.allocation), adjustment: numberOr(o.adjustment), reason: o.reason }));
 }
-const standard = (p: { startDate: string; endDate: string }, s: CapacitySettings) => {
+const standard = (p: { startDate: string; endDate: string }, s: CalendarSettings) => {
   const sprints = generateSprints(p.startDate, p.endDate, s.sprintDays, s.weekend);
   if (sprints.length > 60) throw invalid(`Sprints of ${s.sprintDays} working days would make ${sprints.length} sprints, and a PI can have 60. Shorten the PI, or make sprints longer in Settings.`, { endDate: 'Too many sprints' });
   return sprints;
 };
-const isStandard = (p: Pi, s: CapacitySettings) => { const all = generateSprints(p.startDate, p.endDate, s.sprintDays, s.weekend); return all.length === p.sprints.length && all.every((x, i) => x.startDate === p.sprints[i]!.startDate && x.endDate === p.sprints[i]!.endDate && x.name === p.sprints[i]!.name); };
+const isStandard = (p: Pi, s: CalendarSettings) => { const all = generateSprints(p.startDate, p.endDate, s.sprintDays, s.weekend); return all.length === p.sprints.length && all.every((x, i) => x.startDate === p.sprints[i]!.startDate && x.endDate === p.sprints[i]!.endDate && x.name === p.sprints[i]!.name); };
 
 export async function pisView(db: Db | Tx): Promise<PisView> {
   const [settings, pis, overrides] = [await getSettings(db), await getPis(db), await getOverrides(db)];

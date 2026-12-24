@@ -48,6 +48,12 @@ beforeAll(async () => {
   await made('/api/capacity/holidays', { lines: '2027-04-05, Spring holiday' });
   const country = await made('/api/capacity/countries', { name: 'Egypt', weekend: [5, 6], copyFrom: 'standard' });
   await made('/api/organisation/country', { personIds: [person], countryId: country });
+  // One plan follows the country, and another keeps its own calendar and hours.
+  for (const [name, calendar, hoursPerDay] of [['Follows Egypt', country, '8'], ['On its own', 'own', '7.5']] as const) {
+    const id = await saved(manager('POST', '/api/plans', { name, currency: 'AED', startDate: '2027-01-01', endDate: '2027-12-31' }));
+    expect((await manager('PATCH', `/api/plans/${id}/settings`, { changes: { calendar: { from: 'standard', to: calendar }, ...(hoursPerDay !== '8' && { hoursPerDay: { from: '8', to: hoursPerDay } }) } })).status).toBe(200);
+  }
+  expect((await s.admin('PATCH', '/api/settings', { changes: { timeZone: { from: 'Asia/Dubai', to: 'Asia/Karachi' } } })).status).toBe(200);
   const { types } = (await s.admin('GET', '/api/capacity/settings')).body;
   await made('/api/leave', { personId: person, typeId: types[0].id, startDate: '2027-04-06', endDate: '2027-04-07', endHalf: true, note: '=1+1' });
   const pi = await made('/api/capacity/pis', { name: 'PI 1', startDate: '2027-04-01', endDate: '2027-04-30', activeCapacity: 80 });
@@ -99,7 +105,7 @@ it('restores a backup made before leave and capacity existed', async () => {
     for (const name of added) expect(b.delete(name), name).toBe(true);
     b.set('About', b.get('About')!.filter((r) => !r.some((c) => added.includes(c))));
     const drop = (sheet: string, columns: string[]) => { const rows = b.get(sheet)!; for (const c of columns) { const i = at(rows, c); expect(i, c).toBeGreaterThan(-1); for (const r of rows) r.splice(i, 1); } };
-    drop('Settings', ['Weekend', 'Sprint days', 'Past leave open']); drop('People', ['In capacity', 'Country id', 'Country name']); drop('Teams', ['Organisation team id', 'Organisation team']);
+    drop('Settings', ['Weekend', 'Sprint days', 'Past leave open']); drop('People', ['In capacity', 'Country id', 'Country name']); drop('Plans', ['Own calendar', 'Country id', 'Country name']); drop('Teams', ['Organisation team id', 'Organisation team']);
   });
   const fresh = await start();
   const check = await upload(fresh, 'check', older);
@@ -110,13 +116,25 @@ it('restores a backup made before leave and capacity existed', async () => {
   expect((await fresh.admin('GET', '/api/people')).body.total).toBe(1);
   await fresh.close();
 });
+it('restores a backup made before plans could follow a Capacity calendar', async () => {
+  const older = edit(await download(s, '/api/backup/file'), (b) => {
+    const rows = b.get('Plans')!;
+    for (const c of ['Own calendar', 'Country id', 'Country name']) { const i = at(rows, c); expect(i, c).toBeGreaterThan(-1); for (const r of rows) r.splice(i, 1); }
+  });
+  const fresh = await start();
+  expect((await upload(fresh, 'restore', older)).body.message).toBeUndefined();
+  const settings = (await fresh.admin('GET', `/api/plans/${p.plan}/settings`)).body;
+  // Its costs stay as they were until someone chooses a calendar.
+  expect(settings.calendar).toBe('own');
+  await fresh.close();
+});
 it('restores a backup made before countries existed, with its holidays shared by everyone', async () => {
   const older = edit(await download(s, '/api/backup/file'), (b) => {
     b.delete('Countries');
     b.set('About', b.get('About')!.filter((r) => !r.includes('Countries')));
     const holidays = b.get('Capacity holidays')!, id = at(holidays, 'Country id');
     b.set('Capacity holidays', holidays.filter((r, i) => i === 0 || !r[id]));
-    for (const [sheet, columns] of [['People', ['Country id', 'Country name']], ['Capacity holidays', ['Id', 'Country id', 'Country name']]] as const) for (const c of columns) { const rows = b.get(sheet)!, i = at(rows, c); expect(i, c).toBeGreaterThan(-1); for (const r of rows) r.splice(i, 1); }
+    for (const [sheet, columns] of [['People', ['Country id', 'Country name']], ['Plans', ['Own calendar', 'Country id', 'Country name']], ['Capacity holidays', ['Id', 'Country id', 'Country name']]] as const) for (const c of columns) { const rows = b.get(sheet)!, i = at(rows, c); expect(i, c).toBeGreaterThan(-1); for (const r of rows) r.splice(i, 1); }
   });
   const fresh = await start();
   const check = await upload(fresh, 'check', older);
@@ -190,7 +208,12 @@ it('exports each page with its filters, and hides what the page hides', async ()
   expect(JSON.stringify([...await book(`/plans/${p.plan}/history`, name)])).not.toMatch(/3\.6725|lina@/);
   expect((await book(`/plans/${p.plan}/resourcing?team=${p.team}`)).get('Summary')!.flat()).toContain('Filters: Team: Squad');
   expect((await viewer('GET', '/api/excel/people')).status).toBe(403);
-  for (const path of ['/plans', '/people', '/users', '/workload', ...['project', 'milestones', 'catalogue', 'resourcing', 'history'].map((x) => `/plans/${p.plan}/${x}`)]) {
+  const cost = await book(`/plans/${p.plan}/cost?split=role&kind=people&from=2027-04-01&to=2027-06-30`), view = (await manager('GET', `/api/plans/${p.plan}/cost?split=role&kind=people&from=2027-04-01&to=2027-06-30`)).body;
+  expect(Number(cell([...cost.values()][1]!, 'Total (AED)', view.costs.rows.length + 1))).toBe(Number(view.costs.total));
+  expect(JSON.stringify([...await book('/history?plan=none')])).not.toContain('Card rails');
+  expect((await viewer('GET', `/api/excel/plans/${p.plan}/cost`)).status).toBe(403);
+  expect(JSON.stringify([...await book('/settings')])).toMatch(/Asia\/Karachi.*Flexi/);
+  for (const path of ['/plans', '/people', '/users', '/workload', '/history', ...['project', 'milestones', 'catalogue', 'resourcing', 'history', 'cost', 'budget', 'settings'].map((x) => `/plans/${p.plan}/${x}`)]) {
     const b = await book(path);
     expect([...b.keys()][0], path).toBe('Summary');
     expect(b.size, path).toBeGreaterThan(1);

@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import type { z } from 'zod';
 import { CostModelError, calculateCosts, fromPlace, withInside, type CostModel, type CostTotals, type OnlyGroups, type RateUnit } from '@falcon/engine';
 import { newRate, type Costs, type LineFilter, type RateView, type newRole } from '@falcon/shared';
@@ -28,10 +29,11 @@ export async function loadCostModel(db: Db | Tx, planId: string, filter?: LineFi
   };
 }
 
-/** The groups a filter stands for: one group with everything inside it, or costs in no group. */
-export async function groupsFor(db: Db | Tx, planId: string, group: string | undefined): Promise<OnlyGroups | undefined> {
-  if (!group) return undefined;
-  return group === 'none' ? new Set([null]) : withInside(await getCostGroups(db, planId), group);
+/** The groups a filter stands for: each one with everything inside it, and `none` for costs in no group. */
+export async function groupsFor(db: Db | Tx, planId: string, chosen: string[] | undefined): Promise<OnlyGroups | undefined> {
+  if (!chosen) return undefined;
+  const groups = await getCostGroups(db, planId);
+  return new Set(chosen.flatMap((id) => (id === 'none' ? [null] : [...withInside(groups, id)])));
 }
 
 export const toCosts = (t: CostTotals): Costs => ({ total: t.total.toFixed(2), months: Object.fromEntries([...t.months].map(([m, v]) => [m, v.toFixed(2)])) });
@@ -108,6 +110,8 @@ export const createRole = (db: Db, actor: Actor, planId: string, { rate, ...role
   return { entries: [entry, ...(rate ? [await insertRate(tx, planId, entry.recordId!, rate)] : [])], result: entry.recordId! };
 });
 
+/** Plans with a yearly rate, which cost something else when the financial year moves. */
+export const countYearlyPlans = async (db: Db | Tx) => (await db.selectFrom('rate').select(sql<number>`count(distinct plan_id)`.as('n')).where('unit', '=', 'year').executeTakeFirstOrThrow()).n;
 export async function getRates(db: Db, planId: string): Promise<Map<string, RateView[]>> {
   const rows = await db.selectFrom('rate').select(['id', 'role_id', 'start_date as startDate', 'amount', 'currency', 'unit']).where('plan_id', '=', planId).orderBy('start_date').execute();
   return new Map([...Map.groupBy(rows, (r) => r.role_id)].map(([k, v]) => [k, v.map(({ role_id: _, ...r }) => r)]));

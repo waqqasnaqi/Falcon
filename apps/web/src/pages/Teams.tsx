@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useParams } from '@tanstack/react-router';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useParams, useSearch } from '@tanstack/react-router';
 import { RATE_UNITS, canAccess, hasPermission, type CatalogueView, type RateView, type RoleView } from '@falcon/shared';
-import { api, get, refresh } from '../api.ts';
+import { api, get, refresh, toQuery } from '../api.ts';
+import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Confirm, Dialog, Failed, Field, Form, Loading, RowMenu, saveChanges, useNotify, ExportButton } from '../components/ui.tsx';
 import { date, moneyExact, number } from '../format.ts';
 import { useAccess } from '../session.ts';
@@ -14,12 +15,16 @@ const link = 'text-slate underline decoration-line underline-offset-3 hover:deco
 export function Teams() {
   const { plan: planId } = useParams({ from: '/plans/$plan/teams' });
   const access = useAccess();
-  const view = useQuery({ queryKey: ['catalogue', planId], queryFn: () => get<CatalogueView>(`/plans/${planId}/catalogue`) });
+  const filter = useSearch({ from: '/plans/$plan/teams' });
+  const query = toQuery(filter);
+  const view = useQuery({ queryKey: ['catalogue', planId, query], queryFn: () => get<CatalogueView>(`/plans/${planId}/catalogue?${query}`), placeholderData: keepPreviousData });
   const [open, setOpen] = useState<Open>();
   const notify = useNotify();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { roles, teams, roleTypes, plan, exchange, organisationTeams } = view.data;
+  const { roles, teams, roleTypes, plan, exchange, organisationTeams, shown } = view.data;
+  const shownRoles = roles.filter((r) => shown.roles.includes(r.id)), shownTeams = teams.filter((t) => shown.teams.includes(t.id));
+  const grades = [...new Set(roles.map((r) => String(r.grade)))].sort((a, b) => Number(a) - Number(b)), choices = (list: { id: string; name: string }[]) => list.map((x) => ({ value: x.id, label: x.name }));
   const linked = organisationTeams.length > 0, organisation = new Map(organisationTeams.map((t) => [t.id, t.name]));
   const base = `/plans/${planId}`;
   const showRates = hasPermission(access, 'view-costs');
@@ -39,13 +44,18 @@ export function Teams() {
 
   return (
     <main className="mx-auto grid w-full max-w-[1180px] gap-10 px-6 py-8">
-      <div className="flex items-center justify-between gap-4"><h1>Teams and rates</h1><ExportButton path={`/plans/${planId}/catalogue`} /></div>
+      <div className="flex items-center justify-between gap-4"><h1>Teams and rates</h1><ExportButton path={`/plans/${planId}/catalogue?${query}`} /></div>
+      {roles.length > 0 && <FilterBar filter={filter} fields={[
+        ...(teams.length ? [{ key: 'team', label: 'Delivery team', many: true, options: choices(teams) }] : []), { key: 'role', label: 'Role', many: true, options: choices(roles) }, { key: 'roleType', label: 'Role type', many: true, options: choices(roleTypes) }, { key: 'grade', label: 'Grade', many: true, options: grades },
+        ...(linked ? [{ key: 'organisationTeam', label: 'Organisation team', many: true, more: true, options: [{ value: 'none', label: 'Not linked' }, ...choices(organisationTeams)] }] : []),
+        ...(showRates ? [{ key: 'currency', label: 'Currency', many: true, more: true, options: exchange.map((e) => e.currency) }, { key: 'on', label: 'Rates on', type: 'date' as const, more: true }, { key: 'rateFrom', label: 'Rate from', type: 'number' as const, more: true }, { key: 'rateTo', label: 'Rate to', type: 'number' as const, more: true }] : []),
+      ]} />}
       {canAccess(access, 'plan.rates') && <section>
         <div className="mb-3 flex items-center justify-between"><h2>{showRates ? 'Roles and rates' : 'Roles'}</h2>{editRates && <Button variant={roles.length ? 'plain' : 'main'} onClick={() => setOpen({ kind: 'role' })}>Add role</Button>}</div>
-        {roles.length ? (
+        {roles.length > 0 && !shownRoles.length ? <p className="text-quiet">No roles match these filters.</p> : roles.length ? (
           <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
             <thead><tr><th>Role</th><th className="num">Grade</th><th>Type</th>{showRates && <th>Rates</th>}{editRates && <th><span className="sr-only">Actions</span></th>}</tr></thead>
-            <tbody>{roles.map((r) => (
+            <tbody>{shownRoles.map((r) => (
               <tr key={r.id}><td className="font-medium">{r.name}</td><td className="num">{r.grade}</td><td>{r.type}</td>
                 {showRates && <td>{r.rates?.length ? r.rates.map((x) => { const text = `${x.currency} ${moneyExact(x.amount)} per ${x.unit}`; return <div key={x.id}>{editRates ? <button type="button" className={link} aria-label={`${text}, edit rate for ${r.name}`} onClick={() => setOpen({ kind: 'rate', role: r, rate: x })}>{text}</button> : text} <span className="text-quiet">from {date(x.startDate)}</span></div>; }) : <span className="text-warn">No rate yet, so it cannot be assigned</span>}</td>}
                 {editRates && <td className="num py-1!"><RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Add rate', run: () => setOpen({ kind: 'rate', role: r }) }, { label: 'Edit role', run: () => setOpen({ kind: 'role', role: r }) },
@@ -56,10 +66,10 @@ export function Teams() {
 
       {canAccess(access, 'plan.teams') && <section>
         <div className="mb-3 flex items-center justify-between"><h2>Delivery teams</h2>{editTeams && roles.length > 0 && <Button variant={teams.length ? 'plain' : 'main'} onClick={() => setOpen({ kind: 'team' })}>Add team</Button>}</div>
-        {teams.length ? (
+        {teams.length > 0 && !shownTeams.length ? <p className="text-quiet">No teams match these filters.</p> : teams.length ? (
           <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
             <thead><tr><th>Team</th><th>Roles</th>{linked && <th>Organisation team</th>}<th className="num">People</th>{editTeams && <th><span className="sr-only">Actions</span></th>}</tr></thead>
-            <tbody>{teams.map((t) => <tr key={t.id}><td className="font-medium">{t.name}</td><td>{t.roles.map((r) => `${number(r.quantity)} × ${r.roleName}`).join(', ')}</td>{linked && <td>{organisation.get(t.organisationTeamId ?? '') ?? <span className="text-quiet">Not linked</span>}</td>}<td className="num">{number(t.roles.reduce((n, r) => n + Number(r.quantity), 0).toFixed(2))}</td>
+            <tbody>{shownTeams.map((t) => <tr key={t.id}><td className="font-medium">{t.name}</td><td>{t.roles.map((r) => `${number(r.quantity)} × ${r.roleName}`).join(', ')}</td>{linked && <td>{organisation.get(t.organisationTeamId ?? '') ?? <span className="text-quiet">Not linked</span>}</td>}<td className="num">{number(t.roles.reduce((n, r) => n + Number(r.quantity), 0).toFixed(2))}</td>
               {editTeams && <td className="num py-1!"><RowMenu label={`Actions for ${t.name}`} items={[{ label: 'Edit team', run: () => setOpen({ kind: 'team', team: t }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${t.name}?`, note: 'The roles themselves stay.', path: `${base}/teams/${t.id}` }) }]} /></td>}</tr>)}</tbody></table></div>
         ) : <p className="text-quiet">{roles.length ? 'A delivery team is a set of roles, such as 2 developers and 1 tester.' : 'Add roles first, then combine them into teams.'}</p>}
       </section>}

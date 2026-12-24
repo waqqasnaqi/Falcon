@@ -1,18 +1,19 @@
 import { useCallback, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
-import { canAccess, parseMoney, type BudgetCell, type BudgetRow, type BudgetView, type CostGroupView, type MoneyValue } from '@falcon/shared';
+import { canAccess, parseMoney, type BudgetCell, type BudgetRow, type BudgetView, type CostGroupView, type MoneyValue, type PeriodView } from '@falcon/shared';
 import { api, get, messageOf, refresh, toQuery } from '../api.ts';
 import { ActualCell } from '../components/ActualCell.tsx';
+import { Amount, Breakdown } from '../components/Breakdown.tsx';
 import { groupAndInside, groupOptions } from '../components/costGroups.ts';
 import { CostOutlook } from '../components/CostOutlook.tsx';
 import { FilterBar } from '../components/FilterBar.tsx';
-import { NameCell, PeriodGrid, VIEW_BY } from '../components/PeriodGrid.tsx';
+import { NameCell, PeriodGrid, VIEW_BY, periodLabel } from '../components/PeriodGrid.tsx';
 import { Button, Confirm, Dialog, ExportButton, Failed, Field, Form, Loading, RowMenu, Segments, saveChanges, useNotify } from '../components/ui.tsx';
-import { dateTime, money, moneyExact, monthName, plural } from '../format.ts';
+import { dateRange, dateTime, money, moneyExact, monthName, plural } from '../format.ts';
 import { useAccess } from '../session.ts';
 
-type Open = { kind: 'budget' } | { kind: 'group'; group?: CostGroupView; inside?: string } | { kind: 'delete'; group: CostGroupView };
+type Open = { kind: 'budget' } | { kind: 'group'; group?: CostGroupView; inside?: string } | { kind: 'delete'; group: CostGroupView } | { kind: 'amount'; row: BudgetRow; period?: PeriodView };
 type Second = 'forecast' | 'difference';
 interface Change { place: string; month: string; from: MoneyValue | null; to: MoneyValue | null }
 
@@ -82,8 +83,8 @@ export function Budget() {
       </div>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-6 pt-5 pb-4">
         <FilterBar filter={filter} fields={[
-          VIEW_BY, { key: 'from', label: 'From', all: 'Plan start', options: months }, { key: 'to', label: 'To', all: 'Plan end', options: months },
-          ...(costGroups.length ? [{ key: 'group', label: 'Cost group', options: groupOptions(costGroups) }] : []),
+          VIEW_BY, { key: 'dates', label: 'Dates', type: 'dates', all: 'Whole plan', months },
+          ...(costGroups.length ? [{ key: 'group', label: 'Cost group', many: true, options: [...groupOptions(costGroups), { value: 'none', label: 'None' }] }] : []),
           { key: 'show', label: 'Show', options: [{ value: 'missing', label: 'Missing actuals' }, { value: 'recorded', label: 'With actuals' }, { value: 'over', label: 'Over forecast' }, { value: 'under', label: 'Under forecast' }] },
         ]} />
         <Segments label="Shown under each actual" value={second} onChange={setSecond} options={[['forecast', 'Forecast'], ['difference', 'Difference']]} />
@@ -104,20 +105,21 @@ export function Budget() {
                     { label: 'Add group inside', run: () => setOpen({ kind: 'group', inside: group.id }) }, { label: 'Rename or move', run: () => setOpen({ kind: 'group', group }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', group }) },
                   ]} />}
                 </span></NameCell>
-                <td className={cell} title={moneyExact(total.forecast)}>{money(total.forecast)}</td>
-                <td className={cell} title={total.actual ? moneyExact(total.actual) : undefined}>{total.actual === null ? <Quiet cell={total} rows={rows} r={r} /> : money(total.actual)}</td>
+                <td className={cell}><Amount value={total.forecast} label={`Forecast for ${row.name}`} onClick={() => setOpen({ kind: 'amount', row })} /></td>
+                <td className={cell}>{total.actual === null ? <Quiet cell={total} rows={rows} r={r} /> : <Amount value={total.actual} label={`Actual for ${row.name}`} onClick={() => setOpen({ kind: 'amount', row })} />}</td>
                 <td className={cell} title={total.estimate ? moneyExact(total.estimate) : undefined}>{total.estimate === null ? <Quiet cell={total} rows={rows} r={r} /> : money(total.estimate)}</td>
                 <td className={cell}>{gap === null || total.actual === null ? <span className="text-quiet">–</span> : <Difference value={gap} />}</td>
                 {row.cells.map((c, i) => {
-                  const month = periods[i]!.key, name = `${row.name}, ${monthName(month)} ${month.slice(0, 4)}`;
+                  const month = periods[i]!.key, name = `${row.name}, ${v.by === 'month' ? `${monthName(month)} ${month.slice(0, 4)}` : `${periodLabel(periods[i]!)} ${periods[i]!.group}`}`;
+                  const see = () => setOpen({ kind: 'amount', row, period: periods[i]! });
                   const free = recording && c.state !== 'above' && (!!c.entry || c.actual === null);
                   return (
                     <td key={month} className="border-b border-l border-line px-1 text-right align-middle">
                       {free ? <ActualCell at={`${r}:${i}`} label={`Actual for ${name}${c.missing ? ', missing' : ''}`} {...(c.entry && { entry: c.entry })} shown={c.actual} currency={plan.currency} missing={c.missing}
                         onSave={(from, to) => record([{ place: row.place, month, from, to }])} onPaste={(b) => paste(b, r, i)} onMove={(step) => move(r, i, step)}
                         onBad={(text) => notify({ message: `“${text.slice(0, 40)}” is not an amount. Try 1,200.50, -300 or USD 1,200.`, bad: true })} />
-                        : <span className={`block px-1.5 leading-[26px] ${strong}`} title={c.actual === null ? undefined : moneyExact(c.actual)}>{c.actual === null ? <Quiet cell={c} rows={rows} r={r} month={i} /> : money(c.actual)}</span>}
-                      <span className="block px-1.5 text-[12px] leading-4 text-quiet">{second === 'forecast' ? <span title={moneyExact(c.forecast)}><span className="sr-only">Forecast </span>{money(c.forecast)}</span> : c.variance === null ? <span>{c.actual === null ? '\u00a0' : 'Partly in'}</span> : <Difference value={Number(c.variance)} />}</span>
+                        : <span className={`block px-1.5 leading-[26px] ${strong}`} title={c.actual === null ? undefined : moneyExact(c.actual)}>{c.actual === null ? <Quiet cell={c} rows={rows} r={r} month={i} /> : <Amount value={c.actual} label={`Actual for ${name}`} onClick={see} />}</span>}
+                      <span className="block px-1.5 text-[12px] leading-6 text-quiet">{second === 'forecast' ? <Amount value={c.forecast} label={`Forecast for ${name}`} onClick={see} /> : c.variance === null ? <span>{c.actual === null ? '\u00a0' : 'Partly in'}</span> : <Difference value={Number(c.variance)} />}</span>
                     </td>
                   );
                 })}
@@ -127,11 +129,14 @@ export function Budget() {
         </PeriodGrid>
       )}
       <p className="border-t border-line bg-surface px-6 py-2 text-[13px] text-quiet">
-        {recording ? 'Type an actual in any month, or paste a block of figures from a spreadsheet. '  : canWrite ? 'View by month to record actuals. ' : ''}
+        {recording ? 'Type an actual in any month, or paste a block of figures from a spreadsheet. ' : canWrite ? 'View by month to record actuals. ' : ''}
+        Select a forecast to see what makes it up.{' '}
         {rows.some((r) => r.cells.some((c) => c.missing)) && 'A dashed box is a past month with no actual. '}
         Compared with the live forecast on {dateTime(v.calculatedAt)}, so past differences change when rates, dates or teams change.
       </p>
 
+      {open?.kind === 'amount' && <Breakdown plan={plan} title={open.row.name} when={open.period ? dateRange(open.period.from, open.period.to) : periods.length ? dateRange(periods[0]!.from, periods.at(-1)!.to) : ''} path={`${base}/budget/breakdown`} onClose={() => setOpen(undefined)}
+        question={{ place: open.row.place, from: open.period?.from ?? periods[0]?.from, to: open.period?.to ?? periods.at(-1)?.to }} names={{ plan: 'Whole plan', rest: 'Not in a cost group', ...Object.fromEntries(costGroups.flatMap((g) => [[g.id, g.name], [`${g.id}:rest`, `${g.name}, not in a subgroup`]])) }} />}
       {open?.kind === 'budget' && <Dialog title={whole.budget ? 'Change budget' : 'Set budget'} description="One total for the whole plan." onClose={() => setOpen(undefined)}>
         <Form submit="Save budget" onCancel={() => setOpen(undefined)} action={async ({ amount, currency }) => {
           const from = whole.budget && { amount: whole.budget.amount, currency: whole.budget.currency };
@@ -162,7 +167,7 @@ export function Budget() {
 function Name({ row, planId, linked }: { row: BudgetRow; planId: string; linked: boolean }) {
   // Costs directly inside a group have no filter of their own.
   if (!linked || (row.kind === 'rest' && row.groupId)) return <span className={`truncate ${row.kind === 'rest' ? 'text-quiet' : ''}`}>{row.name}</span>;
-  const search = row.kind === 'plan' ? {} : { group: row.groupId ?? 'none' };
+  const search = row.kind === 'plan' ? {} : { group: [row.groupId ?? 'none'] };
   return <Link to="/plans/$plan/project" params={{ plan: planId }} search={search} title={`See the lines in ${row.name}`} className={`truncate underline decoration-line underline-offset-3 hover:decoration-current ${row.kind === 'rest' ? 'text-quiet' : row.kind === 'plan' ? '' : 'text-slate'}`}>{row.name}</Link>;
 }
 

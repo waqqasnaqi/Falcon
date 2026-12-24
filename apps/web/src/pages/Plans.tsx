@@ -23,7 +23,7 @@ export function Plans() {
   const target = planHome(access);
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { plans, total, departments, currencies } = view.data;
+  const { plans, total, departments, sponsors, managers, currencies } = view.data;
   const close = () => setOpen(undefined);
   const done = async (message: string) => { await refresh(); close(); notify({ message }); };
   return (
@@ -34,9 +34,9 @@ export function Plans() {
       </div>
       <div className="mb-5">
           <FilterBar filter={filter} fields={[
-            { key: 'q', label: 'Search', type: 'search' }, { key: 'status', label: 'Status', options: PLAN_STATUSES }, { key: 'committed', label: 'Committed', options: [{ value: 'yes', label: 'Committed' }, { value: 'no', label: 'Not committed' }] },
-            ...(departments.length ? [{ key: 'department', label: 'Department', options: departments }] : []), ...(currencies.length > 1 ? [{ key: 'currency', label: 'Currency', options: currencies }] : []),
-            { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' },
+            { key: 'q', label: 'Search', type: 'search' }, { key: 'status', label: 'Status', many: true, options: PLAN_STATUSES }, { key: 'committed', label: 'Committed', options: [{ value: 'yes', label: 'Committed' }, { value: 'no', label: 'Not committed' }] },
+            ...(departments.length ? [{ key: 'department', label: 'Department', many: true, options: departments }] : []), ...(managers.length ? [{ key: 'manager', label: 'Manager', many: true, more: true, options: managers }] : []), ...(sponsors.length ? [{ key: 'sponsor', label: 'Sponsor', many: true, more: true, options: sponsors }] : []), ...(currencies.length > 1 ? [{ key: 'currency', label: 'Currency', many: true, options: currencies }] : []),
+            { key: 'dates', label: 'Dates', type: 'dates' },
             ...(budgets ? [{ key: 'budgetFrom', label: 'Budget from', type: 'number' as const, more: true }, { key: 'budgetTo', label: 'Budget to', type: 'number' as const, more: true }] : [])]} />
       </div>
       {!plans.length ? <Empty title={total ? 'No plans match these filters' : 'No plans yet'}>{total ? 'Change or clear the filters to see more.' : 'Plans appear here once a plan manager creates one.'}</Empty> : (

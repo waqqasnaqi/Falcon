@@ -64,10 +64,10 @@ export function Overview() {
 
       {started && <section aria-labelledby="time">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-6 pb-4"><h2 id="time">Work, cost and people over time</h2>
-          <FilterBar filter={filter} fields={[VIEW_BY, { key: 'from', label: 'From', all: 'Plan start', options: months }, { key: 'to', label: 'To', all: 'Plan end', options: months }]} /></div>
+          <FilterBar filter={filter} fields={[VIEW_BY, { key: 'dates', label: 'Dates', type: 'dates', all: 'Whole plan', months }]} /></div>
         {!periods.length ? <p className="border-t border-line bg-surface px-6 py-14 text-quiet">The last month is before the first. Change the filters to see figures.</p> : (
           <PeriodGrid fill label="Work, cost and people by period" first="Workstream" periods={periods} stale={view.isPlaceholderData}>
-            {streams?.map((s) => <tr key={s.name}><NameCell className="h-12 pl-6"><Link to={PAGE.project} params={{ plan: planId }} search={{ workstream: s.name }} title={s.name} className={`block truncate ${link}`}>{s.name}</Link><Condition s={s} /></NameCell>
+            {streams?.map((s) => <tr key={s.name}><NameCell className="h-12 pl-6"><Link to={PAGE.project} params={{ plan: planId }} search={{ workstream: [s.name] }} title={s.name} className={`block truncate ${link}`}>{s.name}</Link><Condition s={s} /></NameCell>
               <BarRow periods={periods} startDate={s.from} endDate={s.to} label={s.lines ? plural(s.lines, 'line') : ''} marks={s.milestones} /></tr>)}
             {v.planMilestones.length > 0 && <tr><NameCell className="h-12 pl-6">{streams ? 'Other milestones' : 'Milestones'}</NameCell><BarRow periods={periods} startDate={null} endDate={null} label="" marks={v.planMilestones} /></tr>}
             {costs && <Pair periods={periods} title={`Cost, ${plan.currency}`} link={costs.actual ? <Link to={PAGE.budget} params={{ plan: planId }} className={link}>Open budget</Link> : undefined}

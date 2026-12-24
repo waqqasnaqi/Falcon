@@ -69,7 +69,7 @@ describe('administration', () => {
   });
   it('keeps an audit trail that nobody can edit', async () => {
     const entries = await s.db.selectFrom('audit_entry').select(['username', 'action']).execute();
-    expect(entries).toContainEqual({ username: 'Admin', action: 'change access' });
+    expect(entries).toContainEqual({ username: 'Admin', action: 'change' });
     await expect(s.db.deleteFrom('audit_entry').execute()).rejects.toThrow(/cannot be changed/);
     await expect(s.db.updateTable('audit_entry').set({ username: 'Someone else' }).execute()).rejects.toThrow(/cannot be changed/);
   });

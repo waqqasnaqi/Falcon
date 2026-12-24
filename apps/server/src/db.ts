@@ -8,7 +8,7 @@ type Timestamp = ColumnType<Date, Date | undefined, Date>;
 type Numeric = ColumnType<string, string | number, string | number>;
 export interface Schema {
   workspace_setting: { only_row: Generated<boolean>; time_zone: Generated<string>; fiscal_start_month: Generated<number>; weekend: Generated<number[]>; sprint_days: Generated<number>; past_leave_open: Generated<boolean> };
-  user_account: { id: Id; username: string; password_hash: string; super_admin: Generated<boolean>; active: Generated<boolean>; created_at: Timestamp; person_id: string | null };
+  user_account: { id: Id; username: string; password_hash: string; super_admin: Generated<boolean>; active: Generated<boolean>; created_at: Timestamp; person_id: string | null; last_sign_in: Date | null };
   session: { token_hash: string; user_id: string; expires_at: Date };
   sign_in_throttle: { username: string; failures: Generated<number>; locked_until: Date | null };
   access_role: { id: Id; name: string };
@@ -18,7 +18,7 @@ export interface Schema {
   access_group: { id: Id; name: string };
   group_role: { group_id: string; role_id: string };
   group_member: { group_id: string; user_id: string };
-  plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp; sponsor: Generated<string>; manager: Generated<string>; department: Generated<string>; notes: Generated<string> };
+  plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp; sponsor: Generated<string>; manager: Generated<string>; department: Generated<string>; notes: Generated<string>; own_calendar: Generated<boolean>; country_id: string | null };
   plan_holiday: { plan_id: string; date: string; name: string };
   worker_type: { id: Id; name: string };
   person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp; in_capacity: Generated<boolean>; country_id: string | null };

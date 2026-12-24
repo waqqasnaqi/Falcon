@@ -1,11 +1,13 @@
 import { periodsIn } from '@falcon/engine';
-import type { BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, OverviewFigures, OverviewView, PeopleView, PeriodView, PlanSummary, PlansView, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
+import { CAPABILITY_NAMES, PAGES, PAGE_NAMES, PERMISSIONS, PERMISSION_NAMES, type Capability, type Page } from '@falcon/shared';
+import type { CostView, PlanSettingsView, WorkspaceHistoryView, WorkspaceView, BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, OverviewFigures, OverviewView, PeopleView, PeriodView, PlanSummary, PlansView, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
 import type { Cell, Column, Sheet, Table, Value } from './excel.ts';
 
 /** Page data has already had hidden fields removed, so a sheet must cope with costs and contacts being absent. */
-export interface ExportContext { filters: Record<string, string | undefined>; timeZone: string; startMonth: number; now: Date; username: string }
+export interface ExportContext { filters: Record<string, string | string[] | undefined>; timeZone: string; startMonth: number; now: Date; username: string }
 
-const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', group: 'Cost group', none: 'Not in a cost group', from: 'From', to: 'To', roleType: 'Role type', leaveType: 'Leave type', on: 'Around', min: 'At least (days)', max: 'At most (days)', pi: 'PI', plan: 'Including plan', when: 'Dates', show: 'Showing', hidden: 'Archived' };
+const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', group: 'Cost group', none: 'Not in a cost group', from: 'From', to: 'To', roleType: 'Role type', leaveType: 'Leave type', on: 'Around', min: 'At least (days)', max: 'At most (days)', pi: 'PI', plan: 'Including plan', when: 'Dates', show: 'Showing', hidden: 'Archived', dates: 'Dates', split: 'Split by', costFrom: 'Cost from', costTo: 'Cost to', rateFrom: 'Rate from', rateTo: 'Rate to' };
+const CHOICE: Record<string, string> = { none: 'None', yes: 'Yes', no: 'No', 'this-year': 'This financial year', sprint: 'Current sprint', pi: 'Current PI' };
 const sentence = (s: string) => { const words = s.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`); return words.charAt(0).toUpperCase() + words.slice(1); };
 const text = (...headers: string[]): Column[] => headers.map((header) => ({ header }));
 const local = (iso: string | Date, timeZone: string) => new Date(iso).toLocaleString('sv-SE', { timeZone }).replace(' ', 'T').slice(0, 16);
@@ -24,7 +26,7 @@ function filterNotes(data: unknown, filters: ExportContext['filters']): string {
   const names = new Map<string, string>();
   const look = (v: unknown): void => { if (Array.isArray(v)) v.forEach(look); else if (v && typeof v === 'object') { const o = v as Record<string, unknown>; if (typeof o.id === 'string' && typeof o.name === 'string') names.set(o.id, o.name); Object.values(o).forEach(look); } };
   look(data);
-  const used = Object.entries(filters).filter(([, v]) => v).map(([k, v]) => `${FILTER[k] ?? sentence(k)}: ${/^\d{4}-\d\d-\d\d$/.test(v!) ? day(v!) : names.get(v!) ?? v}`);
+  const used = Object.entries(filters).filter(([, v]) => v).map(([k, v]) => `${FILTER[k] ?? sentence(k)}: ${[v!].flat().map((x) => (/^\d{4}-\d\d-\d\d$/.test(x) ? day(x) : names.get(x) ?? CHOICE[x] ?? (k === 'dates' ? sentence(x.replace('-', ' ')) : x))).join(', ')}`);
   return used.length ? `Filters: ${used.join('; ')}` : 'No filters, so everything is included';
 }
 const summary = (title: string, data: unknown, c: ExportContext, tables: (Table | false | undefined)[]): Sheet => ({
@@ -131,8 +133,9 @@ export function milestoneSheets(v: MilestonesView, c: ExportContext): Sheet[] {
   ];
 }
 
-export function teamSheets(v: CatalogueView, c: ExportContext): Sheet[] {
-  const roles = new Map(v.roles.map((r) => [r.id, r]));
+export function teamSheets(all: CatalogueView, c: ExportContext): Sheet[] {
+  const v = { ...all, teams: all.teams.filter((t) => all.shown.teams.includes(t.id)), roles: all.roles.filter((r) => all.shown.roles.includes(r.id)) };
+  const roles = new Map(all.roles.map((r) => [r.id, r]));
   const rates = v.roles.some((r) => r.rates);
   const organisation = new Map(v.organisationTeams.map((t) => [t.id, t.name])), linked = organisation.size > 0;
   return [
@@ -165,12 +168,42 @@ export function peopleSheets(v: PeopleView, c: ExportContext): Sheet[] {
   ];
 }
 
+const LEVEL = { none: 'No access', read: 'View', write: 'View and change' };
 export function userSheets(v: UsersView, c: ExportContext): Sheet[] {
-  const groups = new Map(v.groups.map((g) => [g.id, g]));
+  const groups = new Map(v.groups.map((g) => [g.id, g.name])), roles = new Map(v.roles.map((r) => [r.id, r.name]));
+  const pages = Object.keys(PAGES) as Page[];
   return [
-    summary('Users', v, c, [facts('At a glance', [['Users', v.users.length], ['Active', v.users.filter((u) => u.active).length], ['SuperAdmins', v.users.filter((u) => u.superAdmin).length]]),
-      { title: 'Groups', columns: [{ header: 'Group' }, { header: 'Users', kind: 'whole' }, { header: 'Roles' }], rows: v.groups.map((g) => [g.name, v.users.filter((u) => u.groupIds.includes(g.id)).length, g.roles.join(', ')]) }]),
-    { name: 'Users', tables: [{ columns: text('Username', 'Active', 'SuperAdmin', 'Groups', 'Person'), rows: v.users.map((u) => [u.username, u.active ? 'Yes' : 'No', u.superAdmin ? 'Yes' : 'No', u.groupIds.map((g) => groups.get(g)?.name).join(', '), u.personName]) }] },
+    summary('Users', v, c, [facts('At a glance', [['Users listed', v.users.length], ['Active', v.users.filter((u) => u.active).length], ['SuperAdmins', v.users.filter((u) => u.superAdmin).length]]),
+      { title: 'Groups', columns: [{ header: 'Group' }, { header: 'Users', kind: 'whole' }, { header: 'Roles' }], rows: v.groups.map((g) => [g.name, g.members, g.roleIds.map((r) => roles.get(r)).join(', ')]) }]),
+    { name: 'Users', tables: [{ columns: [...text('Username', 'Active', 'SuperAdmin', 'Groups', 'Person'), { header: 'Last sign-in', kind: 'datetime' }], rows: v.users.map((u) => [u.username, u.active ? 'Yes' : 'No', u.superAdmin ? 'Yes' : 'No', u.groupIds.map((g) => groups.get(g)).join(', '), u.personName, u.lastSignIn && local(u.lastSignIn, c.timeZone)]) }] },
+    { name: 'Roles', tables: [
+      { title: 'What each role can open', columns: [{ header: 'Page', width: 30 }, ...text('Area'), ...v.roles.map((r) => ({ header: r.name, width: 18 }))], rows: pages.map((p) => [PAGE_NAMES[p], CAPABILITY_NAMES[PAGES[p] as Capability], ...v.roles.map((r) => LEVEL[r.pages[p] ?? r.capabilities[PAGES[p]] ?? 'none'])]) },
+      { title: 'What each role may also do', columns: [{ header: 'Permission', width: 44 }, ...v.roles.map((r) => ({ header: r.name, width: 18 }))], rows: PERMISSIONS.map((p) => [PERMISSION_NAMES[p], ...v.roles.map((r) => (r.permissions.includes(p) ? 'Yes' : 'No'))]) }] },
+  ];
+}
+export function workspaceHistorySheets(v: WorkspaceHistoryView, c: ExportContext): Sheet[] {
+  return [
+    summary('History', v, c, [facts('At a glance', [['Changes that match', v.total], ['Changes in this file', v.entries.length]]), tally('By person', 'Changed by', v.entries.map((e) => e.username)), tally('By kind', 'What', v.entries.map((e) => sentence(e.record))), tally('By plan', 'Plan', v.entries.map((e) => e.plan ?? 'Outside plans'))]),
+    { name: 'Changes', tables: [{ columns: [{ header: 'When', kind: 'datetime' }, ...text('Who', 'Plan', 'What', 'Name', 'Action'), { header: 'Details', width: 60 }], rows: v.entries.map((e) => [local(e.at, c.timeZone), e.username, e.plan, sentence(e.record), e.label, sentence(e.action), details(e.changes ?? e.costs)]) }] },
+  ];
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const workspaceSheets = (v: WorkspaceView, c: ExportContext): Sheet[] => [
+  summary('Workspace settings', v, c, [facts('Settings', [['Time zone', v.timeZone], ['Financial year starts in', MONTHS[v.startMonth - 1]!]]),
+    { title: 'Worker types', columns: [{ header: 'Type' }, { header: 'People', kind: 'whole', total: true }, { header: 'Plans with such a role', kind: 'whole' }], rows: v.types.map((t) => [t.name, t.people, t.plans]) }]),
+];
+export const planSettingSheets = (v: PlanSettingsView, c: ExportContext): Sheet[] => [
+  summary(`${v.plan.name}: plan settings`, v, c, [planFacts(v.plan), facts('Working time', [['Hours in a working day', { value: Number(v.hoursPerDay), kind: 'number' }], ['Calendar', v.calendar === 'own' ? 'Only for this plan' : v.calendars.find((x) => x.id === v.calendar)?.name], ['Weekend', v.weekend.map((d) => WEEKDAYS[d - 1]).join(', ')]])]),
+  { name: 'Holidays', tables: [{ columns: [{ header: 'Date', kind: 'date' }, { header: 'Holiday', width: 40 }, ...text('Within the plan')], rows: v.holidays.map((h) => [h.date, h.name, h.date >= v.plan.startDate && h.date <= v.plan.endDate ? 'Yes' : 'No']) }] },
+];
+const SPLIT: Record<CostView['split'], string> = { group: 'Cost group', workstream: 'Workstream', line: 'Line', team: 'Delivery team', role: 'Role', grade: 'Grade', type: 'Role type', kind: 'People and other costs' };
+export function costSheets(v: CostView, c: ExportContext): Sheet[] {
+  const { rows, total } = v.costs, detail = rows.some((r) => r.detail), money = (header: string): Column => ({ header, kind: 'money', total: true });
+  return [
+    summary(`${v.plan.name}: cost`, v, c, [facts('At a glance', [['From', { value: v.from, kind: 'date' }], ['To', { value: v.to, kind: 'date' }], [`Cost (${v.plan.currency})`, { value: Number(total), kind: 'money' }]]),
+      { title: `By ${SPLIT[v.split].toLowerCase()}`, columns: [{ header: SPLIT[v.split], width: 38 }, money(`Cost (${v.plan.currency})`), { header: 'Share', kind: 'percent' }], rows: rows.map((r) => [r.name, Number(r.total), Number(total) ? Number((Number(r.total) / Number(total)).toFixed(4)) : null]) },
+      { title: `By ${GROUPED[v.by]}`, columns: [{ header: 'Period' }, money(`Cost (${v.plan.currency})`)], rows: v.periods.map((p, i) => [periodName(p), Number(v.costs.cells[i])]) }]),
+    { name: 'Cost', tables: [{ columns: [{ header: SPLIT[v.split], width: 38 }, ...(detail ? text('Detail') : []), money(`Total (${v.plan.currency})`), ...v.periods.map((p) => money(periodName(p)))], rows: rows.map((r) => [r.name, ...(detail ? [r.detail] : []), Number(r.total), ...r.cells.map(Number)]) }] },
   ];
 }
 

@@ -97,10 +97,10 @@ db/migrations     SQL
 | --- | --- |
 | Shared | `person` (optional `country_id`), `worker_type`, `country` (weekend), `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
 | Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission` |
-| Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `cost_group`, `plan_version` |
+| Plan | `plan` (status, committed, revision, and the calendar it follows), `plan_holiday` (only for a plan with its own calendar), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `cost_group`, `plan_version` |
 | Cost | `rate` (start date only), `cost_item`, `fx_rate`, `budget`, `actual` |
 | Capacity | `holiday` (optional `country_id`), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_record` (figures of a closed PI) |
-| Other | `audit_entry`, `saved_filter` |
+| Other | `audit_entry` |
 
 **Rules the database itself guarantees**
 
@@ -148,7 +148,7 @@ These timings exclude database reads, leave lookups and sending results, so trea
 - **Denied by default:** the server refuses to start if a route has no declared permission.
 - **Fields are removed on the server:** costs, contact details and leave types are never sent to people who cannot see them. This covers search, filters, charts, exports and audit entries.
 - **Immediate changes:** permissions are read on each request, so removing access takes effect straight away.
-- **Sign-in:** passwords hashed with Argon2id. Sessions are stored on the server, with secure, script-inaccessible cookies and protection against cross-site requests. Changing a password ends the user's other sessions.
+- **Sign-in:** passwords hashed with Argon2id. Sessions are stored on the server, with secure, script-inaccessible cookies and protection against cross-site requests. Changing a password ends the user's other sessions, and a SuperAdmin setting one ends them all.
 - **Throttling:** by username, as in R1, plus a limit per network address. Username throttling alone lets someone deliberately delay a colleague's sign-in.
 - **Spreadsheet exports:** text starting with `=`, `+`, `-` or `@` is neutralised, so user-entered text cannot run as a formula.
 - **Single sign-on:** not in scope, but sign-in is isolated so it can be added later.
@@ -160,7 +160,7 @@ These timings exclude database reads, leave lookups and sending results, so trea
 3. If a field has changed, nothing is saved. The user sees both values and can reload and reapply.
 4. The change, its audit entry and the new plan revision are saved together.
 
-Open plans check the revision number every 30 seconds and refresh only when idle. Live co-editing would add complexity that the brief does not ask for.
+Every plan page checks the revision number every 30 seconds and refreshes only when idle. Live co-editing would add complexity that the brief does not ask for.
 
 ## 8. Filters
 
@@ -257,7 +257,7 @@ Decisions made while building it:
 | Versions and copies | Each module adds its own part through `registerPlanPart`. New plan tables must be added to the snapshot | One mechanism serves versions, duplicates and "copy setup from" |
 | People with the same name | Allowed after a confirmation. Employee IDs and emails must be unique | Two people can share a name, but most repeats are mistakes |
 | Contact details | Never written to the audit history, only that they changed | History cannot be edited, so the details could not be erased on request |
-| Directory access | Plan managers read; resource and capacity managers write; others none | The agreed starting roles did not cover the directory. A SuperAdmin role change needs a migration until role editing is built |
+| Directory access | Plan managers read; resource and capacity managers write; others none | The agreed starting roles did not cover the directory. SuperAdmins can change this under Users and access |
 
 ## 16. Third stage: file storage, resourcing, Excel and backup
 
@@ -298,12 +298,10 @@ This covers R23 to R30. The new tables arrive as a second migration, which adds 
 | Teams in a closed PI | Can be renamed but not deleted | The kept figures refer to them |
 | Changing a PI's dates | Standard sprints follow. Sprints with their own dates stay, and the change is refused if one would fall outside | Falcon should not undo someone's arrangement |
 | Deleting a PI | It is really deleted, not hidden, and only without overrides | History still records it |
-| Demand | Work on every working day in the plan's own calendar, not limited to 100% | A team asked for twice its time is what the page has to show |
+| Demand | Work on every working day in the calendar the plan follows, not limited to 100% | A team asked for twice its time is what the page has to show |
 | Unlinked delivery teams | Listed above the grid, with their days | Missing demand looks like spare capacity |
 | Organisation links in a plan | Hidden from people who cannot open Capacity | They belong to Capacity |
 | Older backups | Still restore. The new tables are emptied, with a note first, and leave types stay | Nobody could book leave without types |
-
-**Limits to know about.** Capacity holidays are separate from each plan's calendar, which drives cost; keep both up to date.
 
 Measured with 1,000 people in 50 teams and 3,000 bookings: capacity by sprint 0.08 s, 92 days by day 0.12 s, three years by month 0.21 s, demand 0.06 s, closing a PI 0.08 s.
 
@@ -394,3 +392,31 @@ This completes R7. No tables changed.
 **Limits to know about.** Recent pages do not follow someone to another computer. Archived lines, roles, cost groups, notes and descriptions are not searched; the filters on each page cover archived lines and descriptions.
 
 Measured with 20,000 lines and 3,000 people: under 0.05 s for a search.
+
+## 22. Calendars, access and settings
+
+This closes the gaps found by checking the build against the brief. A fifth migration adds the calendar a plan follows and each user's last sign-in.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| A plan's calendar | It follows the standard calendar or a country's, both kept in Capacity, or keeps its own | A holiday is entered once and lowers capacity and cost together |
+| Plans that existed before | Keep their own calendar, with the same weekend and holidays, until someone chooses another | An upgrade must not change a cost by itself. New plans follow the standard calendar |
+| Changing a Capacity calendar | Raises the revision of every plan that follows it, and is recorded in each plan's history | Open pages pick up the new cost, and the plan's history explains it |
+| Choosing "Only for this plan" | Starts as a copy of the calendar it followed | The cost stays the same until a day is changed |
+| Hours in a working day | Set for each plan. Only hourly rates use it | |
+| Forgotten passwords | A SuperAdmin sets a new one for someone else. It signs them out everywhere and lifts any sign-in delay | Falcon sends no email, so there is no link to send |
+| When no SuperAdmin can sign in | `npm run reset-password`, on the server with Falcon stopped | Whoever can do that can already read the data file, so it opens nothing new |
+| Roles and groups | Roles set a level for Plans, Capacity and People, single pages that differ, and extra permissions. A group holds roles. Neither can be deleted while in use | |
+| My access | Every page and permission, and the groups that give it | People know what to ask for |
+| History | One page over the same audit table, for SuperAdmins. Each plan keeps its own history page | It can show names from any plan, so it is not for everyone |
+| Keeping history | For good | It is small, and a time limit would remove the evidence people look for |
+| Financial year | Its first month is a workspace setting. The page says how many plans have yearly rates, because those are divided by the working days of that year | |
+| Worker types | Can be renamed at any time, and deleted when no person, plan or saved version uses them | |
+| Several values in one filter | The key is repeated in the address, and every such filter reaches the server as a list | One shape everywhere, whether one value or five |
+| Named dates | The address keeps the name, such as `dates=this-quarter`. The server turns it into dates once, for pages and Excel files alike | A bookmark for "this quarter" stays right next quarter |
+| Filters between pages | Each page in `navigation.ts` lists the filters it shares. Another plan starts afresh | |
+| Cost page | One calculation, split eight ways. Rows of any split add up to the same total | |
+| Opening an amount | Cost and Budget amounts open the lines behind them, biggest first, and each line opens its calculation | |
+| Plan pages in a second bar | Like Capacity and Admin. Ten pages no longer fitted beside the plan's name, and the main pages stay one click away | |
+
+**Limits to know about.** The Excel backup leaves out logins, roles and groups on purpose; safety copies on the server hold them. If a role is changed while Falcon is restored from a workbook, the role stays as it is now. A current sprint or PI can be chosen as a date range only by people who can open PIs, and only while there is one.

@@ -28,10 +28,10 @@ export function People() {
         <div className="flex gap-2"><ExportButton path={`/people?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add person</Button>}</div>
       </div>
       {total > 0 && <div className="mb-5"><FilterBar filter={filter} fields={[
-            { key: 'q', label: 'Name or employee ID', type: 'search' }, { key: 'type', label: 'Type', options: types.map((t) => ({ value: t.id, label: t.name })) }, { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },
-            ...(employers.length ? [{ key: 'employer', label: 'Employer', options: employers }] : []), ...(locations.length ? [{ key: 'location', label: 'Location', options: locations }] : []),
-            ...countryField(countries), ...(teams.length ? [{ key: 'team', label: 'Team', options: teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
-            { key: 'login', label: 'Login', options: [{ value: 'yes', label: 'Has a login' }, { value: 'no', label: 'No login' }] }, { key: 'from', label: 'Here from', type: 'date' }, { key: 'to', label: 'Here to', type: 'date' }]} /></div>}
+            { key: 'q', label: 'Name or employee ID', type: 'search' }, { key: 'type', label: 'Type', many: true, options: types.map((t) => ({ value: t.id, label: t.name })) }, { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },
+            ...(employers.length ? [{ key: 'employer', label: 'Employer', many: true, options: employers }] : []), ...(locations.length ? [{ key: 'location', label: 'Location', many: true, options: locations }] : []),
+            ...countryField(countries), ...(teams.length ? [{ key: 'team', label: 'Team', many: true, options: teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
+            { key: 'login', label: 'Login', options: [{ value: 'yes', label: 'Has a login' }, { value: 'no', label: 'No login' }] }, { key: 'dates', label: 'Here during', type: 'dates', all: 'Any time' }]} /></div>}
       {!people.length ? <Empty title={total ? 'Nobody matches these filters' : 'The directory is empty'}>{total ? 'Change or clear the filters to see more.' : canWrite ? 'Add everyone you plan with, once. They do not need a login.' : 'People appear here once a resource or capacity manager adds them.'}</Empty> : (
         <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
           <thead><tr><th>Name</th><th>Type</th><th>Employer</th><th>Location</th>{countries.length > 0 && <th>Country</th>}{teams.length > 0 && <th>Team</th>}<th>Dates</th>{contacts && <th>Contact</th>}<th>Login</th><th>Status</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>

@@ -24,17 +24,20 @@ export const createCountry = (db: Db, actor: Actor, input: z.output<typeof count
   await prepare(tx, id);
   return id;
 });
-export const updateCountry = (db: Db, actor: Actor, id: string, changes: Changes<string>) => db.transaction().execute(async (tx) => {
+export const updateCountry = (db: Db, actor: Actor, id: string, changes: Changes<string>, calendarChanged: (tx: Tx, countryId: string, what: string) => Promise<void>) => db.transaction().execute(async (tx) => {
   const { name, weekend } = await find(tx, id);
   const { next, changed, log } = applyChanges(countryFields, { name, weekend }, changes);
   if (!changed.length) return;
   await tx.updateTable('country').set(columnsFor({ name: 'name', weekend: 'weekend' }, changed, next)).where('id', '=', id).execute();
   await audit(tx, actor, { record: 'country', recordId: id, label: next.name, action: 'change', changes: log });
+  if (changed.includes('weekend')) await calendarChanged(tx, id, 'Weekend changed');
 });
 /** Its holidays go with it. People do not: they would quietly move to another calendar. */
-export const deleteCountry = (db: Db, actor: Actor, id: string) => db.transaction().execute(async (tx) => {
+export const deleteCountry = (db: Db, actor: Actor, id: string, usedElsewhere: (tx: Tx) => Promise<string | undefined>) => db.transaction().execute(async (tx) => {
   const country = await find(tx, id);
   if (country.people) throw invalid(`${country.people === 1 ? '1 person is' : `${country.people} people are`} in ${country.name}, including anyone who has left. Give them another country first.`);
+  const user = await usedElsewhere(tx);
+  if (user) throw invalid(`${user[0]!.toUpperCase()}${user.slice(1)} follows the calendar of ${country.name}. Choose another calendar for it first.`);
   await tx.deleteFrom('country').where('id', '=', id).execute();
   await audit(tx, actor, { record: 'country', recordId: id, label: country.name, action: 'delete' });
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LEVELS, PAGES, PERMISSIONS, type Capability, type Page } from './access.ts';
 
 const text = (max: number, label: string) => z.string().trim().min(1, `Enter a ${label}`).max(max, `Keep the ${label} to ${max} characters`);
 export const isoDate = z.iso.date('Enter a valid date').refine((d) => d >= '1990-01-01' && d <= '2199-12-31', 'Enter a date between 1990 and 2199');
@@ -18,7 +19,8 @@ export const credentials = z.object({ username: z.string().trim().min(1, 'Enter 
 export const setupInput = z.object({ code: z.string().trim().min(1, 'Enter the setup code'), username, password: newPassword });
 export const passwordChange = z.object({ current: z.string().min(1, 'Enter your current password').max(200), next: newPassword });
 export const newUser = z.object({ username, password: newPassword, groupIds: z.array(z.uuid()).default([]), personId: z.uuid().nullable().default(null) });
-export const userChange = z.object({ active: z.boolean(), superAdmin: z.boolean(), groupIds: z.array(z.uuid()), personId: z.uuid().nullable() }).partial();
+export const userChange = z.object({ active: z.boolean(), superAdmin: z.boolean(), groupIds: z.array(z.uuid()), personId: z.uuid().nullable() }).partial().strict();
+export const passwordReset = z.object({ password: newPassword });
 
 const atMostTenYears = (p: { startDate: string; endDate: string }) => {
   const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
@@ -84,17 +86,37 @@ export const personChange = changesTo(personFields.keyof());
 
 const pageOf = <const T extends readonly [string, ...string[]]>(values: T) => z.enum(values).optional();
 const search = z.string().trim().max(100).optional();
-const inCountry = z.union([z.uuid(), z.literal('none')]).optional();
+/** Several values of one filter widen the results. The address may hold one value or a list. */
+const many = <T extends z.ZodType<string>>(one: T) => z.union([z.array(one).min(1).max(100), one.transform((v) => [v])]).optional();
+const ids = many(z.uuid());
+const idsOrNone = many(z.union([z.uuid(), z.literal('none')]));
+const words = (max = 120) => many(z.string().trim().min(1).max(max));
+/** Kept in the address by name, so a saved link to "this quarter" moves on with the calendar. The server works out the days. */
+export const DATE_PRESETS = ['today', 'this-month', 'last-month', 'next-month', 'this-quarter', 'last-quarter', 'next-quarter', 'this-year', 'sprint', 'pi'] as const;
+export type DatePreset = (typeof DATE_PRESETS)[number];
+const lastOf = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
+/** Some pages work in days and others in months. Each accepts both, so dates carry over between them. */
+const days = {
+  dates: pageOf(DATE_PRESETS),
+  from: z.string().transform((v) => (/^\d{4}-\d\d$/.test(v) ? `${v}-01` : v)).pipe(isoDate).optional(),
+  to: z.string().transform((v) => (/^\d{4}-\d\d$/.test(v) ? lastOf(v) : v)).pipe(isoDate).optional(),
+};
+const monthOf = z.string().regex(/^(199\d|20\d\d|21\d\d)-(0[1-9]|1[0-2])$/, 'Choose a month');
+const months = { dates: pageOf(DATE_PRESETS), from: z.string().transform((v) => v.slice(0, 7)).pipe(monthOf).optional(), to: z.string().transform((v) => v.slice(0, 7)).pipe(monthOf).optional() };
 /** Accepts 8,000,000 as well as 8000000. Something that is not an amount is ignored, so a half-typed one does not clear the other filters. */
 const moneyFilter = z.coerce.string().transform((v) => v.replace(/[,\s]/g, '')).pipe(z.string().regex(/^\d{1,12}(\.\d{1,4})?$/)).optional().catch(undefined);
-export const planFilter = z.object({ q: search, status: pageOf(PLAN_STATUSES), committed: pageOf(['yes', 'no']), department: search, currency: z.string().max(3).optional(), from: isoDate.optional(), to: isoDate.optional(), budgetFrom: moneyFilter, budgetTo: moneyFilter });
-export const milestoneFilter = z.object({ q: search, status: pageOf(MILESTONE_STATUSES), owner: z.uuid().optional(), workstream: search, line: z.uuid().optional(), overdue: pageOf(['yes']), from: isoDate.optional(), to: isoDate.optional() });
-export const personFilter = z.object({ q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, country: inCountry, team: z.uuid().optional(), login: pageOf(['yes', 'no']), from: isoDate.optional(), to: isoDate.optional() });
-export const historyFilter = z.object({ user: search, record: search, from: isoDate.optional(), to: isoDate.optional() });
+export const planFilter = z.object({ q: search, status: many(z.enum(PLAN_STATUSES)), committed: pageOf(['yes', 'no']), department: words(), sponsor: words(), manager: words(), currency: words(3), ...days, budgetFrom: moneyFilter, budgetTo: moneyFilter });
+export const milestoneFilter = z.object({ q: search, status: many(z.enum(MILESTONE_STATUSES)), owner: ids, workstream: words(), line: ids, overdue: pageOf(['yes']), ...days });
+export const personFilter = z.object({ q: search, type: ids, status: pageOf(['active', 'inactive']), employer: words(), location: words(), country: idsOrNone, team: ids, login: pageOf(['yes', 'no']), ...days });
+export const historyFilter = z.object({ user: words(), record: words(), action: words(), ...days });
+/** `none` stands for changes that belong to no plan, such as people, leave and access. */
+export const workspaceHistoryFilter = historyFilter.extend({ plan: idsOrNone });
+export const userFilter = z.object({ q: search, group: ids, role: ids, status: pageOf(['active', 'inactive']), show: pageOf(['never', 'super']), ...days });
 const grouping = z.enum(['quarter', 'year']).optional();
-const personFacets = { q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, by: grouping, from: isoDate.optional(), to: isoDate.optional() };
+const personFacets = { q: search, type: ids, status: pageOf(['active', 'inactive']), employer: words(), location: words(), by: grouping, ...days };
+const grades = many(z.coerce.string().max(2));
 export const resourcingFilter = z.object({
-  ...personFacets, team: z.uuid().optional(), role: z.uuid().optional(), roleType: z.uuid().optional(), grade: z.coerce.string().max(2).optional(),
+  ...personFacets, team: ids, role: ids, roleType: ids, grade: grades,
   show: pageOf(['open', 'filled', 'over']), year: z.string().max(9).optional(),
 });
 export const workloadFilter = z.object({ ...personFacets, show: pageOf(['over', 'free', 'unassigned']), plans: pageOf(['all']) });
@@ -105,13 +127,29 @@ export type PlanFilter = z.infer<typeof planFilter>;
 export type MilestoneFilter = z.infer<typeof milestoneFilter>;
 export type PersonFilter = z.infer<typeof personFilter>;
 export type HistoryFilter = z.infer<typeof historyFilter>;
+export type WorkspaceHistoryFilter = z.infer<typeof workspaceHistoryFilter>;
+export type UserFilter = z.infer<typeof userFilter>;
 
 export const lineFilter = z.object({
-  q: z.string().trim().max(100).optional(), workstream: z.string().max(120).optional(), status: z.enum(LINE_STATUSES).optional(),
-  from: isoDate.optional(), to: isoDate.optional(), archived: z.enum(['yes']).optional(),
-  /** A cost group with everything inside it, or costs in no group. */ group: z.union([z.uuid(), z.literal('none')]).optional(),
+  q: search, workstream: words(), status: many(z.enum(LINE_STATUSES)), team: ids, ...days, archived: pageOf(['yes']),
+  /** A cost group with everything inside it, or costs in no group. */ group: idsOrNone,
+  /** What the line costs in the dates shown. */ costFrom: moneyFilter, costTo: moneyFilter,
 });
 export type LineFilter = z.infer<typeof lineFilter>;
+
+export const COST_SPLITS = ['group', 'workstream', 'line', 'team', 'role', 'grade', 'type', 'kind'] as const;
+export type CostSplit = (typeof COST_SPLITS)[number];
+export const costFilter = z.object({
+  split: pageOf(COST_SPLITS), by: grouping, ...days, group: idsOrNone, workstream: words(), line: ids, status: many(z.enum(LINE_STATUSES)), team: ids, role: ids, roleType: ids, grade: grades,
+  kind: pageOf(['people', 'other']), currency: words(3), /** Total of a row. */ costFrom: moneyFilter, costTo: moneyFilter,
+});
+export type CostFilter = z.infer<typeof costFilter>;
+/** What makes up one amount. Without a row, it is the total. */
+/** The line to show every calculation of. */
+const detail = z.uuid().optional();
+export const costQuestion = costFilter.extend({ row: z.string().max(120).optional(), detail, /** One column of the grid. The filters still apply to the whole range, as they do on the page. */ periodFrom: isoDate.optional(), periodTo: isoDate.optional() });
+export const catalogueFilter = z.object({ team: ids, organisationTeam: idsOrNone, role: ids, roleType: ids, grade: grades, currency: words(3), /** Only the rate that applies on this day. */ on: isoDate.optional(), rateFrom: moneyFilter, rateTo: moneyFilter });
+export type CatalogueFilter = z.infer<typeof catalogueFilter>;
 
 export const newLineTeam = z.object({ teamId: z.uuid('Choose a delivery team'), allocation: positive('allocation', 1000) });
 export const lineTeamChange = z.object({ allocation: positive('allocation', 1000), costExcluded: z.boolean(), costGroupId: reference }).partial();
@@ -152,15 +190,16 @@ export const costItemChange = changesTo(costItemFields.keyof());
 const budgetValue = z.object({ amount: money.refine((v) => Number(v) > 0, 'Enter an amount above 0'), currency });
 export const budgetChange = z.object({ from: budgetValue.nullable(), to: budgetValue.nullable() });
 const actualValue = z.object({ amount: signedMoney, currency }).nullable();
-const monthOf = z.string().regex(/^(199\d|20\d\d|21\d\d)-(0[1-9]|1[0-2])$/, 'Choose a month');
+const costPlace = z.string().regex(/^(plan|rest|[0-9a-f-]{36}(:rest)?)$/);
 /** `from` is the value the person was looking at, and null means nothing recorded. */
 export const actualChanges = z.object({
-  changes: z.array(z.object({ place: z.string().regex(/^(plan|rest|[0-9a-f-]{36}(:rest)?)$/), month: monthOf, from: actualValue, to: actualValue })).min(1).max(1000, 'Paste at most 1,000 amounts at a time')
+  changes: z.array(z.object({ place: costPlace, month: monthOf, from: actualValue, to: actualValue })).min(1).max(1000, 'Paste at most 1,000 amounts at a time')
     .refine((c) => new Set(c.map((x) => `${x.place} ${x.month}`)).size === c.length, 'The same month appears twice'),
 });
-export const budgetFilter = z.object({ by: z.enum(['quarter', 'year']).optional(), from: monthOf.optional(), to: monthOf.optional(), group: z.uuid().optional(), show: pageOf(['missing', 'recorded', 'over', 'under']) });
+export const budgetQuestion = z.object({ place: costPlace, from: isoDate.optional(), to: isoDate.optional(), detail });
+export const budgetFilter = z.object({ by: grouping, ...months, group: idsOrNone, show: pageOf(['missing', 'recorded', 'over', 'under']) });
 export type BudgetFilter = z.infer<typeof budgetFilter>;
-export const overviewFilter = z.object({ by: z.enum(['quarter', 'year']).optional(), from: monthOf.optional(), to: monthOf.optional() });
+export const overviewFilter = z.object({ by: grouping, ...months });
 export type OverviewFilter = z.infer<typeof overviewFilter>;
 
 // Leave and capacity
@@ -189,7 +228,15 @@ export const countryFields = z.object({ name: text(60, 'name'), weekend });
 export const newCountry = countryFields.extend({ copyFrom: z.union([z.uuid(), z.literal('standard'), z.literal('')]).default('') });
 export const countryChange = changesTo(countryFields.keyof());
 export const inCountryFields = z.object({ personIds: chosen, countryId: reference });
-export const holidayLines = z.object({ countryId: reference.default(null), lines: z.string().trim().min(1, 'Enter at least one holiday').max(20_000) });
+const lines = z.string().trim().min(1, 'Enter at least one holiday').max(20_000);
+export const holidayLines = z.object({ countryId: reference.default(null), lines });
+/** `calendar`: the standard one, a country's, or one kept only for this plan. */
+export const planSettingFields = z.object({
+  hoursPerDay: positive('number of hours', 24).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Use at most two decimals').transform(String),
+  calendar: z.union([z.enum(['standard', 'own']), z.uuid()]), weekend,
+});
+export const planSettingChange = changesTo(planSettingFields.keyof());
+export const planHolidayLines = z.object({ lines });
 export const leaveTypeFields = z.object({ name: text(60, 'name'), maxDays: wholeNumber('maximum', 1, 1100) });
 export const leaveTypeChange = changesTo(leaveTypeFields.keyof());
 
@@ -218,20 +265,35 @@ export const overrideFields = z.object({
 });
 export const overrideChange = changesTo(overrideFields.keyof()).extend({ reason: text(200, 'reason') });
 
-const unitFacets = { team: z.uuid().optional(), area: z.uuid().optional(), portfolio: z.uuid().optional() };
+const unitFacets = { team: ids, area: ids, portfolio: ids };
 export const leaveFilter = z.object({
-  view: pageOf(['calendar', 'list']), span: pageOf(['quarter', 'year']), on: isoDate.optional(), q: search, ...unitFacets, location: search, country: inCountry, leaveType: z.uuid().optional(),
-  show: pageOf(['away', 'mine']), when: pageOf(['past', 'all']), from: isoDate.optional(), to: isoDate.optional(),
+  view: pageOf(['calendar', 'list']), span: pageOf(['quarter', 'year']), on: isoDate.optional(), q: search, ...unitFacets, location: words(), country: idsOrNone, leaveType: ids,
+  show: pageOf(['away', 'mine']), when: pageOf(['past', 'all']), ...days,
 });
-const capacityFacets = { by: pageOf(['day', 'sprint', 'month', 'quarter']), pi: z.uuid().optional(), from: isoDate.optional(), to: isoDate.optional(), ...unitFacets };
+const capacityFacets = { by: pageOf(['day', 'sprint', 'month', 'quarter']), pi: z.uuid().optional(), ...days, ...unitFacets };
 /** The page address turns a plain 5 into a number, so both are accepted. */
 const amount = z.coerce.string().trim().regex(/^\d{1,6}(\.\d{1,2})?$/).optional().catch(undefined);
-export const capacityFilter = z.object({ ...capacityFacets, q: search, type: z.uuid().optional(), location: search, country: inCountry, show: pageOf(['away', 'adjusted']), min: amount, max: amount });
+export const capacityFilter = z.object({ ...capacityFacets, q: search, type: ids, location: words(), country: idsOrNone, show: pageOf(['away', 'adjusted']), min: amount, max: amount });
 export const capacityQuestion = capacityFilter.extend({ from: isoDate, to: isoDate, person: z.uuid().optional(), unit: z.union([z.uuid(), z.literal('none')]).optional() });
 export const demandFilter = z.object({ ...capacityFacets, plan: z.uuid().optional(), show: pageOf(['short']) });
-export const organisationFilter = z.object({ q: search, team: z.union([z.uuid(), z.literal('none')]).optional(), type: z.uuid().optional(), location: search, country: inCountry });
+export const organisationFilter = z.object({ q: search, team: idsOrNone, type: ids, location: words(), country: idsOrNone });
 export type LeaveFilter = z.infer<typeof leaveFilter>;
 export type CapacityFilter = z.infer<typeof capacityFilter>;
 export type CapacityQuestion = z.infer<typeof capacityQuestion>;
 export type DemandFilter = z.infer<typeof demandFilter>;
 export type OrganisationFilter = z.infer<typeof organisationFilter>;
+
+// Access and workspace settings
+const level = z.enum(LEVELS);
+export const accessRoleFields = z.object({
+  name: text(60, 'name'), capabilities: z.partialRecord(z.enum(['plan', 'capacity', 'people'] satisfies Capability[]), level),
+  /** Only where a page differs from its capability. */ pages: z.partialRecord(z.enum(Object.keys(PAGES) as [Page, ...Page[]]), level), permissions: z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length),
+});
+export const accessRoleChange = changesTo(accessRoleFields.keyof());
+export const accessGroupFields = z.object({ name: text(60, 'name'), roleIds: z.array(z.uuid()).max(50) });
+export const accessGroupChange = changesTo(accessGroupFields.keyof());
+const knownZone = (v: string) => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } };
+export const workspaceFields = z.object({ timeZone: z.string().trim().min(1, 'Choose a time zone').max(60).refine(knownZone, 'Choose a time zone from the list'), startMonth: wholeNumber('month', 1, 12) });
+export const workspaceChange = changesTo(workspaceFields.keyof());
+export const workerTypeFields = z.object({ name: text(60, 'name') });
+export const workerTypeChange = changesTo(workerTypeFields.keyof());

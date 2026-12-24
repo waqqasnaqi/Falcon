@@ -25,8 +25,8 @@ export const facetsOf = async (tx: Tx, people: PersonDetails[], directory: boole
   return { types: await getWorkerTypes(tx), employers: unique(people.map((p) => p.employer)), locations: unique(people.map((p) => p.location)) };
 };
 const matches = (p: PersonDetails, f: ResourcingFilter | WorkloadFilter, directory: boolean) =>
-  (!f.q || p.name.toLowerCase().includes(f.q.toLowerCase())) && (!f.type || p.typeId === f.type) && (!f.status || p.active === (f.status === 'active'))
-  && (!directory || ((!f.employer || p.employer === f.employer) && (!f.location || p.location === f.location)));
+  (!f.q || p.name.toLowerCase().includes(f.q.toLowerCase())) && (!f.type || f.type.includes(p.typeId)) && (!f.status || p.active === (f.status === 'active'))
+  && (!directory || ((!f.employer || f.employer.includes(p.employer)) && (!f.location || f.location.includes(p.location))));
 
 function problemWith(a: Assignment, p: PersonDetails): string | null {
   if (p.endDate && a.endDate > p.endDate) return `Leaves ${p.endDate}`;
@@ -59,11 +59,11 @@ export async function readResourcing(tx: Tx, planId: string, filter: ResourcingF
 
   const totals = periods.map(none);
   const shown = new Set<string>();
-  const teams = catalogue.teams.filter((t) => !filter.team || t.id === filter.team).map((team) => {
+  const teams = catalogue.teams.filter((t) => !filter.team || filter.team.includes(t.id)).map((team) => {
     const load = (work.get(team.id) ?? []).map((w) => w.span);
     const list = team.roles.flatMap((r): PlaceView[] => {
       const role = roles.get(r.roleId)!;
-      if ((filter.role && role.id !== filter.role) || (filter.roleType && role.typeId !== filter.roleType) || (filter.grade && String(role.grade) !== filter.grade)) return [];
+      if ((filter.role && !filter.role.includes(role.id)) || (filter.roleType && !filter.roleType.includes(role.typeId)) || (filter.grade && !filter.grade.includes(String(role.grade)))) return [];
       const held = places.get(`${team.id} ${role.id}`) ?? [];
       const needs = needsOf(load, Number(r.quantity));
       const fills = held.map((a) => presence(a, people.get(a.personId)!, a.allocation / 100));

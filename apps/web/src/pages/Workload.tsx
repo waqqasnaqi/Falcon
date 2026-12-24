@@ -25,9 +25,9 @@ export function Workload() {
       </div>
       <div className="px-6 pt-3 pb-4"><FilterBar filter={filter} fields={[
         VIEW_BY, { key: 'q', label: 'Person', type: 'search' }, { key: 'show', label: 'Show', all: 'Everyone', options: [{ value: 'over', label: 'Over 100%' }, { value: 'free', label: 'With time free' }, { value: 'unassigned', label: 'Not assigned' }] },
-        { key: 'plans', label: 'Plans', all: 'Committed only', options: [{ value: 'all', label: 'All plans' }] }, { key: 'type', label: 'Type', options: facets.types.map((t) => ({ value: t.id, label: t.name })) },
-        { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' }, { key: 'status', label: 'Status', more: true, all: 'Active', options: [{ value: 'inactive', label: 'Inactive' }] },
-        ...(facets.employers.length ? [{ key: 'employer', label: 'Employer', more: true, options: facets.employers }] : []), ...(facets.locations.length ? [{ key: 'location', label: 'Location', more: true, options: facets.locations }] : []),
+        { key: 'plans', label: 'Plans', all: 'Committed only', options: [{ value: 'all', label: 'All plans' }] }, { key: 'type', label: 'Type', many: true, options: facets.types.map((t) => ({ value: t.id, label: t.name })) },
+        { key: 'dates', label: 'Dates', type: 'dates', all: 'Until year end' }, { key: 'status', label: 'Status', more: true, all: 'Active', options: [{ value: 'inactive', label: 'Inactive' }] },
+        ...(facets.employers.length ? [{ key: 'employer', label: 'Employer', many: true, more: true, options: facets.employers }] : []), ...(facets.locations.length ? [{ key: 'location', label: 'Location', many: true, more: true, options: facets.locations }] : []),
       ]} /></div>
       {!people.length ? <div className="border-t border-line bg-surface px-6"><Empty title={total ? 'Nobody matches these filters' : 'The directory is empty'}>{total ? 'Change or clear the filters to see more.' : 'Add people to the directory, then assign them to teams in a plan.'}</Empty></div> : (
         <PeriodGrid label="Workload by period" first="Person" periods={periods} stale={view.isPlaceholderData}>

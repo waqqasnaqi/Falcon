@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -28,7 +28,6 @@ export function Project() {
   const [conflict, setConflict] = useState<ApiError>();
   const notify = useNotify();
   const reload = useCallback(() => queryClient.invalidateQueries({ queryKey: ['project', planId] }), [planId]);
-  useQuietRefresh(planId, view.data?.plan.revision, reload);
 
   const save = useCallback(async (line: LineView, field: LineField, to: string): Promise<boolean> => {
     const change = { changes: { [field]: { from: line[field], to } } };
@@ -60,14 +59,16 @@ export function Project() {
           <h1>Project plan</h1>
           <p className="text-quiet">
             {data.lines.length} {archived && 'archived '}{data.lines.length === 1 ? 'line' : 'lines'}{filtered && ` of ${archived ? data.archivedCount : data.plan.lineCount}`}
-            {data.costs && !archived && <>, costing <strong className="font-semibold text-ink">{data.plan.currency} {money(data.costs.total)}</strong>{(filter.from || filter.to) && ' in these dates'}{filter.group && (filter.group === 'none' ? ' outside any cost group' : ` in ${data.costGroups.find((g) => g.id === filter.group)?.name ?? 'this cost group'}`)}</>}
+            {data.costs && !archived && <>, costing <strong className="font-semibold text-ink">{data.plan.currency} {money(data.costs.total)}</strong>{(filter.dates || filter.from || filter.to) && ' in these dates'}{filter.group && ` in ${filter.group.length > 1 ? `${filter.group.length} cost groups` : filter.group[0] === 'none' ? 'no cost group' : data.costGroups.find((g) => g.id === filter.group![0])?.name ?? 'this cost group'}`}</>}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <FilterBar filter={filter} fields={[
-            { key: 'q', label: 'Search', type: 'search' }, { key: 'workstream', label: 'Workstream', options: data.workstreams }, { key: 'status', label: 'Status', options: LINE_STATUSES },
-            { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' },
-            ...(data.costGroups.length || filter.group ? [{ key: 'group', label: 'Cost group', options: [...groupOptions(data.costGroups), { value: 'none', label: 'None' }] }] : []),
+            { key: 'q', label: 'Search', type: 'search' }, { key: 'workstream', label: 'Workstream', many: true, options: data.workstreams }, { key: 'status', label: 'Status', many: true, options: LINE_STATUSES },
+            { key: 'dates', label: 'Dates', type: 'dates' },
+            ...(data.costGroups.length || filter.group ? [{ key: 'group', label: 'Cost group', many: true, options: [...groupOptions(data.costGroups), { value: 'none', label: 'None' }] }] : []),
+            ...(data.teams.length || filter.team ? [{ key: 'team', label: 'Delivery team', many: true, more: true, options: data.teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
+            ...(data.costs ? [{ key: 'costFrom', label: 'Cost from', type: 'number' as const, more: true }, { key: 'costTo', label: 'Cost to', type: 'number' as const, more: true }] : []),
             ...(data.archivedCount || archived ? [{ key: 'archived', label: 'Show', all: 'Current', options: [{ value: 'yes', label: `Archived (${data.archivedCount})` }] }] : []),
           ]} />
           <ExportButton path={`/plans/${planId}/project?${query}`} />
@@ -95,21 +96,6 @@ export function Project() {
       )}
     </main>
   );
-}
-
-/** Picks up other people's changes, but never while someone is typing or has a dialog open. */
-function useQuietRefresh(planId: string, revision: number | undefined, reload: () => void) {
-  const latest = useQuery({ queryKey: ['plan', planId], queryFn: () => get<PlanSummary>(`/plans/${planId}`), refetchInterval: 30_000 });
-  const newer = !!revision && !!latest.data && latest.data.revision > revision;
-  useEffect(() => {
-    if (!newer) return;
-    const attempt = () => {
-      if (!document.querySelector('[role=dialog]') && !document.activeElement?.matches('input, select, textarea')) reload();
-    };
-    attempt();
-    const timer = setInterval(attempt, 2000);
-    return () => clearInterval(timer);
-  }, [newer, reload]);
 }
 
 function download(name: string, content: unknown) {

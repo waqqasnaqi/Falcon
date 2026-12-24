@@ -10,14 +10,14 @@ const round = (n: number) => Number(n.toFixed(4));
 const later = (a: string, b?: string) => (b && b > a ? b : a);
 const earlier = (a: string, b?: string) => (b && b < a ? b : a);
 const includes = (name: string, q?: string) => !q || name.toLowerCase().includes(q.toLowerCase());
-const fromCountry = (p: PersonDetails, f: { country?: string | undefined }) => !f.country || (p.countryId ?? 'none') === f.country;
+const fromCountry = (p: PersonDetails, f: { country?: string[] | undefined }) => !f.country || f.country.includes(p.countryId ?? 'none');
 const teamNames = (shares: { teamId: string | null }[], units: Map<string, UnitView>) => shares.flatMap((s) => (s.teamId ? [units.get(s.teamId)?.name ?? 'Deleted team'] : [])).join(', ');
 
 /** The teams a unit filter allows, or undefined when there is no such filter. */
-function scopeOf(units: UnitView[], f: { team?: string | undefined; area?: string | undefined; portfolio?: string | undefined }): Set<string> | undefined {
+function scopeOf(units: UnitView[], f: { team?: string[] | undefined; area?: string[] | undefined; portfolio?: string[] | undefined }): Set<string> | undefined {
   if (!f.team && !f.area && !f.portfolio) return undefined;
   const parent = new Map(units.map((u) => [u.id, u.parentId]));
-  return new Set(units.filter((u) => u.kind === 'team' && (!f.team || u.id === f.team) && (!f.area || u.parentId === f.area) && (!f.portfolio || parent.get(u.parentId ?? '') === f.portfolio)).map((u) => u.id));
+  return new Set(units.filter((u) => u.kind === 'team' && (!f.team || f.team.includes(u.id)) && (!f.area || f.area.includes(u.parentId ?? '')) && (!f.portfolio || f.portfolio.includes(parent.get(u.parentId ?? '') ?? ''))).map((u) => u.id));
 }
 
 // Leave ------------------------------------------------------------------------
@@ -35,8 +35,8 @@ export const leavePage = (db: Db, filter: LeaveFilter, who: Omit<Booker, 'actor'
 
   const byId = new Map(units.map((u) => [u.id, u])), scope = scopeOf(units, filter), types = new Map(settings.types.map((t) => [t.id, t.name]));
   // The type is private, so filtering by it is ignored for anyone who could use it to find out.
-  const byPerson = Map.groupBy(all.filter((l) => !manager || !filter.leaveType || l.typeId === filter.leaveType), (l) => l.personId);
-  const chosen = everyone.filter((p) => includes(p.name, filter.q) && (!directory || !filter.location || p.location === filter.location) && (filter.show !== 'mine' || p.id === who.personId) && fromCountry(p, filter)
+  const byPerson = Map.groupBy(all.filter((l) => !manager || !filter.leaveType || filter.leaveType.includes(l.typeId)), (l) => l.personId);
+  const chosen = everyone.filter((p) => includes(p.name, filter.q) && (!directory || !filter.location || filter.location.includes(p.location)) && (filter.show !== 'mine' || p.id === who.personId) && fromCountry(p, filter)
     && (!scope || teamsOn(placements.get(p.id), today).some((t) => t.teamId && scope.has(t.teamId))));
   const [day, monday] = [toDay(today), toDay(today) - ((toDay(today) + 3) % 7)];
   const away = (first: number, last: number) => chosen.filter((p) => (byPerson.get(p.id) ?? []).some((l) => leaveDays(calendars(p.countryId), l, first, last) > 0)).length;
@@ -106,7 +106,7 @@ async function rangeOf(tx: Tx, f: CapacityFilter | DemandFilter, today: string, 
 }
 /** Finds the column for each day in order, without searching again from the start. */
 const columnOf = (periods: PeriodView[]) => { const ranges = periods.map((p) => [toDay(p.from), toDay(p.to)] as const); let i = 0; return (day: number) => { if (i >= ranges.length || day < ranges[i]![0]) i = 0; while (i < ranges.length && day > ranges[i]![1]) i++; return i < ranges.length && day >= ranges[i]![0] ? i : -1; }; };
-const matches = (p: PersonDetails, f: CapacityFilter, directory: boolean) => includes(p.name, f.q) && fromCountry(p, f) && (!directory || ((!f.type || p.typeId === f.type) && (!f.location || p.location === f.location)));
+const matches = (p: PersonDetails, f: CapacityFilter, directory: boolean) => includes(p.name, f.q) && fromCountry(p, f) && (!directory || ((!f.type || f.type.includes(p.typeId)) && (!f.location || f.location.includes(p.location))));
 
 // Available days ----------------------------------------------------------------
 export const capacityView = (db: Db, filter: CapacityFilter, today: string, directory: boolean): Promise<CapacityView> => snapshot(db, async (tx) => {
@@ -241,7 +241,7 @@ export const demandView = (db: Db, filter: DemandFilter, today: string): Promise
 export const organisationView = (db: Db, filter: OrganisationFilter, today: string, directory: boolean): Promise<OrganisationView> => snapshot(db, async (tx) => {
   const [units, everyone, placements] = [await getUnits(tx), (await getPeople(tx)).filter((p) => !p.endDate || p.endDate >= today), await getPlacements(tx)];
   const byId = new Map(units.map((u) => [u.id, u])), countries = await countryChoices(tx), countryNames = new Map(countries.map((c) => [c.id, c.name]));
-  const chosen = new Set(everyone.filter((p) => includes(p.name, filter.q) && fromCountry(p, filter) && (!filter.type || p.typeId === filter.type) && (!directory || !filter.location || p.location === filter.location)).map((p) => p.id));
+  const chosen = new Set(everyone.filter((p) => includes(p.name, filter.q) && fromCountry(p, filter) && (!filter.type || filter.type.includes(p.typeId)) && (!directory || !filter.location || filter.location.includes(p.location))).map((p) => p.id));
   const named = (shares: { teamId: string | null; share: number }[]) => shares.flatMap((s) => (s.teamId ? [{ teamId: s.teamId, name: byId.get(s.teamId)!.name, share: s.share }] : []));
   const people = everyone.map((p) => ({ id: p.id, name: p.name, type: p.type, included: p.inCapacity, country: countryNames.get(p.countryId ?? '') ?? '', current: named(teamsOn(placements.get(p.id), today)), sets: (placements.get(p.id) ?? []).map((s) => ({ startDate: s.from, teams: named(s.shares) })) }));
   const inTeam = Map.groupBy(people.flatMap((p) => p.current.map((t) => ({ team: t.teamId, id: p.id }))), (x) => x.team);
@@ -249,6 +249,6 @@ export const organisationView = (db: Db, filter: OrganisationFilter, today: stri
   return {
     units: units.map((u) => ({ ...u, people: members(u.id).size })), total: everyone.length, types: await getWorkerTypes(tx), countries,
     locations: directory ? [...new Set(everyone.map((p) => p.location).filter(Boolean))].sort() : [],
-    people: people.filter((p) => chosen.has(p.id) && (!filter.team || (filter.team === 'none' ? !p.current.length : p.current.some((t) => t.teamId === filter.team)))),
+    people: people.filter((p) => chosen.has(p.id) && (!filter.team || (filter.team.includes('none') && !p.current.length) || p.current.some((t) => filter.team!.includes(t.teamId)))),
   };
 });

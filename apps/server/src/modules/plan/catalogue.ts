@@ -5,7 +5,7 @@ import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import type { Actor } from '../audit/index.ts';
 import { getUnits, getWorkerTypes } from '../people/index.ts';
-import { changePlan, getPlan, insertAll, type Entry } from './core.ts';
+import { changePlan, insertAll, type Entry } from './core.ts';
 
 export async function insertRole(tx: Tx, planId: string, input: z.output<typeof roleFields>): Promise<Entry> {
   const { id } = await tx.insertInto('role').values({ plan_id: planId, name: input.name, grade: input.grade, type_id: input.typeId }).returning('id').executeTakeFirstOrThrow();
@@ -92,7 +92,7 @@ export const deleteTeam = (db: Db, actor: Actor, planId: string, id: string) => 
   return { entries: [{ record: 'delivery team', recordId: id, label: team.name, action: 'delete' }], result: undefined };
 });
 
-export async function getCatalogue(db: Db | Tx, planId: string): Promise<Omit<CatalogueView, 'plan' | 'exchange' | 'organisationTeams'>> {
+export async function getCatalogue(db: Db | Tx, planId: string): Promise<Omit<CatalogueView, 'plan' | 'exchange' | 'organisationTeams' | 'shown'>> {
   const [roleTypes, roles, teams, members] = await Promise.all([
     getWorkerTypes(db),
     db.selectFrom('role').select(['id', 'name', 'grade', 'type_id as typeId']).where('plan_id', '=', planId).orderBy('name', (o) => o.collate('nocase').asc()).orderBy('grade').execute(),
@@ -101,11 +101,4 @@ export async function getCatalogue(db: Db | Tx, planId: string): Promise<Omit<Ca
   ]);
   const types = new Map(roleTypes.map((t) => [t.id, t.name]));
   return { roleTypes, roles: roles.map((r) => ({ ...r, type: types.get(r.typeId)! })), teams: teams.map((t) => ({ ...t, roles: members.filter((r) => r.team_id === t.id).map(({ team_id: _, ...r }) => r) })) };
-}
-
-export async function getPlanCalendar(db: Db | Tx, planId: string) {
-  await getPlan(db, planId);
-  const plan = await db.selectFrom('plan').select(['currency', 'hours_per_day', 'weekend']).where('id', '=', planId).executeTakeFirstOrThrow();
-  const holidays = await db.selectFrom('plan_holiday').select('date').where('plan_id', '=', planId).execute();
-  return { currency: plan.currency, hoursPerDay: plan.hours_per_day, weekend: plan.weekend, holidays: holidays.map((h) => h.date) };
 }

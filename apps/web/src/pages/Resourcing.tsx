@@ -40,12 +40,12 @@ export function Resourcing() {
       </div>
       <div className="px-6 pt-3 pb-4"><FilterBar filter={filter} fields={[
         VIEW_BY, { key: 'year', label: 'Financial year', all: 'Whole plan', options: years }, { key: 'q', label: 'Person', type: 'search' },
-        { key: 'team', label: 'Team', options: catalogue.map((t) => ({ value: t.id, label: t.name })) }, { key: 'role', label: 'Role', options: roles.map((r) => ({ value: r.id, label: r.name })) },
+        { key: 'team', label: 'Team', many: true, options: catalogue.map((t) => ({ value: t.id, label: t.name })) }, { key: 'role', label: 'Role', many: true, options: roles.map((r) => ({ value: r.id, label: r.name })) },
         { key: 'show', label: 'Show', all: 'Everything', options: [{ value: 'open', label: 'Open places' }, { value: 'filled', label: 'Filled places' }, { value: 'over', label: 'People over 100%' }] },
-        { key: 'from', label: 'From', type: 'date', more: true }, { key: 'to', label: 'To', type: 'date', more: true }, { key: 'grade', label: 'Grade', more: true, options: [...new Set(roles.map((r) => String(r.grade)))].sort((a, b) => Number(a) - Number(b)) },
-        { key: 'roleType', label: 'Role type', more: true, options: facets.types.map((t) => ({ value: t.id, label: t.name })) }, { key: 'type', label: 'Person type', more: true, options: facets.types.map((t) => ({ value: t.id, label: t.name })) },
+        { key: 'dates', label: 'Dates', type: 'dates', all: 'Whole plan', more: true }, { key: 'grade', label: 'Grade', many: true, more: true, options: [...new Set(roles.map((r) => String(r.grade)))].sort((a, b) => Number(a) - Number(b)) },
+        { key: 'roleType', label: 'Role type', many: true, more: true, options: facets.types.map((t) => ({ value: t.id, label: t.name })) }, { key: 'type', label: 'Person type', many: true, more: true, options: facets.types.map((t) => ({ value: t.id, label: t.name })) },
         { key: 'status', label: 'Person status', more: true, options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },
-        ...(used(facets.employers) ? [{ key: 'employer', label: 'Employer', more: true, options: facets.employers }] : []), ...(used(facets.locations) ? [{ key: 'location', label: 'Location', more: true, options: facets.locations }] : []),
+        ...(used(facets.employers) ? [{ key: 'employer', label: 'Employer', many: true, more: true, options: facets.employers }] : []), ...(used(facets.locations) ? [{ key: 'location', label: 'Location', many: true, more: true, options: facets.locations }] : []),
       ]} /></div>
       {overloads.length > 0 && <div className="mx-6 mb-4 rounded-[6px] bg-bad-soft px-4 py-2.5 text-bad">
         <h2 className="text-[14px]">{overloads.length === 1 ? 'One person is' : `${overloads.length} people are`} over 100%</h2>

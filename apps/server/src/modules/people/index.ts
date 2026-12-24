@@ -6,13 +6,14 @@ import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 import { countryChoices, getCountries } from './countries.ts';
+import { getWorkerTypes } from './types.ts';
 import { getPlacements, getUnits, teamsOn } from './organisation.ts';
 
 export * from './countries.ts';
 export * from './organisation.ts';
 export * from './search.ts';
+export * from './types.ts';
 
-export const getWorkerTypes = (db: Db | Tx) => db.selectFrom('worker_type').select(['id', 'name']).orderBy('name').execute();
 export const getPersonNames = (db: Db | Tx): Promise<PersonName[]> => db.selectFrom('person').select(['id', 'name', 'active']).orderBy(sql`fold(name)`).execute();
 
 export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string; inCapacity: boolean; countryId: string | null }
@@ -26,11 +27,11 @@ export async function listPeople(db: Db, filter: PersonFilter, withLogin: string
     'person.id', 'person.name', 'type_id as typeId', 'worker_type.name as type', 'active', 'start_date as startDate', 'end_date as endDate',
     'employee_id as employeeId', 'employer', 'location', 'country_id as countryId', 'email', 'phone']);
   if (filter.q) query = query.where(sql<boolean>`instr(fold(person.name || ' ' || coalesce(employee_id, '')), fold(${filter.q})) > 0`);
-  if (filter.type) query = query.where('type_id', '=', filter.type);
+  if (filter.type) query = query.where('type_id', 'in', filter.type);
   if (filter.status) query = query.where('active', '=', filter.status === 'active');
-  if (filter.employer) query = query.where('employer', '=', filter.employer);
-  if (filter.location) query = query.where('location', '=', filter.location);
-  if (filter.country) query = filter.country === 'none' ? query.where('country_id', 'is', null) : query.where('country_id', '=', filter.country);
+  if (filter.employer) query = query.where('employer', 'in', filter.employer);
+  if (filter.location) query = query.where('location', 'in', filter.location);
+  if (filter.country) query = query.where(sql`coalesce(country_id, 'none')`, 'in', filter.country);
   if (filter.from) query = query.where((eb) => eb.or([eb('end_date', 'is', null), eb('end_date', '>=', filter.from!)]));
   if (filter.to) query = query.where((eb) => eb.or([eb('start_date', 'is', null), eb('start_date', '<=', filter.to!)]));
   if (filter.login) query = query.where('person.id', filter.login === 'yes' ? 'in' : 'not in', withLogin);
@@ -44,7 +45,7 @@ export async function listPeople(db: Db, filter: PersonFilter, withLogin: string
   const teams = units.filter((u) => u.kind === 'team'), names = new Map(teams.map((t) => [t.id, t.name]));
   const current = new Map(rows.map((p) => [p.id, teamsOn(placements.get(p.id), today)]));
   return {
-    people: rows.filter((p) => !filter.team || current.get(p.id)!.some((t) => t.teamId === filter.team)).map(({ email, phone, ...p }) => ({ ...p, country: countryNames.get(p.countryId ?? '') ?? '', teams: current.get(p.id)!.flatMap((t) => (t.teamId ? [names.get(t.teamId)!] : [])).join(', '), hasLogin: logins.has(p.id), contact: { email, phone } })),
+    people: rows.filter((p) => !filter.team || current.get(p.id)!.some((t) => t.teamId && filter.team!.includes(t.teamId))).map(({ email, phone, ...p }) => ({ ...p, country: countryNames.get(p.countryId ?? '') ?? '', teams: current.get(p.id)!.flatMap((t) => (t.teamId ? [names.get(t.teamId)!] : [])).join(', '), hasLogin: logins.has(p.id), contact: { email, phone } })),
     total, types, employers, locations, teams: teams.map(({ id, name }) => ({ id, name })), countries,
   };
 }

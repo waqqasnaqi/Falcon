@@ -5,7 +5,7 @@ import { Dialog as D } from 'radix-ui';
 import { canAccess, type PlansView, type PlanSummary, type SearchKind, type SearchResult, type SearchView } from '@falcon/shared';
 import { get, messageOf } from '../api.ts';
 import { date } from '../format.ts';
-import { CAPACITY_PAGES, MAIN_PAGES, PLAN_PAGES, placeAt, planHome, recentPaths, type Place } from '../navigation.ts';
+import { ADMIN_PAGES, CAPACITY_PAGES, MAIN_PAGES, PLAN_PAGES, placeAt, planHome, recentPaths, type Place } from '../navigation.ts';
 import { useSession } from '../session.ts';
 import { QuickAdd, type Adding } from './QuickAdd.tsx';
 import { StatusDot } from './ui.tsx';
@@ -74,7 +74,7 @@ function Palette({ name, planId, onClose, onAdd }: { name: string; planId?: stri
       case 'milestone': return void navigate({ to: '/plans/$plan/milestones', params, search: { q } });
       case 'team': return void navigate({ to: '/plans/$plan/teams', params });
       case 'person': return void navigate({ to: '/people', search: { q } });
-      case 'organisation-team': return void navigate({ to: '/capacity/teams', search: { team: r.id } });
+      case 'organisation-team': return void navigate({ to: '/capacity/teams', search: { team: [r.id] } });
     }
   };
   const addTo = (kind: 'line' | 'milestone') => {
@@ -96,8 +96,9 @@ function Palette({ name, planId, onClose, onAdd }: { name: string; planId?: stri
   const allAdds = adds.filter((a) => a !== false);
   const pages: Option[] = [
     ...(planId ? PLAN_PAGES.filter((p) => p.may(access)).map((p) => ({ key: p.to, label: p.label, detail: plan.data?.name, run: () => go({ ...p, group: '', planId }) })) : []),
-    ...MAIN_PAGES.filter((p) => p.may(access) && p.to !== '/capacity').map((p) => ({ key: p.to, label: p.label, run: () => go({ ...p, group: '' }) })),
+    ...MAIN_PAGES.filter((p) => p.may(access) && p.to !== '/capacity' && p.to !== '/admin').map((p) => ({ key: p.to, label: p.label, run: () => go({ ...p, group: '' }) })),
     ...CAPACITY_PAGES.filter((p) => p.may(access)).map((p) => ({ key: p.to, label: p.label, detail: 'Capacity', run: () => go({ ...p, group: 'Capacity' }) })),
+    ...ADMIN_PAGES.filter((p) => p.may(access)).map((p) => ({ key: p.to, label: p.label, detail: 'Admin', run: () => go({ ...p, group: 'Admin' }) })),
   ];
   // Pages and actions are known at once and stay on top, so nothing moves under someone's finger when results arrive.
   const groups: Group[] = (asking ? [{ title: 'Plans', options: openPlans.filter((p) => !typed || matches(p.name, typed)).map((p) => ({ key: p.id, label: p.name, note: <State status={p.status} />, run: () => onAdd({ kind: asking, planId: p.id }) })) }]

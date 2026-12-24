@@ -1,11 +1,15 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { sql } from 'kysely';
-import { resolveAccess, type Access, type Capability, type Level, type Page, type Permission, type RoleGrant, type UsersView } from '@falcon/shared';
+import { LEVELS, PAGES, PERMISSIONS, resolveAccess, type Access, type Capability, type Level, type OwnAccessView, type Page, type Permission, type RoleGrant, type UserFilter, type UsersView, type userChange } from '@falcon/shared';
+import type { z } from 'zod';
 import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 import { getPersonNames } from '../people/index.ts';
+import { getGroups, getRoles } from './roles.ts';
+
+export * from './roles.ts';
 
 export interface SignedInUser { id: string; username: string; access: Access; personId: string | null }
 const SESSION_HOURS = 12;
@@ -23,7 +27,7 @@ export async function setUp(db: Db, expectedCode: string, input: { code: string;
   await db.transaction().execute(async (tx) => {
     if (!(await needsSetup(tx))) throw new AppError(409, { code: 'already-set-up', message: 'Falcon is already set up. Sign in instead.' });
     const user = await tx.insertInto('user_account').values({ username: input.username, password_hash, super_admin: true }).returning('id').executeTakeFirstOrThrow();
-    await audit(tx, { id: user.id, username: input.username }, { record: 'user', recordId: user.id, action: 'set up workspace' });
+    await audit(tx, { id: user.id, username: input.username }, { record: 'user', recordId: user.id, label: input.username, action: 'set up workspace' });
     await prepare(tx, { id: user.id, username: input.username });
   });
 }
@@ -54,6 +58,7 @@ export async function signIn(db: Db, username: string, password: string): Promis
     await tx.deleteFrom('sign_in_throttle').where('username', '=', key).execute();
     await tx.deleteFrom('session').where('expires_at', '<', new Date()).execute();
     await tx.insertInto('session').values({ token_hash: tokenHash(token), user_id: user.id, expires_at: expires }).execute();
+    await tx.updateTable('user_account').set({ last_sign_in: new Date() }).where('id', '=', user.id).execute();
   });
   return { token, expires };
 }
@@ -90,36 +95,84 @@ export async function changePassword(db: Db, user: SignedInUser, token: string, 
   await db.transaction().execute(async (tx) => {
     await tx.updateTable('user_account').set({ password_hash }).where('id', '=', user.id).execute();
     await tx.deleteFrom('session').where('user_id', '=', user.id).where('token_hash', '!=', tokenHash(token)).execute();
-    await audit(tx, user, { record: 'user', recordId: user.id, action: 'change own password' });
+    await audit(tx, user, { record: 'user', recordId: user.id, label: user.username, action: 'change own password' });
   });
 }
 
-export async function listUsers(db: Db): Promise<UsersView> {
-  const [users, members, groups, people] = await Promise.all([
-    db.selectFrom('user_account').select(['id', 'username', 'active', 'super_admin', 'person_id']).orderBy(sql`fold(username)`).execute(),
-    db.selectFrom('group_member').selectAll().execute(),
-    db.selectFrom('access_group as g').leftJoin('group_role as gr', 'gr.group_id', 'g.id').leftJoin('access_role as r', 'r.id', 'gr.role_id')
-      .select(['g.id', 'g.name', sql<string>`json_group_array(r.name) filter (where r.name is not null)`.as('roles')]).groupBy(['g.id', 'g.name']).orderBy('g.name').execute(),
-    getPersonNames(db),
+/** Signs the user out everywhere and lifts any wait, so the new password works at once. For the app and the command on the server. */
+export async function setPassword(tx: Tx, actor: Actor, user: { id: string; username: string }, password_hash: string): Promise<void> {
+  await tx.updateTable('user_account').set({ password_hash }).where('id', '=', user.id).execute();
+  await tx.deleteFrom('session').where('user_id', '=', user.id).execute();
+  await tx.deleteFrom('sign_in_throttle').where('username', '=', user.username.toLowerCase()).execute();
+  await audit(tx, actor, { record: 'user', recordId: user.id, label: user.username, action: 'reset password' });
+}
+export async function resetPassword(db: Db, actor: Actor, id: string, password: string): Promise<void> {
+  if (id === actor.id) throw invalid('Use Change password in your own menu, so you stay signed in');
+  const password_hash = await hash(password);
+  await db.transaction().execute(async (tx) => {
+    const user = await tx.selectFrom('user_account').select(['id', 'username']).where('id', '=', id).executeTakeFirst();
+    if (!user) throw notFound('user');
+    await setPassword(tx, actor, user, password_hash);
+  });
+}
+/** For the command run on the server, when nobody who could reset it can sign in. */
+export async function resetPasswordByName(db: Db, username: string): Promise<{ username: string; password: string; active: boolean } | undefined> {
+  const user = await db.selectFrom('user_account').select(['id', 'username', 'active']).where(sql`fold(username)`, '=', username.trim().toLowerCase()).executeTakeFirst();
+  if (!user) return undefined;
+  const password = randomBytes(12).toString('base64url'), password_hash = await hash(password);
+  await db.transaction().execute((tx) => setPassword(tx, { id: null, username: 'Server command' }, user, password_hash));
+  return { username: user.username, password, active: user.active };
+}
+
+export const superAdmins = async (db: Db) => (await db.selectFrom('user_account').select('username').where('super_admin', '=', true).orderBy('username').execute()).map((u) => u.username);
+
+export async function listUsers(db: Db, filter: UserFilter, timeZone: string): Promise<UsersView> {
+  const [rows, members, groups, roles, people] = await Promise.all([
+    db.selectFrom('user_account').select(['id', 'username', 'active', 'super_admin', 'person_id', 'last_sign_in']).orderBy(sql`fold(username)`).execute(),
+    db.selectFrom('group_member').selectAll().execute(), getGroups(db), getRoles(db), getPersonNames(db),
   ]);
   const names = new Map(people.map((p) => [p.id, p.name]));
+  const users = rows.map((u) => ({ id: u.id, username: u.username, active: u.active, superAdmin: u.super_admin, groupIds: members.filter((m) => m.user_id === u.id).map((m) => m.group_id), personId: u.person_id, personName: names.get(u.person_id ?? '') ?? null, lastSignIn: u.last_sign_in?.toISOString() ?? null }));
+  const local = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const withRole = filter.role && new Set(groups.filter((g) => g.roleIds.some((r) => filter.role!.includes(r))).map((g) => g.id));
   return {
-    users: users.map((u) => ({ id: u.id, username: u.username, active: u.active, superAdmin: u.super_admin, groupIds: members.filter((m) => m.user_id === u.id).map((m) => m.group_id), personId: u.person_id, personName: names.get(u.person_id ?? '') ?? null })),
-    groups: groups.map((g) => ({ ...g, roles: JSON.parse(g.roles) as string[] })),
+    total: users.length, groups, roles,
+    users: users.filter((u) => {
+      const day = u.lastSignIn && local.format(new Date(u.lastSignIn));
+      return (!filter.q || `${u.username} ${u.personName ?? ''}`.toLowerCase().includes(filter.q.toLowerCase())) && (!filter.group || u.groupIds.some((g) => filter.group!.includes(g))) && (!withRole || u.groupIds.some((g) => withRole.has(g)))
+        && (!filter.status || u.active === (filter.status === 'active')) && (!filter.show || (filter.show === 'super' ? u.superAdmin : !u.lastSignIn)) && (!filter.from || (day && day >= filter.from)) && (!filter.to || (day && day <= filter.to));
+    }),
   };
 }
+
+/** The reader's own access, with the groups each part comes from. */
+export async function ownAccess(db: Db, user: SignedInUser): Promise<OwnAccessView> {
+  const [groups, roles, member, person] = await Promise.all([getGroups(db), getRoles(db), db.selectFrom('group_member').select('group_id').where('user_id', '=', user.id).execute(), personName(db, user.personId)]);
+  const mine = groups.filter((g) => member.some((m) => m.group_id === g.id)).map((g) => ({ name: g.name, roles: roles.filter((r) => g.roleIds.includes(r.id)) }));
+  const { superAdmin } = user.access;
+  return {
+    username: user.username, person, superAdmin, groups: mine.map((g) => ({ name: g.name, roles: g.roles.map((r) => r.name) })),
+    pages: (Object.keys(PAGES) as Page[]).map((page) => {
+      const level = user.access.pages[page];
+      return { page, level, from: superAdmin || level === LEVELS[0] ? [] : mine.filter((g) => resolveAccess(false, g.roles).pages[page] === level).map((g) => g.name) };
+    }),
+    permissions: PERMISSIONS.filter((p) => user.access.permissions.includes(p)).map((permission) => ({ permission, from: superAdmin ? [] : mine.filter((g) => g.roles.some((r) => r.permissions.includes(permission))).map((g) => g.name) })),
+  };
+}
+const personName = async (db: Db | Tx, id: string | null) => (id ? (await getPersonNames(db)).find((p) => p.id === id)?.name ?? null : null);
+const groupNames = async (tx: Tx, ids: string[]) => (await getGroups(tx)).filter((g) => ids.includes(g.id)).map((g) => g.name).join(', ');
 
 export async function createUser(db: Db, actor: Actor, input: { username: string; password: string; groupIds: string[]; personId: string | null }): Promise<string> {
   const password_hash = await hash(input.password);
   return db.transaction().execute(async (tx) => {
     const { id } = await tx.insertInto('user_account').values({ username: input.username, password_hash, person_id: input.personId }).returning('id').executeTakeFirstOrThrow();
     if (input.groupIds.length) await tx.insertInto('group_member').values(input.groupIds.map((group_id) => ({ group_id, user_id: id }))).execute();
-    await audit(tx, actor, { record: 'user', recordId: id, action: 'create', changes: { username: input.username, groupIds: input.groupIds } });
+    await audit(tx, actor, { record: 'user', recordId: id, label: input.username, action: 'create', changes: { groups: await groupNames(tx, input.groupIds), person: await personName(tx, input.personId) } });
     return id;
   });
 }
 
-export async function changeUser(db: Db, actor: Actor, id: string, change: { active?: boolean; superAdmin?: boolean; groupIds?: string[]; personId?: string | null }): Promise<void> {
+export async function changeUser(db: Db, actor: Actor, id: string, change: z.output<typeof userChange>): Promise<void> {
   await db.transaction().execute(async (tx) => {
     const user = await tx.selectFrom('user_account').selectAll().where('id', '=', id).executeTakeFirst();
     if (!user) throw notFound('user');
@@ -128,13 +181,18 @@ export async function changeUser(db: Db, actor: Actor, id: string, change: { act
       const other = await tx.selectFrom('user_account').select('id').where('active', '=', true).where('super_admin', '=', true).where('id', '!=', id).executeTakeFirst();
       if (!other) throw invalid('This is the last active SuperAdmin. Appoint another one first.');
     }
+    const before = (await tx.selectFrom('group_member').select('group_id').where('user_id', '=', id).execute()).map((m) => m.group_id), after = change.groupIds ?? before;
+    const was = { active: user.active, superAdmin: user.super_admin, groups: await groupNames(tx, before), person: await personName(tx, user.person_id) };
+    const is = { active: next.active, superAdmin: next.super_admin, groups: await groupNames(tx, after), person: await personName(tx, next.person_id) };
+    const log = Object.fromEntries((Object.keys(is) as (keyof typeof is)[]).filter((k) => was[k] !== is[k]).map((k) => [k, { from: was[k], to: is[k] }]));
+    if (!Object.keys(log).length) return;
     await tx.updateTable('user_account').set(next).where('id', '=', id).execute();
     if (!next.active) await tx.deleteFrom('session').where('user_id', '=', id).execute();
     if (change.groupIds) {
       await tx.deleteFrom('group_member').where('user_id', '=', id).execute();
       if (change.groupIds.length) await tx.insertInto('group_member').values([...new Set(change.groupIds)].map((group_id) => ({ group_id, user_id: id }))).execute();
     }
-    await audit(tx, actor, { record: 'user', recordId: id, action: 'change access', changes: change });
+    await audit(tx, actor, { record: 'user', recordId: id, label: user.username, action: 'change', changes: log });
   });
 }
 

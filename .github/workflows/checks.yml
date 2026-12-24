@@ -44,3 +44,5 @@ jobs:
           docker run --rm -v falcon-data:/data falcon ls /data/copies | grep stop
           run second
           curl -fsS -H 'content-type: application/json' -d '{"username":"admin","password":"only for this check"}' http://127.0.0.1:4000/api/sign-in
+          docker stop second
+          docker run --rm -v falcon-data:/data falcon node apps/server/dist/reset-password.js admin | grep 'New password for admin'

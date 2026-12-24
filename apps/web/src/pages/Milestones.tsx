@@ -28,9 +28,9 @@ export function Milestones() {
         <div className="flex gap-2"><ExportButton path={`/plans/${planId}/milestones?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add milestone</Button>}</div>
       </div>
       {total > 0 && <div className="mb-5"><FilterBar filter={filter} fields={[
-            { key: 'q', label: 'Search', type: 'search' }, { key: 'status', label: 'Status', options: MILESTONE_STATUSES }, { key: 'overdue', label: 'Due', options: [{ value: 'yes', label: 'Overdue only' }] },
-            ...(owners.length ? [{ key: 'owner', label: 'Owner', options: owners.map((o) => ({ value: o.id, label: o.name })) }] : []),
-            { key: 'workstream', label: 'Workstream', options: [...new Set(lines.map((l) => l.workstream))] }, { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' }]} /></div>}
+            { key: 'q', label: 'Search', type: 'search' }, { key: 'status', label: 'Status', many: true, options: MILESTONE_STATUSES }, { key: 'overdue', label: 'Due', options: [{ value: 'yes', label: 'Overdue only' }] },
+            ...(owners.length ? [{ key: 'owner', label: 'Owner', many: true, options: owners.map((o) => ({ value: o.id, label: o.name })) }] : []),
+            { key: 'workstream', label: 'Workstream', many: true, options: [...new Set(lines.map((l) => l.workstream))] }, { key: 'line', label: 'Line', many: true, more: true, options: lines.map((l) => ({ value: l.id, label: l.name })) }, { key: 'dates', label: 'Dates', type: 'dates' }]} /></div>}
       {!milestones.length ? <Empty title={total ? 'No milestones match these filters' : 'No milestones yet'}>{total ? 'Change or clear the filters to see more.' : 'Add the dates that matter. Link one to a line and it also appears on the project plan.'}</Empty> : (
         <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
           <thead><tr><th>Date</th><th>Milestone</th><th>Status</th><th>Owner</th><th>Line</th><th>Notes</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>

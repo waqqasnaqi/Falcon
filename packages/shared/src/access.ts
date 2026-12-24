@@ -10,11 +10,22 @@ export const PAGES = {
   'capacity.leave': 'capacity', 'capacity.days': 'capacity', 'capacity.pi': 'capacity', 'capacity.setup': 'capacity',
 } as const satisfies Record<string, Capability>;
 export type Page = keyof typeof PAGES;
+export const CAPABILITY_NAMES: Record<Capability, string> = { plan: 'Plans', capacity: 'Capacity and leave', people: 'People' };
+export const PAGE_NAMES: Record<Page, string> = {
+  'plan.plans': 'List of plans', 'plan.overview': 'Overview', 'plan.project': 'Project plan', 'plan.milestones': 'Milestones', 'plan.teams': 'Delivery teams',
+  'plan.rates': 'Roles and rates', 'plan.resourcing': 'Resourcing', 'plan.cost': 'Cost', 'plan.budget': 'Budget', 'plan.configuration': 'Plan settings', 'plan.audit': 'History and versions',
+  'people.directory': 'People directory',
+  'capacity.leave': 'Leave', 'capacity.days': 'Available days', 'capacity.pi': 'PIs and sprints', 'capacity.setup': 'Teams and capacity settings',
+};
 
 export const PERMISSIONS = [
   'view-costs', 'view-contacts', 'commit-plan', 'delete-plan', 'manage-others-leave', 'manage-pi', 'override-capacity',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
+export const PERMISSION_NAMES: Record<Permission, string> = {
+  'view-costs': 'See rates and costs', 'view-contacts': 'See contact details', 'commit-plan': 'Commit plans', 'delete-plan': 'Delete plans and restore versions',
+  'manage-others-leave': "Manage other people's leave", 'manage-pi': 'Activate, close and reopen PIs', 'override-capacity': "Change a person's capacity for a sprint",
+};
 
 export interface RoleGrant {
   capabilities: Partial<Record<Capability, Level>>;

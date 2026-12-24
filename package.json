@@ -15,7 +15,8 @@
     "test": "vitest run",
     "e2e": "node e2e/journey.mjs",
     "build": "npm run build -w @falcon/web && npm run build -w @falcon/server",
-    "start": "node --disable-warning=ExperimentalWarning apps/server/dist/main.js"
+    "start": "node --disable-warning=ExperimentalWarning apps/server/dist/main.js",
+    "reset-password": "node --disable-warning=ExperimentalWarning apps/server/dist/reset-password.js"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

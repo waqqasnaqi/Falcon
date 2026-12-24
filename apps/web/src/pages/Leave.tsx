@@ -60,10 +60,10 @@ export function Leave() {
           <Button className="px-2.5!" aria-label={`Previous ${span}`} onClick={() => step(-1)}>‹</Button><Button className="px-2.5!" aria-label={`Next ${span}`} onClick={() => step(1)}>›</Button>
           <h2 aria-live="polite" className="min-w-36">{title}</h2>{(v.today < v.from || v.today > v.to) && <Button variant="quiet" onClick={() => go({ on: undefined })}>Today</Button>}
           {shape === 'timeline' && <Segments label="Show" value={span} options={[['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']] as const} onChange={(x: Span) => go({ span: x === 'month' ? undefined : x })} />}</div>}
-        <FilterBar filter={filter} keep={['view', 'span', 'on', ...(shape === 'list' ? [] : ['when', 'from', 'to'])]} fields={[
-          ...(shape === 'list' ? [{ key: 'when', label: 'Dates', all: 'Now and later', options: [{ value: 'past', label: 'Past' }, { value: 'all', label: 'All' }] }, { key: 'from', label: 'From', type: 'date' as const }, { key: 'to', label: 'To', type: 'date' as const }] : []),
+        <FilterBar filter={filter} keep={['view', 'span', 'on', ...(shape === 'list' ? [] : ['when', 'dates', 'from', 'to'])]} fields={[
+          ...(shape === 'list' ? [{ key: 'when', label: 'When', all: 'Now and later', options: [{ value: 'past', label: 'Past' }, { value: 'all', label: 'All' }] }, { key: 'dates', label: 'Between', type: 'dates' as const }] : []),
           { key: 'show', label: 'Show', all: 'Everyone', options: [...(shape === 'timeline' ? [{ value: 'away', label: 'People with leave' }] : []), ...(v.me ? [{ value: 'mine', label: 'Only me' }] : [])] }, { key: 'q', label: 'Person', type: 'search' }, ...unitFields(v.units, true),
-          ...(v.canManage ? [{ key: 'leaveType', label: 'Leave type', more: true, options: v.types.map((t) => ({ value: t.id, label: t.name })) }] : []), ...(v.locations.length ? [{ key: 'location', label: 'Location', more: true, options: v.locations }] : []), ...countryField(v.countries, true)]} />
+          ...(v.canManage ? [{ key: 'leaveType', label: 'Leave type', many: true, more: true, options: v.types.map((t) => ({ value: t.id, label: t.name })) }] : []), ...(v.locations.length ? [{ key: 'location', label: 'Location', many: true, more: true, options: v.locations }] : []), ...countryField(v.countries, true)]} />
       </div>
       {!v.people.length && shape !== 'calendar' ? <div className="border-t border-line bg-surface px-6"><Empty title={shape === 'list' ? 'No leave to show' : 'Nobody matches these filters'}>{shape === 'list' ? 'Change the dates or filters to see more.' : 'Change or clear the filters to see more.'}</Empty></div>
         : <div className={`flex min-h-0 flex-1 flex-col ${view.isPlaceholderData ? 'opacity-60' : ''}`}>

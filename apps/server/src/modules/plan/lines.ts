@@ -112,8 +112,9 @@ export const unassignTeam = (db: Db, actor: Actor, planId: string, id: string) =
 /** Lines overlapping the dates and matching the filter, each with its team assignments. Archived lines only when asked for. */
 export async function getLines(db: Db | Tx, planId: string, filter: LineFilter = {}) {
   let query = db.selectFrom('project_line').select(['id', 'name', 'workstream', 'start_date as startDate', 'end_date as endDate', 'status', 'description', 'archived', 'cost_group_id as costGroupId']).where('plan_id', '=', planId).where('archived', '=', filter.archived === 'yes');
-  if (filter.workstream) query = query.where('workstream', '=', filter.workstream);
-  if (filter.status) query = query.where('status', '=', filter.status);
+  if (filter.workstream) query = query.where('workstream', 'in', filter.workstream);
+  if (filter.status) query = query.where('status', 'in', filter.status);
+  if (filter.team) query = query.where('id', 'in', (eb) => eb.selectFrom('line_team').select('line_id').where('team_id', 'in', filter.team!));
   if (filter.from) query = query.where('end_date', '>=', filter.from);
   if (filter.to) query = query.where('start_date', '<=', filter.to);
   if (filter.q) query = query.where(sql<boolean>`instr(fold(name || ' ' || workstream || ' ' || description), fold(${filter.q})) > 0`);

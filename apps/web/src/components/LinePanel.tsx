@@ -3,9 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ITEM_UNITS, type CatalogueView, type CostGroupView, type CostItemView, type Explanation, type LineField, type LineFilter, type LineView, type PlanSummary } from '@falcon/shared';
 import { api, get, messageOf, toQuery } from '../api.ts';
-import { date, money, moneyExact, monthName, number } from '../format.ts';
+import { date, money, moneyExact, number } from '../format.ts';
 import { groupOptions } from './costGroups.ts';
 import { EditCell } from './EditCell.tsx';
+import { Working } from './Working.tsx';
 import { Button, Dialog, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from './ui.tsx';
 
 interface Props { line: LineView; plan: PlanSummary; costGroups: CostGroupView[]; canWrite: boolean; filter: LineFilter; onClose: () => void; reload: () => Promise<void>; save: (l: LineView, f: LineField, to: string) => Promise<boolean> }
@@ -113,25 +114,14 @@ function OtherCosts({ line, plan, costGroups, canWrite, currencies, run, reload 
 }
 
 function Calculation({ line, plan, filter }: { line: LineView; plan: PlanSummary; filter: LineFilter }) {
-  const query = toQuery({ from: filter.from, to: filter.to, group: filter.group });
+  const query = toQuery({ dates: filter.dates, from: filter.from, to: filter.to, group: filter.group });
   // Keyed by revision, so the working is fetched again whenever the plan changes.
   const rows = useQuery({ queryKey: ['explain', line.id, plan.revision, query], queryFn: () => get<{ costs: Explanation }>(`/plans/${plan.id}/lines/${line.id}/costs?${query}`) });
   return (
     <section>
       <h2>How the cost is worked out</h2>
-      {rows.isPending ? <Loading /> : rows.error ? <p className="text-bad">{messageOf(rows.error)}</p> : <>
-        {(rows.data.costs.people.length > 0 || !rows.data.costs.other.length) && <><p className="mb-2 text-quiet">Working days × daily rate × people × allocation = {plan.currency} {moneyExact(rows.data.costs.peopleTotal)}</p>
-        <div className="relative overflow-x-auto"><table className="table text-[13px]">
-          <thead><tr><th>Month</th><th>Role</th><th className="num">Days</th><th className="num">Daily rate</th><th className="num">People</th><th className="num">Allocation</th><th className="num">Cost</th></tr></thead>
-          <tbody>{rows.data.costs.people.map((r, i) => (
-            <tr key={i}><td className="whitespace-nowrap">{monthName(r.month)} {r.month.slice(0, 4)}</td><td>{r.role}<span className="block text-quiet">{r.team}</span></td><td className="num">{r.workingDays}</td><td className="num">{moneyExact(r.dailyRate)}</td><td className="num">{number(r.quantity)}</td><td className="num">{number(r.allocation)}%</td><td className="num font-medium">{money(r.amount)}</td></tr>
-          ))}</tbody>
-        </table></div></>}
-        {rows.data.costs.other.length > 0 && <><p className="mt-5 mb-2 text-quiet">Other costs = {plan.currency} {moneyExact(rows.data.costs.otherTotal)}</p>
-        <table className="table text-[13px]"><thead><tr><th>Month</th><th>Cost</th><th className="num">Part of the month</th><th className="num">Cost</th></tr></thead>
-          <tbody>{rows.data.costs.other.map((r, i) => <tr key={i}><td className="whitespace-nowrap">{monthName(r.month)} {r.month.slice(0, 4)}</td><td>{r.name}</td><td className="num">{r.days && r.days < r.daysInMonth ? `${r.days} of ${r.daysInMonth} days` : '–'}</td><td className="num font-medium">{money(r.amount)}</td></tr>)}</tbody></table>
-        <p className="mt-3 text-right font-semibold">Total {plan.currency} {moneyExact(line.costs!.total)}</p></>}
-      </>}
+      {rows.isPending ? <Loading /> : rows.error ? <p className="text-bad">{messageOf(rows.error)}</p> : <Working value={rows.data.costs} currency={plan.currency} />}
+      {rows.data && rows.data.costs.other.length > 0 && <p className="mt-3 text-right font-semibold">Total {plan.currency} {moneyExact(line.costs!.total)}</p>}
     </section>
   );
 }

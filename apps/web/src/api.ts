@@ -28,7 +28,12 @@ export async function download(path: string): Promise<void> {
 export const get = <T>(path: string) => api<T>('GET', path);
 export const refresh = () => queryClient.invalidateQueries();
 /** Builds a query string from the filters that are set. */
-export const toQuery = (filter: object) => new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
+export const toQuery = (filter: object) => new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => [v].flat().filter(Boolean).map((x): [string, string] => [k, String(x)]))).toString();
+/** The opposite: a key given more than once becomes a list. */
+export function fromQuery(query: string): Record<string, string | string[]> {
+  const params = new URLSearchParams(query);
+  return Object.fromEntries([...new Set(params.keys())].map((k) => { const all = params.getAll(k); return [k, all.length > 1 ? all : all[0]!]; }));
+}
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
 export const queryClient = new QueryClient({

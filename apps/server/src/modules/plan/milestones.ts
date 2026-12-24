@@ -53,10 +53,10 @@ export async function listMilestones(db: Db | Tx, planId: string, filter: Milest
     .select(['m.id', 'm.name', 'target_date as targetDate', 'm.status', 'owner_id as ownerId', 'line_id as lineId', 'l.name as lineName', 'l.workstream', 'notes']).where('m.plan_id', '=', planId);
   const unfinished = sql<boolean>`(m.status in ('Planned', 'At Risk') and target_date < ${today})`;
   if (filter.q) query = query.where(sql<boolean>`instr(fold(m.name || ' ' || notes || ' ' || coalesce(l.name, '')), fold(${filter.q})) > 0`);
-  if (filter.status) query = query.where('m.status', '=', filter.status);
-  if (filter.owner) query = query.where('owner_id', '=', filter.owner);
-  if (filter.workstream) query = query.where('l.workstream', '=', filter.workstream);
-  if (filter.line) query = query.where('line_id', '=', filter.line);
+  if (filter.status) query = query.where('m.status', 'in', filter.status);
+  if (filter.owner) query = query.where('owner_id', 'in', filter.owner);
+  if (filter.workstream) query = query.where('l.workstream', 'in', filter.workstream);
+  if (filter.line) query = query.where('line_id', 'in', filter.line);
   if (filter.overdue) query = query.where(unfinished);
   if (filter.from) query = query.where('target_date', '>=', filter.from);
   if (filter.to) query = query.where('target_date', '<=', filter.to);

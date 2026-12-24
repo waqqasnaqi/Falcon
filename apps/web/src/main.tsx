@@ -1,19 +1,21 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams, useRouterState } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
-import { budgetFilter, canAccess, capacityFilter, demandFilter, historyFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, resourcingFilter, workloadFilter, type PlanSummary, type Session } from '@falcon/shared';
+import { budgetFilter, canAccess, capacityFilter, catalogueFilter, costFilter, demandFilter, historyFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, resourcingFilter, userFilter, workloadFilter, workspaceHistoryFilter, type PlanSummary, type Session } from '@falcon/shared';
 import { z } from 'zod';
-import { api, get, queryClient } from './api.ts';
+import { api, fromQuery, get, queryClient, toQuery } from './api.ts';
 import { Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
 import { Finder } from './components/Finder.tsx';
-import { CAPACITY_PAGES, MAIN_PAGES, PLAN_PAGES, useRememberPage } from './navigation.ts';
+import { ADMIN_PAGES, CAPACITY_PAGES, MAIN_PAGES, PLAN_PAGES, useCarried, useRememberPage } from './navigation.ts';
+import { AccessPage } from './pages/Access.tsx';
 import { Backup } from './pages/Backup.tsx';
 import { History } from './pages/History.tsx';
 import { Budget } from './pages/Budget.tsx';
 import { Capacity } from './pages/Capacity.tsx';
 import { CapacitySettingsPage } from './pages/CapacitySettings.tsx';
+import { Cost } from './pages/Cost.tsx';
 import { Demand } from './pages/Demand.tsx';
 import { Leave } from './pages/Leave.tsx';
 import { Milestones } from './pages/Milestones.tsx';
@@ -22,11 +24,14 @@ import { Pis } from './pages/Pis.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { People } from './pages/People.tsx';
 import { Plans } from './pages/Plans.tsx';
+import { PlanSettings } from './pages/PlanSettings.tsx';
 import { Project } from './pages/Project.tsx';
 import { Resourcing } from './pages/Resourcing.tsx';
 import { SignIn } from './pages/SignIn.tsx';
 import { Teams } from './pages/Teams.tsx';
 import { Users } from './pages/Users.tsx';
+import { WorkspaceHistory } from './pages/WorkspaceHistory.tsx';
+import { WorkspaceSettings } from './pages/WorkspaceSettings.tsx';
 import { Workload } from './pages/Workload.tsx';
 import { SessionContext, useSession } from './session.ts';
 import './styles.css';
@@ -38,48 +43,63 @@ function Shell() {
   if (session.data.state !== 'signed-in') return <SignIn setup={session.data.state === 'setup'} />;
   return (
     <SessionContext value={session.data}>
-      <div className="flex h-full flex-col"><TopBar /><CapacityBar /><div className="flex min-h-0 flex-1 flex-col overflow-auto"><Outlet /></div></div>
+      <div className="flex h-full flex-col"><TopBar /><div className="flex min-h-0 flex-1 flex-col overflow-auto"><Outlet /></div></div>
     </SessionContext>
   );
 }
 
 const tab = 'flex h-12 items-center border-b-2 border-transparent px-1 text-quiet hover:text-ink [&.active]:border-slate [&.active]:font-medium [&.active]:text-ink';
 
-function CapacityBar() {
-  const { access } = useSession();
-  const inside = useRouterState({ select: (s) => s.location.pathname.startsWith('/capacity') });
-  if (!inside) return null;
-  return <nav aria-label="Capacity" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4 py-1.5 whitespace-nowrap">
-    {CAPACITY_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} className="rounded-[5px] px-2.5 py-1 text-quiet hover:text-ink [&.active]:bg-ground [&.active]:font-medium [&.active]:text-ink">{p.label}</Link>)}</nav>;
+/** The pages inside a plan, Capacity or Admin, under the main bar. */
+function SectionBar({ label, pages, planId, title, carried }: { label: string; pages: typeof PLAN_PAGES | typeof CAPACITY_PAGES | typeof ADMIN_PAGES; planId?: string; title?: string | undefined; carried: ReturnType<typeof useCarried> }) {
+  const { access } = useSession(), bar = useRef<HTMLElement>(null), path = useRouterState({ select: (s) => s.location.pathname });
+  // On a phone the open page can be past the edge.
+  useEffect(() => { bar.current?.querySelector('.active')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, [path]);
+  return <nav ref={bar} aria-label={label} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4 py-1.5 whitespace-nowrap">
+    {planId && <span className="mr-2 max-w-[28ch] shrink-0 truncate border-r border-line py-1 pr-4 pl-2 font-semibold">{title ?? '\u00a0'}</span>}
+    {pages.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} {...(planId && { params: { plan: planId } as never })} search={carried(p) as never} activeOptions={{ includeSearch: false }} className="rounded-[5px] px-2.5 py-1 text-quiet hover:text-ink [&.active]:bg-ground [&.active]:font-medium [&.active]:text-ink">{p.label}</Link>)}</nav>;
+}
+
+/** Picks up other people's changes on whichever plan page is open, but never while someone is typing or has something open. */
+function useQuietRefresh(planId: string | undefined, latest: number | undefined) {
+  useEffect(() => {
+    if (!planId || !latest) return;
+    const attempt = () => {
+      const at = document.activeElement;
+      if (document.querySelector('[role=dialog], [role=menu]') || (at?.matches('input:not([type=checkbox]), select, textarea') && !at.closest('search'))) return;
+      const behind = (data: unknown) => { const plan = (data as { plan?: unknown } | undefined)?.plan as PlanSummary | undefined; return plan?.id === planId && plan.revision < latest; };
+      void queryClient.invalidateQueries({ type: 'active', predicate: (q) => behind(q.state.data) && q.state.fetchStatus === 'idle' });
+    };
+    attempt();
+    const timer = setInterval(attempt, 2000);
+    return () => clearInterval(timer);
+  }, [planId, latest]);
 }
 
 function TopBar() {
   const { username, access } = useSession();
   const { plan: planId } = useParams({ strict: false }) as { plan?: string };
-  const plan = useQuery({ queryKey: ['plan', planId], queryFn: () => get<PlanSummary>(`/plans/${planId}`), enabled: !!planId });
-  useRememberPage(username, useRouterState({ select: (s) => s.location.pathname }), access);
+  const plan = useQuery({ queryKey: ['plan', planId], queryFn: () => get<PlanSummary>(`/plans/${planId}`), enabled: !!planId, refetchInterval: 30_000 });
+  useQuietRefresh(planId, plan.data?.revision);
+  const { pathname: path, search } = useRouterState({ select: (s) => s.location });
+  const carried = useCarried(path, search);
+  useRememberPage(username, path, access);
   const [changing, setChanging] = useState(false);
   const notify = useNotify();
   const signOut = async () => { await api('POST', '/sign-out').catch(() => {}); queryClient.clear(); location.assign('/'); };
-  return (
+  const admin = ADMIN_PAGES.some((p) => p.to === path);
+  return <>
     <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-6 border-b border-line bg-surface px-6 pt-2 sm:pt-0">
       <Link to="/plans" className="flex items-center gap-2 font-semibold"><img src="/falcon.svg" alt="" className="size-6" />Falcon</Link>
       <nav aria-label="Main" className="order-last -mx-1 flex w-full items-center gap-5 overflow-x-auto px-1 whitespace-nowrap sm:order-none sm:w-auto sm:flex-1">
-        {planId ? (
-          <>
-            {canAccess(access, 'plan.plans') && <Link to="/plans" className={tab} activeOptions={{ exact: true }}>All plans</Link>}
-            <span className="max-w-[28ch] shrink-0 truncate border-l border-line pl-5 font-medium">{plan.data?.name}</span>
-            {PLAN_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} params={{ plan: planId }} className={tab}>{p.label}</Link>)}
-          </>
-        ) : (
-          MAIN_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} className={tab}>{p.label}</Link>)
-        )}
+        {MAIN_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} search={carried(p) as never} activeOptions={{ includeSearch: false }} className={`${tab} ${p.to === '/admin' && admin ? 'active' : ''}`}>{p.label}</Link>)}
       </nav>
       <Finder planId={planId} />
       <M.Root>
         <M.Trigger className="rounded-[5px] px-2 py-1 hover:bg-raised">{username}</M.Trigger>
         <M.Portal>
           <M.Content align="end" sideOffset={6} className="z-50 min-w-44 rounded-[6px] border border-line bg-surface p-1 shadow-panel">
+            <M.Item asChild className="block rounded px-3 py-2 data-highlighted:bg-raised"><Link to="/access">My access</Link></M.Item>
             <M.Item className="rounded px-3 py-2 data-highlighted:bg-raised" onSelect={() => setChanging(true)}>Change password</M.Item>
             <M.Item className="rounded px-3 py-2 data-highlighted:bg-raised" onSelect={signOut}>Sign out</M.Item>
           </M.Content>
@@ -94,7 +114,10 @@ function TopBar() {
         </Dialog>
       )}
     </header>
-  );
+    {planId && <SectionBar label="Plan" pages={PLAN_PAGES} planId={planId} title={plan.data?.name} carried={carried} />}
+    {path.startsWith('/capacity') && <SectionBar label="Capacity" pages={CAPACITY_PAGES} carried={carried} />}
+    {admin && <SectionBar label="Admin" pages={ADMIN_PAGES} carried={carried} />}
+  </>;
 }
 
 function Home() {
@@ -102,7 +125,7 @@ function Home() {
   if (canAccess(access, 'plan.plans')) return <Plans />;
   if (canAccess(access, 'capacity.leave')) return <Navigate to="/leave" />;
   if (canAccess(access, 'people.directory')) return <Navigate to="/people" />;
-  return <main className="px-6"><Empty title="Nothing to show yet">Your account does not have access to any pages that are available. Ask an administrator to add you to a group.</Empty></main>;
+  return <main className="px-6"><Empty title="Nothing to show yet">Your account does not have access to any pages that are available. Ask an administrator to add you to a group. <Link to="/access" className="text-slate underline">See your access</Link></Empty></main>;
 }
 
 function CapacityHome() {
@@ -113,7 +136,12 @@ function CapacityHome() {
 
 const root = createRootRoute({ component: Shell, notFoundComponent: () => <main className="px-6"><Empty title="This page does not exist"><Link to="/plans" className="text-slate underline">Go to plans</Link></Empty></main> });
 /** Ignores a filter in the address that is not valid instead of failing the page. */
-const filters = <T extends z.ZodType>(schema: T) => (search: Record<string, unknown>): z.output<T> => { const r = schema.safeParse(search); return r.success ? r.data : schema.parse({}); };
+const filters = <T extends z.ZodType>(schema: T) => (search: Record<string, unknown>): z.output<T> => {
+  const r = schema.safeParse(search);
+  if (r.success) return r.data;
+  const bad = new Set(r.error.issues.map((i) => String(i.path[0]))), rest = schema.safeParse(Object.fromEntries(Object.entries(search).filter(([k]) => !bad.has(k))));
+  return rest.success ? rest.data : schema.parse({});
+};
 const project = createRoute({
   getParentRoute: () => root, path: '/plans/$plan/project', component: () => <Project />,
   validateSearch: filters(lineFilter.extend({ /** The line whose details are open, so it can be linked to. */ open: z.uuid().optional().catch(undefined) })),
@@ -127,8 +155,14 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/budget', component: Budget, validateSearch: filters(budgetFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/milestones', component: Milestones, validateSearch: filters(milestoneFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/history', component: History, validateSearch: filters(historyFilter) }),
-  createRoute({ getParentRoute: () => root, path: '/plans/$plan/teams', component: Teams }),
+  createRoute({ getParentRoute: () => root, path: '/plans/$plan/teams', component: Teams, validateSearch: filters(catalogueFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/resourcing', component: Resourcing, validateSearch: filters(resourcingFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/plans/$plan/cost', component: Cost, validateSearch: filters(costFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/plans/$plan/settings', component: PlanSettings }),
+  createRoute({ getParentRoute: () => root, path: '/access', component: AccessPage }),
+  createRoute({ getParentRoute: () => root, path: '/admin', beforeLoad: () => { throw redirect({ to: '/users' }); } }),
+  createRoute({ getParentRoute: () => root, path: '/history', component: WorkspaceHistory, validateSearch: filters(workspaceHistoryFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/settings', component: WorkspaceSettings }),
   createRoute({ getParentRoute: () => root, path: '/workload', component: Workload, validateSearch: filters(workloadFilter) }),
   createRoute({ getParentRoute: () => root, path: '/leave', component: Leave, validateSearch: filters(leaveFilter) }),
   createRoute({ getParentRoute: () => root, path: '/capacity', component: CapacityHome }),
@@ -137,10 +171,10 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/capacity/pis', component: Pis }),
   createRoute({ getParentRoute: () => root, path: '/capacity/teams', component: Organisation, validateSearch: filters(organisationFilter) }),
   createRoute({ getParentRoute: () => root, path: '/capacity/settings', component: CapacitySettingsPage }),
-  createRoute({ getParentRoute: () => root, path: '/users', component: Users }),
+  createRoute({ getParentRoute: () => root, path: '/users', component: Users, validateSearch: filters(userFilter.extend({ /** Which list is open. */ view: z.enum(['groups', 'roles']).optional().catch(undefined) })) }),
   createRoute({ getParentRoute: () => root, path: '/backup', component: Backup }),
 ] as const;
-const router = createRouter({ routeTree: root.addChildren(routes) });
+const router = createRouter({ routeTree: root.addChildren(routes), parseSearch: fromQuery, stringifySearch: (search) => { const query = toQuery(search); return query && `?${query}`; } });
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
 createRoot(document.getElementById('root')!).render(

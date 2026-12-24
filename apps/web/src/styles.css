@@ -7,6 +7,7 @@
   --slate: #27465b; --slate-strong: #1b3445; --on-slate: #ffffff; --bar: #8fb0c6; --eye: #f2b705;
   --bad: #a92f23; --bad-soft: #fbe9e6; --good: #2c7a55; --warn: #a86400;
   --have: #1f77a8; --leave: #d07a45; /* Available days, and days lost to leave. Checked for colour blindness together. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='m1 1 4 4 4-4' fill='none' stroke='%2315232d' stroke-width='1.5'/%3E%3C/svg%3E");
   --shadow: 0 18px 50px -12px rgb(21 35 45 / .35);
   --person: 300px;
   --name: 296px; /* Width of the fixed first column in planning grids */
@@ -16,7 +17,7 @@
   :root {
     --ground: #101a21; --surface: #17242d; --raised: #1d2d38; --line: #2f424f; --ink: #e8eef2; --quiet: #a3b4c0;
     --slate: #9cc3dc; --slate-strong: #b9d7ea; --on-slate: #10202b; --bar: #4c7693; --eye: #f2b705;
-    --bad: #ff9d8f; --bad-soft: #42211d; --good: #7fcda6; --warn: #f0b45c; --have: #3f97c9; --leave: #cc7a45; --shadow: 0 18px 50px -12px rgb(0 0 0 / .7);
+    --bad: #ff9d8f; --bad-soft: #42211d; --good: #7fcda6; --warn: #f0b45c; --have: #3f97c9; --leave: #cc7a45; --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='m1 1 4 4 4-4' fill='none' stroke='%23e8eef2' stroke-width='1.5'/%3E%3C/svg%3E"); --shadow: 0 18px 50px -12px rgb(0 0 0 / .7);
   }
 }
 @theme inline {
@@ -36,6 +37,7 @@
 }
 @layer components {
   .control { height: 36px; width: 100%; border: 1px solid color-mix(in srgb, var(--quiet) 65%, var(--line)); border-radius: 5px; background: var(--surface); padding: 0 10px; color: var(--ink); }
+  select.control, .choice { appearance: none; background: var(--surface) var(--chevron) no-repeat right 11px center; padding-right: 28px; text-overflow: ellipsis; }
   .control[aria-invalid='true'] { border-color: var(--bad); }
   /* Grid cells look like text until pointed at or focused. */
   .cell { width: 100%; height: 34px; padding: 0 8px; background: transparent; border: 1px solid transparent; border-radius: 4px; color: inherit; text-overflow: ellipsis; }

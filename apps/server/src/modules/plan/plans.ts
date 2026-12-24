@@ -8,15 +8,15 @@ import { audit, type Actor } from '../audit/index.ts';
 import { changePlan, runChecks, summaries } from './core.ts';
 import { freshIds, takeSnapshot, writeSnapshot } from './snapshot.ts';
 
-export async function listPlans(db: Db, filter: PlanFilter): Promise<{ plans: PlanSummary[]; total: number; departments: string[]; currencies: string[] }> {
+export async function listPlans(db: Db, filter: PlanFilter): Promise<{ plans: PlanSummary[]; total: number; departments: string[]; sponsors: string[]; managers: string[]; currencies: string[] }> {
   const all = await summaries(db).orderBy('created_at', 'desc').execute() as PlanSummary[];
   const q = filter.q?.toLowerCase();
   const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort();
   return {
-    total: all.length, departments: unique(all.map((p) => p.department)), currencies: unique(all.map((p) => p.currency)),
+    total: all.length, departments: unique(all.map((p) => p.department)), sponsors: unique(all.map((p) => p.sponsor)), managers: unique(all.map((p) => p.manager)), currencies: unique(all.map((p) => p.currency)),
     plans: all.filter((p) => (!q || [p.name, p.sponsor, p.manager, p.department].join(' ').toLowerCase().includes(q))
-      && (!filter.status || p.status === filter.status) && (!filter.committed || p.committed === (filter.committed === 'yes'))
-      && (!filter.department || p.department === filter.department) && (!filter.currency || p.currency === filter.currency)
+      && (!filter.status || (filter.status as string[]).includes(p.status)) && (!filter.committed || p.committed === (filter.committed === 'yes'))
+      && (['department', 'sponsor', 'manager', 'currency'] as const).every((k) => !filter[k] || filter[k].includes(p[k]))
       && (!filter.from || p.endDate >= filter.from) && (!filter.to || p.startDate <= filter.to)),
   };
 }
@@ -26,7 +26,8 @@ export async function insertPlan(tx: Tx, actor: Actor, { copySetupFrom, ...input
   const setup = copySetupFrom ? await takeSnapshot(tx, copySetupFrom) : undefined;
   const { id } = await tx.insertInto('plan').values({
     name: input.name, currency: input.currency, start_date: input.startDate, end_date: input.endDate,
-    ...(setup && { hours_per_day: setup.settings.hours_per_day as string, weekend: setup.settings.weekend as number[] }),
+    // A new plan follows the standard calendar in Capacity, so its holidays are already there.
+    own_calendar: false, ...(setup && { hours_per_day: setup.settings.hours_per_day, weekend: setup.settings.weekend, own_calendar: setup.settings.own_calendar, country_id: setup.settings.country_id } as object),
   }).returning('id').executeTakeFirstOrThrow();
   // Setup is roles, rates, teams, calendar, cost groups and exchange rates: everything except the work itself.
   if (setup) await writeSnapshot(tx, id, { ...setup, lines: [], lineTeams: [], milestones: [] }, freshIds(), true);

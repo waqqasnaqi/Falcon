@@ -165,6 +165,13 @@ function* segments(model: CostModel, range: DateRange, onlyLineId?: string): Gen
   }
 }
 
+/** Every single charge in a plan, for splitting costs in other ways than by line and group. */
+export function* charges(model: CostModel, range: DateRange = {}, onlyLineId?: string): Generator<CostSegment | ItemCharge> {
+  yield* segments(model, range, onlyLineId);
+  yield* itemCharges(model, range, onlyLineId);
+}
+export const isItem = (c: CostSegment | ItemCharge): c is ItemCharge => 'itemId' in c;
+
 const emptyTotals = (): CostTotals => ({ total: new Decimal(0), months: new Map() });
 function add(target: CostTotals, month: string, amount: Decimal): void {
   target.total = target.total.add(amount);
