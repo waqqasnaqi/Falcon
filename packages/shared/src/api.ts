@@ -1,6 +1,6 @@
 import type { Access } from './access.ts';
 
-export type Session = { state: 'setup' } | { state: 'signed-out' } | { state: 'signed-in'; username: string; access: Access };
+export type Session = { state: 'setup' } | { state: 'signed-out' } | { state: 'signed-in'; username: string; access: Access; /** For themselves, or for others if they manage leave. */ canBookLeave: boolean };
 export interface PlanSummary { id: string; name: string; currency: string; startDate: string; endDate: string; status: string; committed: boolean; revision: number; lineCount: number; sponsor: string; manager: string; department: string; notes: string }
 /** `costs.budget` is in the plan's own currency. */
 export interface PlansView { plans: (PlanSummary & { costs?: { budget: string | null } })[]; total: number; departments: string[]; currencies: string[] }
@@ -127,3 +127,8 @@ export interface OverviewView extends OverviewFigures {
   /** The whole plan, whatever the filters. */ outlook: { costs?: BudgetView['whole'] };
   /** The other two groupings, for the Excel file. */ also?: OverviewFigures[];
 }
+
+export type SearchKind = 'plan' | 'line' | 'milestone' | 'team' | 'person' | 'organisation-team';
+export interface SearchResult { id: string; name: string; detail: string; status: string | null; date: string | null; planId: string | null; planName: string | null }
+/** Only kinds with something found, best match first. `more` means there are others that are not listed. */
+export interface SearchView { groups: { kind: SearchKind; results: SearchResult[]; more: boolean }[] }

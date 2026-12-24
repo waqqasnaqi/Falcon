@@ -49,7 +49,7 @@ export function People() {
   );
 }
 
-function PersonDialog({ view, person: p, contacts, onClose, onDone }: { view: PeopleView; person?: PersonView; contacts: boolean; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+export function PersonDialog({ view, person: p, contacts, onClose, onDone }: { view: PeopleView; person?: PersonView; contacts: boolean; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const [twin, setTwin] = useState<string>();
   return (
     <Dialog title={p ? `Edit ${p.name}` : 'Add person'} onClose={onClose}>

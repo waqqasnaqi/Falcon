@@ -22,6 +22,7 @@ import { budgetView } from './views/budget.ts';
 import { capacityView, demandView, explainCapacity, leavePage, organisationView } from './views/capacity.ts';
 import { overviewView, plansView } from './views/overview.ts';
 import { catalogueView, explanation, historyView, projectView } from './views/project.ts';
+import { searchView } from './views/search.ts';
 import { candidates, resourcingView, workloadView } from './views/resourcing.ts';
 
 export interface Options { db: Db; copies: Copies; setupCode: string; secureCookies: boolean; webRoot?: string; trustProxy?: boolean; logger?: boolean; signInLimit?: number }
@@ -84,7 +85,7 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
   app.get('/api/session', { config: { access: { public: true } } }, async (req): Promise<Session> => {
     const token = req.cookies[COOKIE];
     const user = token ? await access.findSession(db, token) : undefined;
-    if (user) return { state: 'signed-in', username: user.username, access: user.access };
+    if (user) return { state: 'signed-in', username: user.username, access: user.access, canBookLeave: canAccess(user.access, 'capacity.leave', 'write') && (!!user.personId || hasPermission(user.access, 'manage-others-leave')) };
     return { state: (await access.needsSetup(db)) ? 'setup' : 'signed-out' };
   });
   app.post('/api/setup', { config: { access: { public: true }, ...limited } }, async (req, reply) => {
@@ -107,6 +108,9 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
     await access.changePassword(db, req.user, req.cookies[COOKIE]!, current, next);
     return { ok: true };
   });
+
+  // Search. Anyone signed in may ask; they only find what they can open.
+  app.get('/api/search', { config: { access: { signedIn: true } } }, (req) => searchView(db, parse(s.searchQuery, req.query).q, req.user.access));
 
   // Users
   page('/users', { superAdmin: true }, () => access.listUsers(db), sheets.userSheets);

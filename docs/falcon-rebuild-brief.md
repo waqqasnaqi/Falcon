@@ -54,7 +54,7 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 | 12 | Exports | Excel, from every page | Must |
 | 13 | Backup, restore and legacy import | Workspace backup; one-off migration of old data | Must (migration); later (backup screen) |
 | 14 | Filtering | One consistent filter bar on every view: dates, people, teams, cost and more | Must |
-| 15 | Global search, quick add | Convenience | Later |
+| 15 | Global search, quick add | Find, go to or add anything from any page | Must |
 
 ## 3. Suggested build order
 

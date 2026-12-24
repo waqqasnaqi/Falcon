@@ -6,6 +6,7 @@ import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Confirm, ExportButton, Dialog, Empty, Failed, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from '../components/ui.tsx';
 import { date, money, moneyExact } from '../format.ts';
+import { planHome } from '../navigation.ts';
 import { useAccess } from '../session.ts';
 
 type Open = { kind: 'new' } | { kind: 'edit' | 'duplicate' | 'commit' | 'delete'; plan: PlanSummary };
@@ -19,7 +20,7 @@ export function Plans() {
   const notify = useNotify();
   const canWrite = canAccess(access, 'plan.plans', 'write');
   const budgets = canAccess(access, 'plan.budget') && hasPermission(access, 'view-costs');
-  const target = canAccess(access, 'plan.overview') ? '/plans/$plan/overview' : canAccess(access, 'plan.project') ? '/plans/$plan/project' : '/plans/$plan/teams';
+  const target = planHome(access);
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const { plans, total, departments, currencies } = view.data;
@@ -76,7 +77,7 @@ export function Plans() {
   );
 }
 
-function NewPlan({ plans, onClose }: { plans: PlanSummary[]; onClose: () => void }) {
+export function NewPlan({ plans, onClose }: { plans: PlanSummary[]; onClose: () => void }) {
   const navigate = useNavigate();
   const year = new Date().getFullYear();
   return (
@@ -84,6 +85,7 @@ function NewPlan({ plans, onClose }: { plans: PlanSummary[]; onClose: () => void
       <Form submit="Create plan" onCancel={onClose} action={async (v) => {
         const { id } = await api<{ id: string }>('POST', '/plans', v);
         await refresh();
+        onClose();
         await navigate({ to: v.copySetupFrom ? '/plans/$plan/project' : '/plans/$plan/teams', params: { plan: id } });
       }}>
         <Field label="Name" name="name" />

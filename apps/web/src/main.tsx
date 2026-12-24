@@ -3,10 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams, useRouterState } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
-import { budgetFilter, canAccess, hasPermission, capacityFilter, demandFilter, historyFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, resourcingFilter, workloadFilter, type PlanSummary, type Session } from '@falcon/shared';
-import type { z } from 'zod';
+import { budgetFilter, canAccess, capacityFilter, demandFilter, historyFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, resourcingFilter, workloadFilter, type PlanSummary, type Session } from '@falcon/shared';
+import { z } from 'zod';
 import { api, get, queryClient } from './api.ts';
 import { Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
+import { Finder } from './components/Finder.tsx';
+import { CAPACITY_PAGES, MAIN_PAGES, PLAN_PAGES, useRememberPage } from './navigation.ts';
 import { Backup } from './pages/Backup.tsx';
 import { History } from './pages/History.tsx';
 import { Budget } from './pages/Budget.tsx';
@@ -26,7 +28,7 @@ import { SignIn } from './pages/SignIn.tsx';
 import { Teams } from './pages/Teams.tsx';
 import { Users } from './pages/Users.tsx';
 import { Workload } from './pages/Workload.tsx';
-import { SessionContext, useSession, type SignedIn } from './session.ts';
+import { SessionContext, useSession } from './session.ts';
 import './styles.css';
 
 function Shell() {
@@ -43,23 +45,19 @@ function Shell() {
 
 const tab = 'flex h-12 items-center border-b-2 border-transparent px-1 text-quiet hover:text-ink [&.active]:border-slate [&.active]:font-medium [&.active]:text-ink';
 
-const CAPACITY = [
-  { to: '/capacity/days', label: 'Available days', page: 'capacity.days' }, { to: '/capacity/demand', label: 'Demand', page: 'capacity.days' },
-  { to: '/capacity/pis', label: 'PIs and sprints', page: 'capacity.pi' }, { to: '/capacity/teams', label: 'Teams', page: 'capacity.setup' }, { to: '/capacity/settings', label: 'Settings', page: 'capacity.setup' },
-] as const;
-const capacityPages = (access: SignedIn['access']) => CAPACITY.filter((p) => canAccess(access, p.page) && (p.to !== '/capacity/demand' || canAccess(access, 'plan.project')));
 function CapacityBar() {
   const { access } = useSession();
   const inside = useRouterState({ select: (s) => s.location.pathname.startsWith('/capacity') });
   if (!inside) return null;
   return <nav aria-label="Capacity" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4 py-1.5 whitespace-nowrap">
-    {capacityPages(access).map((p) => <Link key={p.to} to={p.to} className="rounded-[5px] px-2.5 py-1 text-quiet hover:text-ink [&.active]:bg-ground [&.active]:font-medium [&.active]:text-ink">{p.label}</Link>)}</nav>;
+    {CAPACITY_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} className="rounded-[5px] px-2.5 py-1 text-quiet hover:text-ink [&.active]:bg-ground [&.active]:font-medium [&.active]:text-ink">{p.label}</Link>)}</nav>;
 }
 
 function TopBar() {
   const { username, access } = useSession();
   const { plan: planId } = useParams({ strict: false }) as { plan?: string };
   const plan = useQuery({ queryKey: ['plan', planId], queryFn: () => get<PlanSummary>(`/plans/${planId}`), enabled: !!planId });
+  useRememberPage(username, useRouterState({ select: (s) => s.location.pathname }), access);
   const [changing, setChanging] = useState(false);
   const notify = useNotify();
   const signOut = async () => { await api('POST', '/sign-out').catch(() => {}); queryClient.clear(); location.assign('/'); };
@@ -71,26 +69,13 @@ function TopBar() {
           <>
             {canAccess(access, 'plan.plans') && <Link to="/plans" className={tab} activeOptions={{ exact: true }}>All plans</Link>}
             <span className="max-w-[28ch] shrink-0 truncate border-l border-line pl-5 font-medium">{plan.data?.name}</span>
-            {canAccess(access, 'plan.overview') && <Link to="/plans/$plan/overview" params={{ plan: planId }} className={tab}>Overview</Link>}
-            {canAccess(access, 'plan.project') && <Link to="/plans/$plan/project" params={{ plan: planId }} className={tab}>Project plan</Link>}
-            {canAccess(access, 'plan.budget') && hasPermission(access, 'view-costs') && <Link to="/plans/$plan/budget" params={{ plan: planId }} className={tab}>Budget</Link>}
-            {canAccess(access, 'plan.milestones') && <Link to="/plans/$plan/milestones" params={{ plan: planId }} className={tab}>Milestones</Link>}
-            {canAccess(access, 'plan.resourcing') && <Link to="/plans/$plan/resourcing" params={{ plan: planId }} className={tab}>Resourcing</Link>}
-            {(canAccess(access, 'plan.teams') || canAccess(access, 'plan.rates')) && <Link to="/plans/$plan/teams" params={{ plan: planId }} className={tab}>Teams and rates</Link>}
-            {canAccess(access, 'plan.audit') && <Link to="/plans/$plan/history" params={{ plan: planId }} className={tab}>History</Link>}
+            {PLAN_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} params={{ plan: planId }} className={tab}>{p.label}</Link>)}
           </>
         ) : (
-          <>
-            {canAccess(access, 'plan.plans') && <Link to="/plans" className={tab}>Plans</Link>}
-            {canAccess(access, 'people.directory') && <Link to="/people" className={tab}>People</Link>}
-            {canAccess(access, 'people.directory') && canAccess(access, 'plan.resourcing') && <Link to="/workload" className={tab}>Workload</Link>}
-            {canAccess(access, 'capacity.leave') && <Link to="/leave" className={tab}>Leave</Link>}
-            {capacityPages(access).length > 0 && <Link to="/capacity" className={tab}>Capacity</Link>}
-            {access.superAdmin && <Link to="/users" className={tab}>Users</Link>}
-            {access.superAdmin && <Link to="/backup" className={tab}>Backup</Link>}
-          </>
+          MAIN_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} className={tab}>{p.label}</Link>)
         )}
       </nav>
+      <Finder planId={planId} />
       <M.Root>
         <M.Trigger className="rounded-[5px] px-2 py-1 hover:bg-raised">{username}</M.Trigger>
         <M.Portal>
@@ -121,7 +106,8 @@ function Home() {
 }
 
 function CapacityHome() {
-  const first = capacityPages(useSession().access)[0];
+  const { access } = useSession();
+  const first = CAPACITY_PAGES.find((p) => p.may(access));
   return <Navigate to={first?.to ?? '/plans'} replace />;
 }
 
@@ -130,7 +116,7 @@ const root = createRootRoute({ component: Shell, notFoundComponent: () => <main 
 const filters = <T extends z.ZodType>(schema: T) => (search: Record<string, unknown>): z.output<T> => { const r = schema.safeParse(search); return r.success ? r.data : schema.parse({}); };
 const project = createRoute({
   getParentRoute: () => root, path: '/plans/$plan/project', component: () => <Project />,
-  validateSearch: filters(lineFilter),
+  validateSearch: filters(lineFilter.extend({ /** The line whose details are open, so it can be linked to. */ open: z.uuid().optional().catch(undefined) })),
 });
 const routes = [
   createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => { throw redirect({ to: '/plans' }); } }),

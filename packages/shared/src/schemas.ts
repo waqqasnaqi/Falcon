@@ -100,6 +100,7 @@ export const resourcingFilter = z.object({
 export const workloadFilter = z.object({ ...personFacets, show: pageOf(['over', 'free', 'unassigned']), plans: pageOf(['all']) });
 export type ResourcingFilter = z.infer<typeof resourcingFilter>;
 export type WorkloadFilter = z.infer<typeof workloadFilter>;
+export const searchQuery = z.object({ q: z.string().trim().min(1, 'Enter something to search for').max(100, 'Keep the search to 100 characters') });
 export type PlanFilter = z.infer<typeof planFilter>;
 export type MilestoneFilter = z.infer<typeof milestoneFilter>;
 export type PersonFilter = z.infer<typeof personFilter>;

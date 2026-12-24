@@ -468,6 +468,46 @@ try {
     await accessible(maya, 'plans-budget');
     assert.deepEqual(maya.problems, []);
   });
+  await step('find anything from any page, and add without leaving it', async () => {
+    const finder = maya.getByRole('combobox', { name: 'Search or add' }), option = (name) => maya.getByRole('option', { name });
+    await maya.goto(`${URL_}/people`);
+    await maya.getByRole('heading', { name: 'People', exact: true }).waitFor();
+    await maya.keyboard.press('Control+k');
+    await option('Payments 2027 Overview').waitFor();
+    await accessible(maya, 'finder');
+    // Words in any order, across the line and its plan.
+    await finder.fill('payments card');
+    await option(/Card network/).waitFor();
+    await accessible(maya, 'finder-results');
+    await finder.fill('network card');
+    await maya.getByRole('option', { name: /Card network.*Payments 2027/, selected: true }).waitFor();
+    await finder.press('Enter');
+    await maya.getByRole('dialog').getByRole('heading', { name: 'Card network' }).waitFor();
+    assert.match(maya.url(), /open=/);
+    await maya.reload();
+    await maya.getByRole('dialog').getByRole('heading', { name: 'Card network' }).waitFor();
+    await maya.keyboard.press('Escape');
+    await maya.getByRole('dialog').waitFor({ state: 'detached' });
+    assert.doesNotMatch(maya.url(), /open=/);
+    // Outside a plan it asks which one, then adds without moving away.
+    await maya.goto(`${URL_}/people`);
+    await maya.getByRole('button', { name: /Search or add/ }).click();
+    await finder.fill('add mile');
+    await finder.press('Enter');
+    await maya.getByRole('dialog').getByRole('button', { name: 'Add milestone' }).or(maya.getByRole('combobox', { name: /Which plan/ })).first().waitFor();
+    if (await maya.getByRole('combobox', { name: /Which plan/ }).count()) { await maya.getByRole('combobox').fill('payments 2027'); await maya.getByRole('option', { name: /^Payments 2027/ }).first().click(); }
+    await maya.getByLabel('Name', { exact: true }).waitFor();
+    assert.equal(await maya.evaluate(() => document.activeElement?.getAttribute('name')), 'name', 'The form is ready to type in');
+    await maya.keyboard.press('Control+k');
+    assert.equal(await maya.getByRole('dialog').count(), 1, 'Search does not open over a form');
+    await fill(maya, { Name: 'Board sign-off', 'Target date': '2027-06-01' });
+    await maya.getByRole('dialog').getByRole('button', { name: 'Add milestone' }).click();
+    await maya.getByText('Milestone added to Payments 2027').waitFor();
+    assert(maya.url().endsWith('/people'));
+    await press(maya, 'Open');
+    await maya.getByRole('cell', { name: 'Board sign-off', exact: true }).waitFor();
+    assert.deepEqual(maya.problems, []);
+  });
   await step('a viewer sees the same plan and never receives a cost', async () => {
     const viewer = await signIn('viewer', { colorScheme: 'dark' });
     await viewer.goto(projectUrl);
@@ -478,6 +518,10 @@ try {
     await viewer.keyboard.press('Escape');
     await viewer.getByRole('link', { name: 'Teams and rates' }).click();
     await viewer.getByRole('cell', { name: 'Developer', exact: true }).waitFor();
+    await viewer.keyboard.press('Control+k');
+    await viewer.getByRole('combobox', { name: 'Search', exact: true }).fill('add');
+    await viewer.getByText('Nothing matches “add”').waitFor();
+    await viewer.keyboard.press('Escape');
     await viewer.getByRole('link', { name: 'Overview' }).click();
     await viewer.getByText('Needs attention').waitFor();
     await accessible(viewer, 'viewer-overview');
@@ -497,6 +541,10 @@ try {
       assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${name} scrolls sideways`);
       await accessible(phone, `phone-${name}`);
     }
+    await press(phone, 'Search or add');
+    await phone.getByRole('option', { name: 'Add line' }).waitFor();
+    await accessible(phone, 'phone-finder');
+    await phone.keyboard.press('Escape');
     await phone.goto(`${plan}/project`);
     await press(phone, 'Filters');
     await phone.getByRole('search').getByLabel('Status').selectOption('Planned');

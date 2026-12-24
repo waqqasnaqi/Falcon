@@ -48,7 +48,7 @@ export function Milestones() {
   );
 }
 
-function MilestoneDialog({ planId, view, milestone: m, onClose, onDone }: { planId: string; view: MilestonesView; milestone?: MilestoneView; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+export function MilestoneDialog({ planId, view, milestone: m, onClose, onDone }: { planId: string; view: MilestonesView; milestone?: MilestoneView; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const people = useQuery({ queryKey: ['person-names'], queryFn: () => get<PersonName[]>('/people/names') });
   // Keep the current line and owner on offer even if the line is archived or the person has left.
   const lines = m?.lineId && !view.lines.some((l) => l.id === m.lineId) ? [{ id: m.lineId, name: `${m.lineName} (archived)`, workstream: '' }, ...view.lines] : view.lines;

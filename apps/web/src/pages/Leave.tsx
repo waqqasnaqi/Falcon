@@ -161,7 +161,7 @@ function List({ v, pick }: { v: LeavePage; pick: (e: Entry) => void }) {
   );
 }
 
-function LeaveDialog({ v, entry, personId, startDate = '', onClose, onDone }: { v: LeavePage; entry?: Entry; personId?: string; startDate?: string; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+export function LeaveDialog({ v, entry, personId, startDate = '', onClose, onDone }: { v: LeavePage; entry?: Entry; personId?: string; startDate?: string; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const l = entry?.leave;
   const [from, setFrom] = useState(l?.startDate ?? startDate), [to, setTo] = useState(l?.endDate ?? startDate);
   const [startHalf, setStartHalf] = useState(l?.startHalf ?? false), [endHalf, setEndHalf] = useState(l?.endHalf ?? false);

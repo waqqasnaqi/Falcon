@@ -95,7 +95,8 @@ export function Dialog({ title, description, onClose, children, side = false }: 
     <D.Root open onOpenChange={(open) => !open && onClose()}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-40 bg-[rgb(10_20_28/.45)]" />
-        <D.Content {...(!description && { 'aria-describedby': undefined })} className={side
+        {/* Starts in the first field of a form rather than on Close. */}
+        <D.Content onOpenAutoFocus={(e) => { const first = side ? null : (e.currentTarget as HTMLElement).querySelector<HTMLElement>('form :is(input, select, textarea):not([type=hidden], :disabled)'); if (first) { e.preventDefault(); first.focus(); } }} {...(!description && { 'aria-describedby': undefined })} className={side
           ? 'panel-in fixed inset-y-0 right-0 z-50 w-full max-w-[620px] overflow-y-auto bg-surface p-6 shadow-panel'
           : 'fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-[480px] -translate-1/2 overflow-y-auto rounded-[8px] bg-surface p-6 shadow-panel'}>
           <div className="mb-5 flex items-start justify-between gap-4">
@@ -173,7 +174,7 @@ export function Notifications({ children }: { children: ReactNode }) {
         {note && (
           <div className="pointer-events-auto flex items-center gap-3 rounded-[6px] border border-line bg-surface px-4 py-2.5 shadow-panel">
             <span className={note.bad ? 'text-bad' : ''}>{note.message}</span>
-            {note.action && <button type="button" className="font-medium text-slate underline" onClick={note.action.run}>{note.action.label}</button>}
+            {note.action && <button type="button" className="font-medium text-slate underline" onClick={() => { setNote(undefined); note.action!.run(); }}>{note.action.label}</button>}
             <button type="button" className="text-quiet underline" onClick={() => setNote(undefined)}>Dismiss</button>
           </div>
         )}

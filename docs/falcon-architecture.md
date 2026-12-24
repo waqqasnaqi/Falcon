@@ -374,3 +374,23 @@ This covers the overview in R18, its Excel file in R8, and the budget filter on 
 **Limits to know about.** The budget filter does not convert between plans' currencies, because exchange rates belong to a plan; use it with the currency filter. Lines that have ended or should have started open the project plan without a filter, because it has none for that.
 
 Measured with 300 lines, 70 cost groups in 10 areas and 1,000 actuals: the overview 0.14 s, the Excel file 0.27 s, opening the page 0.3 s.
+
+## 21. Search and quick add
+
+This completes R7. No tables changed.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| One control | A "Search or add" button on every page, or Ctrl K (⌘ K on a Mac). It finds records, goes to pages, lists recent ones and adds things | Separate search, recent and add menus would be three places to look |
+| What it finds | Plans, lines, milestones, delivery teams, people and teams in the organisation | |
+| Matching | Every word, in any order, across a record and its plan. At least one word must be in the record itself | "payments card" finds a line in Payments, but "payments" does not list everything in that plan |
+| Order | Names that start with the words, then a word that does, then the rest. Closed plans last. Six of each kind, and it says when there are more | |
+| Who finds what | Only records whose page the person can open, checked on the server | Same rule as everywhere (R2) |
+| People | By name or employee ID, never by contact details | A match would confirm someone's email or phone |
+| Adding | Lines, milestones, plans, people and leave, in the dialogs the pages already use, on top of the current page. Outside a plan, a line or milestone first asks which plan | Nobody loses their place |
+| Recent pages | Kept in the browser as addresses. Names are fetched when shown | A shared computer does not reveal plan names, and deleted plans disappear by themselves |
+| An open line | Is part of the page address | Search can open it, and it can be sent to someone |
+
+**Limits to know about.** Recent pages do not follow someone to another computer. Archived lines, roles, cost groups, notes and descriptions are not searched; the filters on each page cover archived lines and descriptions.
+
+Measured with 20,000 lines and 3,000 people: under 0.05 s for a search.

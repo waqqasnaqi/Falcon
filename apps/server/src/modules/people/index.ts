@@ -10,6 +10,7 @@ import { getPlacements, getUnits, teamsOn } from './organisation.ts';
 
 export * from './countries.ts';
 export * from './organisation.ts';
+export * from './search.ts';
 
 export const getWorkerTypes = (db: Db | Tx) => db.selectFrom('worker_type').select(['id', 'name']).orderBy('name').execute();
 export const getPersonNames = (db: Db | Tx): Promise<PersonName[]> => db.selectFrom('person').select(['id', 'name', 'active']).orderBy(sql`fold(name)`).execute();

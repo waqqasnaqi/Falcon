@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useParams, useSearch } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { LINE_STATUSES, canAccess, type ApiError, type CostGroupView, type LineField, type LineView, type PlanSummary, type ProjectView } from '@falcon/shared';
 import { ApiFailure, api, get, messageOf, queryClient, toQuery } from '../api.ts';
@@ -17,12 +17,13 @@ type Row = { kind: 'group'; name: string; ids: string[] } | { kind: 'line'; line
 
 export function Project() {
   const { plan: planId } = useParams({ from: '/plans/$plan/project' });
-  const filter = useSearch({ from: '/plans/$plan/project' });
+  const { open: openId, ...filter } = useSearch({ from: '/plans/$plan/project' });
+  const navigate = useNavigate({ from: '/plans/$plan/project' });
+  const setOpenId = useCallback((id?: string) => void navigate({ search: (now) => ({ ...now, open: id }), replace: !id }), [navigate]);
   const query = toQuery(filter);
   const view = useQuery({ queryKey: ['project', planId, query], queryFn: () => get<ProjectView>(`/plans/${planId}/project?${query}`), placeholderData: keepPreviousData });
   const canWrite = canAccess(useAccess(), 'plan.project', 'write');
   const [adding, setAdding] = useState(false);
-  const [openId, setOpenId] = useState<string>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [conflict, setConflict] = useState<ApiError>();
   const notify = useNotify();
@@ -247,7 +248,7 @@ function BulkChange({ planId, costGroups, ids, onDone, onClear }: { planId: stri
   );
 }
 
-function NewLine({ plan, workstreams, onClose, onAdded }: { plan: PlanSummary; workstreams: string[]; onClose: () => void; onAdded: (id: string) => Promise<void> }) {
+export function NewLine({ plan, workstreams, onClose, onAdded }: { plan: PlanSummary; workstreams: string[]; onClose: () => void; onAdded: (id: string) => Promise<void> }) {
   return (
     <Dialog title="Add line" onClose={onClose}>
       <Form submit="Add line" onCancel={onClose} action={async (v) => onAdded((await api<{ id: string }>('POST', `/plans/${plan.id}/lines`, v)).id)}>
