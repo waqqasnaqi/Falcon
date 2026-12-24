@@ -20,6 +20,7 @@ import * as plans from './modules/plan/index.ts';
 import * as resourcing from './modules/resourcing/index.ts';
 import { budgetView } from './views/budget.ts';
 import { capacityView, demandView, explainCapacity, leavePage, organisationView } from './views/capacity.ts';
+import { overviewView, plansView } from './views/overview.ts';
 import { catalogueView, explanation, historyView, projectView } from './views/project.ts';
 import { candidates, resourcingView, workloadView } from './views/resourcing.ts';
 
@@ -123,13 +124,15 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
 
   // Plans
   const planPage = (level: 'read' | 'write', permission?: s.Permission) => ({ config: { access: { page: 'plan.plans' as const, level, ...(permission && { permission }) } } });
-  page('/plans', { page: 'plan.plans', level: 'read' }, (req) => plans.listPlans(db, parse(s.planFilter, req.query)), ({ plans: list }, c) => sheets.plansSheets(list, c));
+  page('/plans', { page: 'plan.plans', level: 'read' }, (req) => plansView(db, parse(s.planFilter, req.query), req.user.access), ({ plans: list }, c) => sheets.plansSheets(list, c));
   app.post('/api/plans', planPage('write'), async (req) => ({ id: await plans.createPlan(db, req.user, parse(s.newPlan, req.body), cost.prepareCosts) }));
-  app.get('/api/plans/:plan', { config: { access: { page: ['plan.plans', 'plan.project', 'plan.milestones', 'plan.teams', 'plan.rates', 'plan.resourcing', 'plan.budget', 'plan.audit'], level: 'read' } } }, (req) => plans.getPlan(db, params(req).plan));
+  app.get('/api/plans/:plan', { config: { access: { page: ['plan.plans', 'plan.overview', 'plan.project', 'plan.milestones', 'plan.teams', 'plan.rates', 'plan.resourcing', 'plan.budget', 'plan.audit'], level: 'read' } } }, (req) => plans.getPlan(db, params(req).plan));
   app.patch('/api/plans/:plan', planPage('write'), async (req) => { await plans.updatePlan(db, req.user, params(req).plan, parse(s.planChange, req.body).changes); return { ok: true }; });
   app.post('/api/plans/:plan/duplicate', planPage('write'), async (req) => ({ id: await plans.duplicatePlan(db, req.user, params(req).plan, parse(s.duplicatePlan, req.body).name) }));
   app.post('/api/plans/:plan/committed', planPage('write', 'commit-plan'), async (req) => { const { committed, confirmed } = parse(s.commitPlan, req.body); await plans.setCommitted(db, req.user, params(req).plan, committed, confirmed); return { ok: true }; });
   app.delete('/api/plans/:plan', planPage('write', 'delete-plan'), async (req) => { await plans.deletePlan(db, req.user, params(req).plan); return { ok: true }; });
+
+  page('/plans/:plan/overview', { page: 'plan.overview', level: 'read' }, async (req, everything) => overviewView(db, params(req).plan, parse(s.overviewFilter, req.query), await workspace(), req.user.access, everything), sheets.overviewSheets);
 
   // Project plan
   const projectWrite = { config: { access: { page: 'plan.project' as const, level: 'write' as const } } };

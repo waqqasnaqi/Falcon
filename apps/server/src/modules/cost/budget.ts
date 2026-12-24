@@ -15,6 +15,16 @@ const conflict = (field: string, yours: unknown, saved: unknown) => new AppError
 export const getBudget = async (db: Db | Tx, planId: string): Promise<MoneyValue | null> =>
   (await db.selectFrom('budget').select(['amount', 'currency']).where('plan_id', '=', planId).executeTakeFirst()) ?? null;
 
+/** Every plan's budget in that plan's own currency, for the list of plans. */
+export async function getBudgets(db: Db | Tx, plans: { id: string; currency: string }[]): Promise<Map<string, Decimal>> {
+  const budgets = new Map((await db.selectFrom('budget').selectAll().execute()).map((b) => [b.plan_id, b]));
+  const rates = Map.groupBy(await db.selectFrom('fx_rate').select(['plan_id', 'currency', 'value']).execute(), (f) => f.plan_id);
+  return new Map(plans.flatMap((p) => {
+    const budget = budgets.get(p.id);
+    return budget ? [[p.id, exchanger({ currency: p.currency, fx: Object.fromEntries((rates.get(p.id) ?? []).map((f) => [f.currency, f.value])) })(budget.currency).mul(budget.amount)] as const] : [];
+  }));
+}
+
 export const setBudget = (db: Db, actor: Actor, planId: string, { from, to }: z.output<typeof budgetChange>) => changePlan(db, actor, planId, async (tx, plan) => {
   const saved = await getBudget(tx, planId);
   if (!same(saved, from) && !same(saved, to)) throw conflict('budget', words(to), words(saved));

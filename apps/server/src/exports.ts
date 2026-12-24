@@ -1,5 +1,5 @@
 import { periodsIn } from '@falcon/engine';
-import type { BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, PeopleView, PeriodView, PlanSummary, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
+import type { BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, OverviewFigures, OverviewView, PeopleView, PeriodView, PlanSummary, PlansView, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
 import type { Cell, Column, Sheet, Table, Value } from './excel.ts';
 
 /** Page data has already had hidden fields removed, so a sheet must cope with costs and contacts being absent. */
@@ -31,11 +31,36 @@ const summary = (title: string, data: unknown, c: ExportContext, tables: (Table 
   name: 'Summary', title, notes: [`Exported ${local(c.now, c.timeZone).replace('T', ' ')} (${c.timeZone}) by ${c.username}`, filterNotes(data, c.filters)], tables: tables.filter((t) => !!t),
 });
 
-export function plansSheets(plans: PlanSummary[], c: ExportContext): Sheet[] {
+export function plansSheets(plans: PlansView['plans'], c: ExportContext): Sheet[] {
+  const budgets = plans.some((p) => p.costs);
   return [
     summary('Plans', plans, c, [tally('By status', 'Status', plans.map((p) => p.status)), tally('Committed', 'Committed', plans.map((p) => (p.committed ? 'Yes' : 'No'))), tally('By department', 'Department', plans.map((p) => p.department))]),
-    { name: 'Plans', tables: [{ columns: [...text('Plan', 'Status', 'Committed'), { header: 'Starts', kind: 'date' }, { header: 'Ends', kind: 'date' }, { header: 'Lines', kind: 'whole', total: true }, ...text('Currency', 'Manager', 'Sponsor', 'Department', 'Notes')],
-      rows: plans.map((p) => [p.name, p.status, p.committed ? 'Yes' : 'No', p.startDate, p.endDate, p.lineCount, p.currency, p.manager, p.sponsor, p.department, p.notes]) }] },
+    { name: 'Plans', tables: [{ columns: [...text('Plan', 'Status', 'Committed'), { header: 'Starts', kind: 'date' }, { header: 'Ends', kind: 'date' }, { header: 'Lines', kind: 'whole', total: true }, ...text('Currency'), ...(budgets ? [{ header: 'Budget (plan currency)', kind: 'money' as const }] : []), ...text('Manager', 'Sponsor', 'Department', 'Notes')],
+      rows: plans.map((p) => [p.name, p.status, p.committed ? 'Yes' : 'No', p.startDate, p.endDate, p.lineCount, p.currency, ...(budgets ? [p.costs?.budget ? Number(p.costs.budget) : null] : []), p.manager, p.sponsor, p.department, p.notes]) }] },
+  ];
+}
+
+const GROUPED = { month: 'month', quarter: 'quarter', year: 'financial year' };
+export function overviewSheets(v: OverviewView, c: ExportContext): Sheet[] {
+  const { plan } = v, w = v.outlook.costs, all: OverviewFigures[] = [v, ...(v.also ?? [])].sort((a, b) => Object.keys(GROUPED).indexOf(a.by) - Object.keys(GROUPED).indexOf(b.by));
+  const money = (header: string, total = true): Column => ({ header: `${header} (${plan.currency})`, kind: 'money', total });
+  const header = (f: OverviewFigures) => (f.by === 'year' ? 'Financial year' : sentence(f.by));
+  return [
+    summary(`${plan.name}: overview`, v, c, [
+      planFacts(plan),
+      !!w && facts(`Expected cost of the whole plan (${plan.currency})`, [
+        ...(w.budget ? [['Budget', { value: Number(w.budget.inPlan), kind: 'money' as const }]] : []), ...(v.costs?.actual ? [['Actuals recorded', { value: Number(w.actual ?? 0), kind: 'money' as const }]] : []), ['Expected total', { value: Number(w.estimate), kind: 'money' }],
+        ...(w.left !== null ? [[Number(w.left) < 0 ? 'Over budget by' : 'Left in the budget', { value: Math.abs(Number(w.left)), kind: 'money' as const, tone: Number(w.left) < 0 ? 'bad' as const : 'good' as const }]] : [])]),
+      v.attention.length > 0 && { title: 'Needs attention', columns: [{ header: 'What', width: 44 }, { header: 'Which', width: 60 }], rows: v.attention.map((a) => [{ value: a.title, tone: a.tone }, a.detail]) },
+    ]),
+    ...(v.streams ? [{ name: 'Workstreams', tables: [{ title: 'Workstreams', columns: [{ header: 'Workstream', width: 34 }, { header: 'Starts', kind: 'date' as const }, { header: 'Ends', kind: 'date' as const }, ...['Lines', 'Complete', 'Delayed', 'At risk'].map((h) => ({ header: h, kind: 'whole' as const, total: true })), { header: 'Milestones', width: 44 }],
+      rows: v.streams.map((s) => [s.name, s.from, s.to, s.lines, s.complete, s.delayed, s.atRisk, s.milestones.map((m) => `${m.name}, ${day(m.targetDate)}`).join('\n')]) },
+      ...(v.planMilestones.length ? [{ title: 'Milestones that belong to no line', columns: [{ header: 'Milestone', width: 34 }, { header: 'Date', kind: 'date' as const }, { header: 'Status' }], rows: v.planMilestones.map((m) => [m.name, m.targetDate, m.overdue ? { value: 'Overdue', tone: 'bad' as const } : m.status]) }] : [])] }] : []),
+    ...(v.costs ? [{ name: 'Cost', tables: all.map((f): Table => ({ title: `By ${GROUPED[f.by]}`, columns: [{ header: header(f), width: 24 }, money('Forecast'), ...(f.costs!.actual ? [money('Actual')] : [])],
+      rows: f.periods.map((p, i) => [periodName(p), Number(f.costs!.forecast[i]), ...(f.costs!.actual ? [f.costs!.actual[i] === null ? null : Number(f.costs!.actual[i])] : [])]) })) }] : []),
+    // Averages cannot be added up, so these have no totals.
+    ...(v.staffing ? [{ name: 'People', tables: all.map((f): Table => ({ title: `By ${GROUPED[f.by]}, full-time equivalents on average`, columns: [{ header: header(f), width: 24 }, ...['Needed', 'Assigned', 'Open'].map((h) => ({ header: h, kind: 'number' as const }))],
+      rows: f.periods.map((p, i) => { const s = f.staffing![i]!; return [periodName(p), s.needed, s.filled, s.open > 0.005 ? { value: s.open, kind: 'number' as const, tone: 'bad' as const } : s.open]; }) })) }] : []),
   ];
 }
 

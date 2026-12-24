@@ -65,6 +65,10 @@ try {
     await press(maya, 'Create plan');
     await fill(maya, { Name: 'Payments 2027', 'Start date': '2027-01-01', 'End date': '2027-12-31' });
     await maya.getByRole('dialog').getByRole('button', { name: 'Create plan' }).click();
+    await maya.getByRole('link', { name: 'Overview' }).click();
+    await maya.getByText('0 of 6 done').waitFor();
+    await accessible(maya, 'overview-empty');
+    await maya.getByRole('link', { name: 'Add roles and their rates' }).click();
     for (const [name, rate] of [['Developer', '1000'], ['Tester', '500']]) {
       await press(maya, 'Add role');
       await fill(maya, { Name: name, Rate: rate });
@@ -440,6 +444,30 @@ try {
     await maya.getByText(/costing.*AED 1,000 in Fraud/).waitFor();
     assert.deepEqual(maya.problems, []);
   });
+  await step('see where the plan stands, and go from there to what needs attention', async () => {
+    await maya.getByRole('link', { name: 'Overview' }).click();
+    await maya.getByRole('heading', { name: 'Payments 2027', exact: true }).waitFor();
+    await maya.getByText('Next milestones').waitFor();
+    assert.equal(await maya.getByText('Finish setting up').count(), 0, 'Setup is complete, so the checklist is gone');
+    await maya.getByRole('cell', { name: /Forecast 28.5k/ }).waitFor();
+    await maya.getByText(/Go live, Apr 20, 2027, At Risk/).waitFor();
+    await accessible(maya, 'overview');
+    await maya.getByLabel('View by').selectOption('quarter');
+    await maya.getByRole('columnheader', { name: /Q4/ }).waitFor();
+    await maya.getByRole('link', { name: '1 milestone is at risk' }).click();
+    await maya.getByRole('cell', { name: 'Go live', exact: true }).waitFor();
+    assert(maya.url().includes('status=At'));
+    // Plans can be found by budget.
+    await maya.getByRole('link', { name: 'All plans' }).click();
+    await maya.getByRole('cell', { name: '30,000' }).waitFor();
+    await press(maya, 'More filters');
+    await maya.getByLabel('Budget from').fill('30,001');
+    await maya.getByText('No plans match these filters').waitFor();
+    await maya.getByLabel('Budget from').fill('30,000');
+    await maya.getByRole('cell', { name: '30,000' }).waitFor();
+    await accessible(maya, 'plans-budget');
+    assert.deepEqual(maya.problems, []);
+  });
   await step('a viewer sees the same plan and never receives a cost', async () => {
     const viewer = await signIn('viewer', { colorScheme: 'dark' });
     await viewer.goto(projectUrl);
@@ -450,6 +478,9 @@ try {
     await viewer.keyboard.press('Escape');
     await viewer.getByRole('link', { name: 'Teams and rates' }).click();
     await viewer.getByRole('cell', { name: 'Developer', exact: true }).waitFor();
+    await viewer.getByRole('link', { name: 'Overview' }).click();
+    await viewer.getByText('Needs attention').waitFor();
+    await accessible(viewer, 'viewer-overview');
     await viewer.getByRole('link', { name: 'History' }).click();
     await viewer.getByText('Approved').first().waitFor();
     const seen = (await viewer.locator('body').innerText()) + viewer.payloads.filter((p) => !p.includes('"state"')).join();
@@ -460,7 +491,7 @@ try {
   await step('no page scrolls sideways on a phone', async () => {
     const phone = await signIn('admin', { viewport: { width: 390, height: 844 } });
     const plan = projectUrl.replace(/\/project.*/, '');
-    for (const [name, url] of Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, project: `${plan}/project`, budget: `${plan}/budget`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, history: `${plan}/history` })) {
+    for (const [name, url] of Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, overview: `${plan}/overview`, project: `${plan}/project`, budget: `${plan}/budget`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, history: `${plan}/history` })) {
       await phone.goto(url);
       await phone.getByRole('heading', { level: 1 }).waitFor();
       assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${name} scrolls sideways`);

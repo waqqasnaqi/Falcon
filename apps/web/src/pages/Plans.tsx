@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { PLAN_STATUSES, canAccess, hasPermission, type PlanSummary } from '@falcon/shared';
+import { PLAN_STATUSES, canAccess, hasPermission, type PlanSummary, type PlansView } from '@falcon/shared';
 import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Confirm, ExportButton, Dialog, Empty, Failed, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from '../components/ui.tsx';
-import { date } from '../format.ts';
+import { date, money, moneyExact } from '../format.ts';
 import { useAccess } from '../session.ts';
 
-interface PlansView { plans: PlanSummary[]; total: number; departments: string[]; currencies: string[] }
 type Open = { kind: 'new' } | { kind: 'edit' | 'duplicate' | 'commit' | 'delete'; plan: PlanSummary };
 
 export function Plans() {
@@ -19,7 +18,8 @@ export function Plans() {
   const [open, setOpen] = useState<Open>();
   const notify = useNotify();
   const canWrite = canAccess(access, 'plan.plans', 'write');
-  const target = canAccess(access, 'plan.project') ? '/plans/$plan/project' : '/plans/$plan/teams';
+  const budgets = canAccess(access, 'plan.budget') && hasPermission(access, 'view-costs');
+  const target = canAccess(access, 'plan.overview') ? '/plans/$plan/overview' : canAccess(access, 'plan.project') ? '/plans/$plan/project' : '/plans/$plan/teams';
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const { plans, total, departments, currencies } = view.data;
@@ -35,12 +35,13 @@ export function Plans() {
           <FilterBar filter={filter} fields={[
             { key: 'q', label: 'Search', type: 'search' }, { key: 'status', label: 'Status', options: PLAN_STATUSES }, { key: 'committed', label: 'Committed', options: [{ value: 'yes', label: 'Committed' }, { value: 'no', label: 'Not committed' }] },
             ...(departments.length ? [{ key: 'department', label: 'Department', options: departments }] : []), ...(currencies.length > 1 ? [{ key: 'currency', label: 'Currency', options: currencies }] : []),
-            { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' }]} />
+            { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' },
+            ...(budgets ? [{ key: 'budgetFrom', label: 'Budget from', type: 'number' as const, more: true }, { key: 'budgetTo', label: 'Budget to', type: 'number' as const, more: true }] : [])]} />
       </div>
       {!plans.length ? <Empty title={total ? 'No plans match these filters' : 'No plans yet'}>{total ? 'Change or clear the filters to see more.' : 'Plans appear here once a plan manager creates one.'}</Empty> : (
         <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface">
           <table className="table">
-            <thead><tr><th>Plan</th><th>Status</th><th>Committed</th><th>Dates</th><th>Manager</th><th>Department</th><th>Currency</th><th className="num">Lines</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+            <thead><tr><th>Plan</th><th>Status</th><th>Committed</th><th>Dates</th><th>Manager</th><th>Department</th><th>Currency</th>{budgets && <th className="num">Budget</th>}<th className="num">Lines</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
             <tbody>
               {plans.map((p) => (
                 <tr key={p.id} className="hover:bg-raised">
@@ -48,7 +49,7 @@ export function Plans() {
                   <td><span className="inline-flex items-center gap-2 whitespace-nowrap"><StatusDot status={p.status} />{p.status}</span></td>
                   <td>{p.committed ? <strong className="font-semibold">Yes</strong> : <span className="text-quiet">No</span>}</td>
                   <td className="whitespace-nowrap">{date(p.startDate)} to {date(p.endDate)}</td>
-                  <td>{p.manager}</td><td>{p.department}</td><td>{p.currency}</td><td className="num">{p.lineCount}</td>
+                  <td>{p.manager}</td><td>{p.department}</td><td>{p.currency}</td>{budgets && <td className="num" title={p.costs?.budget ? moneyExact(p.costs.budget) : undefined}>{p.costs?.budget ? money(p.costs.budget) : <span className="text-quiet">Not set</span>}</td>}<td className="num">{p.lineCount}</td>
                   {canWrite && <td className="num py-1!"><RowMenu label={`Actions for ${p.name}`} items={[
                     { label: 'Edit details', run: () => setOpen({ kind: 'edit', plan: p }) }, { label: 'Duplicate', run: () => setOpen({ kind: 'duplicate', plan: p }) },
                     hasPermission(access, 'commit-plan') && { label: p.committed ? 'Uncommit' : 'Commit', run: () => setOpen({ kind: 'commit', plan: p }) },
@@ -97,7 +98,7 @@ function NewPlan({ plans, onClose }: { plans: PlanSummary[]; onClose: () => void
   );
 }
 
-function EditPlan({ plan, onClose, onDone }: { plan: PlanSummary; onClose: () => void; onDone: () => Promise<void> }) {
+export function EditPlan({ plan, onClose, onDone }: { plan: PlanSummary; onClose: () => void; onDone: () => Promise<void> }) {
   return (
     <Dialog title="Edit plan" onClose={onClose}>
       <Form submit="Save plan" onCancel={onClose} action={async (v) => { await saveChanges(`/plans/${plan.id}`, { ...plan }, v); await onDone(); }}>

@@ -2,7 +2,7 @@
 
 Plans, staffing and cost for delivery teams. The requirements are in `docs/falcon-rebuild-brief.md` and the design in `docs/falcon-architecture.md`.
 
-Built so far: sign-in and permissions, plans with saved versions and history, the project plan with monthly cost, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country, capacity by day, sprint, month or quarter, demand against capacity, Excel exports from every page, and backup and restore.
+Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, the project plan with monthly cost, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country, capacity by day, sprint, month or quarter, demand against capacity, Excel exports from every page, and backup and restore.
 
 ## Run it
 
@@ -89,3 +89,5 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 - Forecast, actual and difference come from `budgetFigures` in the engine. Actuals are facts: they are never copied with a plan or changed by restoring a version.
 - A line's cost is its teams plus its other costs. Take totals from `calculateCosts`, never from the teams alone.
 - Modules use each other only through their `index.ts`. A test enforces this.
+- The overview works nothing out itself: its figures come from the same functions as the Budget and Resourcing pages (`readBudget`, `readResourcing`). Change a figure there, not in `views/overview.ts`.
+- A filter on something a person may not see is ignored for them, never applied. Otherwise the results give it away.

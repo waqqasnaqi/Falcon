@@ -2,6 +2,8 @@ import type { Access } from './access.ts';
 
 export type Session = { state: 'setup' } | { state: 'signed-out' } | { state: 'signed-in'; username: string; access: Access };
 export interface PlanSummary { id: string; name: string; currency: string; startDate: string; endDate: string; status: string; committed: boolean; revision: number; lineCount: number; sponsor: string; manager: string; department: string; notes: string }
+/** `costs.budget` is in the plan's own currency. */
+export interface PlansView { plans: (PlanSummary & { costs?: { budget: string | null } })[]; total: number; departments: string[]; currencies: string[] }
 /** Money, in the plan currency. The server removes any `cost`, `costs` or `rates` field unless the user has "view-costs". */
 export interface Costs { total: string; months: Record<string, string> }
 export interface LineView {
@@ -104,4 +106,24 @@ export interface BudgetView {
   /** For the whole plan, whatever the filters. `inPlan` is the budget in the plan currency. */
   whole: { budget: (MoneyValue & { inPlan: string }) | null; forecast: string; actual: string | null; open: string; estimate: string; left: string | null };
   periods: PeriodView[]; rows: BudgetRow[]; filtered: boolean;
+}
+
+/** One thing to look into, with the page and filters that show it. */
+export interface Attention { kind: string; tone: 'bad' | 'warn'; title: string; detail: string; page: 'project' | 'milestones' | 'resourcing' | 'budget'; search: Record<string, string> }
+/** Only the steps the reader can do something about. `left` counts what is missing, where that can be counted. */
+export interface SetupStep { key: 'roles' | 'teams' | 'lines' | 'work' | 'people' | 'budget'; done: boolean; left: number }
+export interface StreamView { name: string; from: string | null; to: string | null; lines: number; delayed: number; atRisk: number; complete: number; milestones: { id: string; name: string; targetDate: string; status: string; overdue: boolean }[] }
+/** Values in arrays line up with the periods. */
+export interface OverviewFigures {
+  by: 'month' | 'quarter' | 'year'; periods: PeriodView[];
+  costs?: { forecast: string[]; /** Null for people who cannot open the budget. */ actual: (string | null)[] | null };
+  /** People needed and assigned, as full-time equivalents. */ staffing: StaffingFigures[] | null;
+}
+/** A part is null, or has no `costs`, when the reader cannot open the page it comes from. */
+export interface OverviewView extends OverviewFigures {
+  plan: PlanSummary; months: string[]; steps: SetupStep[]; attention: Attention[];
+  streams: StreamView[] | null; /** Milestones that belong to no line. */ planMilestones: StreamView['milestones'];
+  nextMilestones: StreamView['milestones'] | null; moreMilestones: number;
+  /** The whole plan, whatever the filters. */ outlook: { costs?: BudgetView['whole'] };
+  /** The other two groupings, for the Excel file. */ also?: OverviewFigures[];
 }

@@ -34,7 +34,8 @@ function problemWith(a: Assignment, p: PersonDetails): string | null {
   return p.active ? null : 'Inactive';
 }
 
-export const resourcingView = (db: Db, planId: string, filter: ResourcingFilter, directory: boolean): Promise<ResourcingView> => snapshot(db, async (tx) => {
+export const resourcingView = (db: Db, planId: string, filter: ResourcingFilter, directory: boolean): Promise<ResourcingView> => snapshot(db, (tx) => readResourcing(tx, planId, filter, directory));
+export async function readResourcing(tx: Tx, planId: string, filter: ResourcingFilter, directory: boolean): Promise<ResourcingView> {
   const plan = await getPlan(tx, planId);
   const [catalogue, lines, calendarSettings, everyone, plans, startMonth] = [
     await getCatalogue(tx, planId), await getLines(tx, planId), await getPlanCalendar(tx, planId), await getPeople(tx), await countedPlans(tx, planId), await fiscalStart(tx)];
@@ -101,7 +102,7 @@ export const resourcingView = (db: Db, planId: string, filter: ResourcingFilter,
     facets: await facetsOf(tx, everyone, directory),
     catalogue: catalogue.teams.map((t) => ({ id: t.id, name: t.name, roles: t.roles.map((r) => { const { id, name, grade, type } = roles.get(r.roleId)!; return { id, name, grade, type }; }) })),
   };
-});
+}
 
 /** Everyone who could be assigned for these dates, with the time they have free on their busiest day. */
 export const candidates = (db: Db, planId: string, { from, to, except }: { from: string; to: string; except?: string | undefined }): Promise<Candidate[]> => snapshot(db, async (tx) => {

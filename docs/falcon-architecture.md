@@ -351,6 +351,27 @@ This covers R19 to R22. A fourth migration adds the tables without changing any 
 | Plan dates | Cannot be shortened past a recorded actual | The amount would disappear from view |
 | Who sees it | The Budget page needs its page level and "View rates and costs" | The page is only money |
 
-**Limits to know about.** There is one budget for the plan, not one per group or month. The plans list cannot yet be filtered by budget range. Actuals are typed or pasted; there is no link to a finance system.
+**Limits to know about.** There is one budget for the plan, not one per group or month. Actuals are typed or pasted; there is no link to a finance system.
 
 Measured with 300 lines, 80 cost groups and 1,000 actuals: the budget view 0.07 s, saving the 1,000 pasted actuals 0.13 s, the Excel file 0.13 s, opening the page 0.4 s.
+
+## 20. Sixth stage: plan overview
+
+This covers the overview in R18, its Excel file in R8, and the budget filter on the plans list. No tables changed.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Where the figures come from | The functions behind the Budget and Resourcing pages, read in one transaction | The overview cannot disagree with the page it links to |
+| One time axis | Workstreams, cost and people share the same columns, instead of separate charts | A gap in people can be seen against the work and cost of the same month |
+| Timeline | One row for each workstream, with milestones. Lines are on the project plan | 300 lines are not an overview |
+| Needs attention | Late or at-risk lines and milestones, lines whose status has fallen behind their dates, people over 100%, places to fill, missing actuals. Each opens the page that shows it, filtered where a filter exists | The page answers "what do I do next" |
+| Open places and overloads | From today on | A gap in the past cannot be filled |
+| Filters | Month, quarter or year, and a range of months. They change the time panel only | Attention and expected cost are about the whole plan |
+| Setup checklist | Only steps the reader can do, and gone once all are done or the plan is closed | |
+| Opening a plan | The plans list opens the overview. A new plan still opens on Teams and rates | That is the first step, so it saves a click |
+| Who sees what | Each part appears only for people who can open the page it comes from. The forecast needs "View rates and costs"; budget and actuals also need the Budget page | |
+| Budget filter | Compares each plan's budget in that plan's currency. Ignored for people who cannot see budgets | Applying it would let someone find a budget by guessing |
+
+**Limits to know about.** The budget filter does not convert between plans' currencies, because exchange rates belong to a plan; use it with the currency filter. Lines that have ended or should have started open the project plan without a filter, because it has none for that. The slide deck and the JSON and CSV exports in the brief are not built.
+
+Measured with 300 lines, 70 cost groups in 10 areas and 1,000 actuals: the overview 0.14 s, the Excel file 0.27 s, opening the page 0.3 s.

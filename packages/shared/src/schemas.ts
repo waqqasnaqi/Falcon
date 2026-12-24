@@ -85,7 +85,9 @@ export const personChange = changesTo(personFields.keyof());
 const pageOf = <const T extends readonly [string, ...string[]]>(values: T) => z.enum(values).optional();
 const search = z.string().trim().max(100).optional();
 const inCountry = z.union([z.uuid(), z.literal('none')]).optional();
-export const planFilter = z.object({ q: search, status: pageOf(PLAN_STATUSES), committed: pageOf(['yes', 'no']), department: search, currency: z.string().max(3).optional(), from: isoDate.optional(), to: isoDate.optional() });
+/** Accepts 8,000,000 as well as 8000000. Something that is not an amount is ignored, so a half-typed one does not clear the other filters. */
+const moneyFilter = z.coerce.string().transform((v) => v.replace(/[,\s]/g, '')).pipe(z.string().regex(/^\d{1,12}(\.\d{1,4})?$/)).optional().catch(undefined);
+export const planFilter = z.object({ q: search, status: pageOf(PLAN_STATUSES), committed: pageOf(['yes', 'no']), department: search, currency: z.string().max(3).optional(), from: isoDate.optional(), to: isoDate.optional(), budgetFrom: moneyFilter, budgetTo: moneyFilter });
 export const milestoneFilter = z.object({ q: search, status: pageOf(MILESTONE_STATUSES), owner: z.uuid().optional(), workstream: search, line: z.uuid().optional(), overdue: pageOf(['yes']), from: isoDate.optional(), to: isoDate.optional() });
 export const personFilter = z.object({ q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, country: inCountry, team: z.uuid().optional(), login: pageOf(['yes', 'no']), from: isoDate.optional(), to: isoDate.optional() });
 export const historyFilter = z.object({ user: search, record: search, from: isoDate.optional(), to: isoDate.optional() });
@@ -157,6 +159,8 @@ export const actualChanges = z.object({
 });
 export const budgetFilter = z.object({ by: z.enum(['quarter', 'year']).optional(), from: monthOf.optional(), to: monthOf.optional(), group: z.uuid().optional(), show: pageOf(['missing', 'recorded', 'over', 'under']) });
 export type BudgetFilter = z.infer<typeof budgetFilter>;
+export const overviewFilter = z.object({ by: z.enum(['quarter', 'year']).optional(), from: monthOf.optional(), to: monthOf.optional() });
+export type OverviewFilter = z.infer<typeof overviewFilter>;
 
 // Leave and capacity
 const percent = (label: string, from = 0) => z.coerce.number({ error: `Enter a ${label}` }).min(from, `The ${label} must be at least ${from}`).max(100, `The ${label} can be at most 100`).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Use at most two decimals');

@@ -48,7 +48,7 @@ export const deleteMilestone = (db: Db, actor: Actor, planId: string, id: string
 export const getLineMilestones = (db: Db | Tx, planId: string) =>
   db.selectFrom('milestone').select(['id', 'name', 'target_date as targetDate', 'status', 'line_id as lineId']).where('plan_id', '=', planId).where('line_id', 'is not', null).orderBy('target_date').execute();
 
-export async function listMilestones(db: Db, planId: string, filter: MilestoneFilter, today: string): Promise<MilestonesView> {
+export async function listMilestones(db: Db | Tx, planId: string, filter: MilestoneFilter, today: string): Promise<MilestonesView> {
   let query = db.selectFrom('milestone as m').leftJoin('project_line as l', 'l.id', 'm.line_id')
     .select(['m.id', 'm.name', 'target_date as targetDate', 'm.status', 'owner_id as ownerId', 'line_id as lineId', 'l.name as lineName', 'l.workstream', 'notes']).where('m.plan_id', '=', planId);
   const unfinished = sql<boolean>`(m.status in ('Planned', 'At Risk') and target_date < ${today})`;

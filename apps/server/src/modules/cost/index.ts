@@ -12,7 +12,7 @@ import { getCostItems } from './items.ts';
 
 export * from './exchange.ts';
 export * from './items.ts';
-export { getActuals, getBudget, recordActuals, setBudget } from './budget.ts';
+export { getActuals, getBudget, getBudgets, recordActuals, setBudget } from './budget.ts';
 
 export async function loadCostModel(db: Db | Tx, planId: string, filter?: LineFilter): Promise<CostModel> {
   const [calendar, catalogue, lines, items, rates, fx, setting] = await Promise.all([
