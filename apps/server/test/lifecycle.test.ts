@@ -93,7 +93,7 @@ describe('lines', () => {
   it('moves all chosen lines or none', async () => {
     const p = await referencePlan(manager);
     const { id: late } = await ok(manager('POST', `/api/plans/${p.plan}/lines`, { name: 'Late', workstream: 'Build', startDate: '2027-10-01', endDate: '2027-11-30' }));
-    const move = (body: object) => manager('POST', `/api/plans/${p.plan}/lines/dates`, { ids: [p.line, late], ...body });
+    const move = (body: object) => manager('POST', `/api/plans/${p.plan}/lines/change`, { ids: [p.line, late], ...body });
     expect((await move({ endDate: '2027-06-30' })).body.message).toMatch(/^Late: .*No lines were changed/);
     expect((await project(p.plan)).lines.map((l: any) => l.endDate)).toEqual(['2027-04-30', '2027-11-30']);
     expect(await ok(move({ startDate: '2027-03-01', endDate: '2027-06-30' }))).toEqual({ changed: 2 });

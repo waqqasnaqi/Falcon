@@ -28,8 +28,12 @@ export interface Schema {
   role: { id: Id; plan_id: string; name: string; grade: number; type_id: string };
   delivery_team: { id: Id; plan_id: string; name: string; organisation_team_id: string | null };
   delivery_team_role: { plan_id: string; team_id: string; role_id: string; quantity: Numeric };
-  project_line: { id: Id; plan_id: string; name: string; workstream: string; start_date: string; end_date: string; status: string; description: Generated<string>; archived: Generated<boolean>; created_at: Timestamp };
-  line_team: { id: Id; plan_id: string; line_id: string; team_id: string; allocation: Numeric; cost_excluded: Generated<boolean> };
+  project_line: { id: Id; plan_id: string; name: string; workstream: string; start_date: string; end_date: string; status: string; description: Generated<string>; archived: Generated<boolean>; created_at: Timestamp; cost_group_id: string | null };
+  line_team: { id: Id; plan_id: string; line_id: string; team_id: string; allocation: Numeric; cost_excluded: Generated<boolean>; cost_group_id: string | null };
+  cost_group: { id: Id; plan_id: string; name: string; parent_id: string | null };
+  cost_item: { id: Id; plan_id: string; line_id: string; name: string; amount: Numeric; currency: string; quantity: Numeric; unit: string; yearly_increase: Numeric; cost_group_id: string | null };
+  budget: { plan_id: string; amount: Numeric; currency: string };
+  actual: { id: Id; plan_id: string; month: string; cost_group_id: string | null; rest: boolean; amount: Numeric; currency: string };
   fx_rate: { plan_id: string; currency: string; value: Numeric };
   rate: { id: Id; plan_id: string; role_id: string; start_date: string; amount: Numeric; currency: string; unit: string };
   organisation_unit: { id: Id; kind: string; name: string; parent_id: string | null };

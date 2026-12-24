@@ -14,7 +14,7 @@ describe('cost', () => {
     expect(view.costs).toEqual({ total: '27500.00', months: { '2027-04': '27500.00' } });
     expect(view.lines[0].costs.total).toBe('27500.00');
     const { body } = await manager('GET', `/api/plans/${p.plan}/lines/${p.line}/costs`);
-    expect(body.costs.map((r: any) => [r.role, r.workingDays, r.amount])).toEqual([['Developer', 22, '22000.00'], ['Tester', 22, '5500.00']]);
+    expect(body.costs.people.map((r: any) => [r.role, r.workingDays, r.amount])).toEqual([['Developer', 22, '22000.00'], ['Tester', 22, '5500.00']]);
   });
   it('counts only the part of a line inside a date filter', async () => {
     const view = await project(manager, '?from=2027-04-01&to=2027-04-02');

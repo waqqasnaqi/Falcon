@@ -66,8 +66,8 @@ falcon.db, plus dated safety copies
 | --- | --- | --- |
 | Access | Logins, sessions, groups, access roles | People |
 | People | Directory, organisation structure, who is in which team | None |
-| Plan | Plans, lines, milestones, delivery teams, roles, assignments, versions | People, Engine |
-| Cost | Rates, cost items, groups, currency, budget, actuals | Plan, Engine |
+| Plan | Plans, lines, milestones, delivery teams, roles, assignments, cost groups, versions | People, Engine |
+| Cost | Rates, other costs, currency, budget, actuals | Plan, Engine |
 | Capacity | Leave, holidays, PIs, sprints, overrides | People, Engine |
 | Transfer | Exports, backup, restore, migration | All |
 | Audit | Change history | None |
@@ -97,8 +97,8 @@ db/migrations     SQL
 | --- | --- |
 | Shared | `person` (optional `country_id`), `worker_type`, `country` (weekend), `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
 | Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission` |
-| Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `plan_version` |
-| Cost | `rate` (start date only), `cost_item`, `cost_group`, `fx_rate`, `actual` |
+| Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `cost_group`, `plan_version` |
+| Cost | `rate` (start date only), `cost_item`, `fx_rate`, `budget`, `actual` |
 | Capacity | `holiday` (optional `country_id`), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_record` (figures of a closed PI) |
 | Other | `audit_entry`, `saved_filter` |
 
@@ -325,3 +325,32 @@ Each country has its own weekend and holidays, and each person can have a countr
 | Deleting a country | Refused while anyone is in it, including people who have left. Its holidays go with it | Their capacity would quietly change |
 
 **Limit to know about.** A country has no start date. When someone moves abroad, close the PI before changing their country, or its earlier figures are worked out with the new holidays.
+
+## 19. Fifth stage: budget and actuals
+
+This covers R19 to R22. A fourth migration adds the tables without changing any saved figure.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Cost groups | Owned by Plan, not Cost | Lines and teams point at them, and versions must save both together |
+| Which group a cost is in | The team's or other cost's own group, else the line's, else "Not in a cost group" | Each cost counts once |
+| Other costs | Licences, equipment and similar, attached to a line and following its dates. Monthly (part months by calendar days), yearly (start date and each anniversary) or once | Without them the forecast covers people only, and actuals never match it |
+| Costs directly in a group that has subgroups | A "Not in a subgroup" row | The brief had no place to record their actuals |
+| An actual | Covers its group and everything inside. A second one above or below it in the same month is refused | Nothing counts twice |
+| Zero and negative actuals | Zero replaces the forecast. Negative amounts are credits | |
+| Expected total | Actuals, plus the forecast they do not cover | |
+| Difference in a month | Shown only when actuals cover all the forecast in that row and period | A part-recorded month would look like a saving |
+| Sentence and bar at the top | Always the whole plan, whatever the filters | The budget is for the whole plan |
+| Typing over a sum | Not possible. A sum of recorded actuals is read-only | |
+| Pasting | The whole block saves or nothing does. Empty cells leave what is there. Undo puts back the earlier values | |
+| Two people | Every value carries what it replaces; a mismatch is refused | Same rule as everywhere (R6) |
+| Currency | Budget and actuals keep the amount and currency they were entered in. A rate still in use cannot be deleted | |
+| Versions | Save groups, other costs and the budget, never actuals. Restoring keeps actuals and any group or exchange rate they need | Actuals are facts, not plans |
+| Versions saved before this stage | Restoring one keeps the present budget and groups | It says nothing about them |
+| Copies | A duplicate has groups, other costs and budget. "Copy setup" has groups, rates and exchange rates. Neither has actuals | |
+| Plan dates | Cannot be shortened past a recorded actual | The amount would disappear from view |
+| Who sees it | The Budget page needs its page level and "View rates and costs" | The page is only money |
+
+**Limits to know about.** There is one budget for the plan, not one per group or month. The plans list cannot yet be filtered by budget range. Actuals are typed or pasted; there is no link to a finance system.
+
+Measured with 300 lines, 80 cost groups and 1,000 actuals: the budget view 0.07 s, saving the 1,000 pasted actuals 0.13 s, the Excel file 0.13 s, opening the page 0.4 s.

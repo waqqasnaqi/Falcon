@@ -81,5 +81,20 @@ await call('PATCH', `/capacity/pis/${pi}/sprints/${sprint}/people/${people[1]}`,
 await call('POST', `/capacity/pis/${pi}/status`, { status: 'Active' });
 const { users: accounts } = await call('GET', '/users');
 await call('PATCH', `/users/${accounts.find((u) => u.username === 'omar').id}`, { personId: people[3] });
+// Cost groups, other costs, a budget, and actuals for the months that have passed.
+const costGroup = async (name, parentId = null) => (await call('POST', `/plans/${plan}/groups`, { name, parentId })).id;
+const paymentsCost = await costGroup('Payments'), onboardingCost = await costGroup('Customer onboarding'), platformCost = await costGroup('Platform');
+const [cardsCost, transfersCost] = [await costGroup('Cards and disputes', paymentsCost), await costGroup('Transfers and bills', paymentsCost)];
+const inGroup = (costGroupId, ...which) => call('POST', `/plans/${plan}/lines/change`, { ids: lines.filter((_, i) => which.includes(i % work.length)), costGroupId });
+if (lines.length >= work.length) {
+  await inGroup(cardsCost, 0, 3); await inGroup(transfersCost, 1, 2); await inGroup(onboardingCost, 4, 5, 6); await inGroup(platformCost, 7, 8, 9, 10);
+  for (const [line, name, amount, currency, quantity, unit, more] of [[0, 'Card printing', '185000', 'AED', 1, 'once'], [0, 'Fraud screening', '14500', 'AED', 1, 'month'], [4, 'Identity check licences', '22', 'USD', 450, 'month', { yearlyIncrease: 4 }], [7, 'Database support', '96000', 'USD', 1, 'year', { yearlyIncrease: 5 }]]) {
+    if (currency === 'USD') await call('PUT', `/plans/${plan}/exchange`, { currency, value: '3.6725' });
+    await call('POST', `/plans/${plan}/lines/${lines[line]}/items`, { name, amount, currency, quantity, unit, ...more });
+  }
+  await call('PUT', `/plans/${plan}/budget`, { from: null, to: { amount: '8000000', currency: 'AED' } });
+  const actual = (place, month, amount, currency = 'AED') => ({ place, month, from: null, to: { amount, currency } });
+  await call('PUT', `/plans/${plan}/actuals`, { changes: [actual(cardsCost, '2026-10', '389400'), actual(cardsCost, '2026-11', '241250.75'), actual(onboardingCost, '2026-10', '171300'), actual(onboardingCost, '2026-11', '262800'), actual(platformCost, '2026-10', '141200', 'USD')] });
+}
 await call('POST', `/plans/${plan}/versions`, { name: 'Approved baseline' });
 console.log(plan);

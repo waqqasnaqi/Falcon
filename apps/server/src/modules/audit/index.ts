@@ -14,7 +14,7 @@ export async function audit(tx: Tx, actor: Actor, ...entries: Change[]): Promise
 }
 
 /** Records whose detail is money. It travels in `costs`, which the guard hides without permission. */
-const MONEY_RECORDS = ['rate', 'exchange rate'];
+const MONEY_RECORDS = ['rate', 'exchange rate', 'other cost', 'budget', 'actual'];
 
 /** The moment a calendar day starts in a time zone. */
 function startOfDay(iso: string, timeZone: string, later = 0): Date {

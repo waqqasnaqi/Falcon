@@ -141,12 +141,12 @@ try {
     await maya.getByText('2 selected').waitFor();
     await fill(maya, { 'New end': '2027-05-31' });
     await accessible(maya, 'bulk');
-    await press(maya, 'Change dates');
+    await press(maya, 'Change lines');
     await maya.waitForFunction(() => document.querySelector('[aria-label="End of Card rails"]').value === '2027-05-31');
     await maya.getByText('selected').waitFor({ state: 'detached' });
     await maya.getByLabel('Select Card rails', { exact: true }).check();
     await fill(maya, { 'New end': '2027-04-30' });
-    await press(maya, 'Change dates');
+    await press(maya, 'Change lines');
     await maya.waitForFunction(() => document.querySelector('[aria-label="End of Card rails"]').value === '2027-04-30');
     await maya.getByText('selected').waitFor({ state: 'detached' });
     await panel('Card rails \\(copy\\)');
@@ -368,6 +368,78 @@ try {
     await other.getByLabel('Name of Card network').waitFor();
     assert.deepEqual(other.problems, []);
   });
+  await step('group costs, set a budget, and record actuals by typing and pasting', async () => {
+    const budgetUrl = projectUrl.replace(/\/project.*/, '/budget');
+    await maya.getByRole('link', { name: 'Budget', exact: true }).click();
+    await maya.getByText('No budget is set').waitFor();
+    await press(maya, 'Set budget');
+    await fill(maya, { Budget: '30,000' });
+    await accessible(maya, 'set-budget');
+    await press(maya, 'Save budget');
+    await maya.getByText('2,500 under').waitFor();
+    for (const [name, inside] of [['Payments'], ['Cards', 'Payments'], ['Fraud', 'Payments']]) {
+      await press(maya, 'Add cost group');
+      const dialog = maya.getByRole('dialog');
+      await fill(maya, { Name: name });
+      if (inside) await dialog.getByLabel('Inside').selectOption({ label: inside });
+      await dialog.getByRole('button', { name: 'Add cost group' }).click();
+      await maya.getByRole('link', { name, exact: true }).waitFor();
+    }
+    await press(maya, 'Actions for Fraud');
+    await maya.getByRole('menuitem', { name: 'Rename or move' }).click();
+    await maya.waitForFunction(() => document.activeElement?.getAttribute('name') === 'name');
+    await press(maya, 'Cancel');
+    // Put the line in a group, and give it a licence that counts towards another one.
+    await maya.goto(projectUrl);
+    await maya.getByRole('button', { name: /open Card network$/ }).click();
+    await maya.getByLabel('Cost group', { exact: true }).last().selectOption({ label: '\u00a0\u00a0\u00a0Cards' });
+    await press(maya, 'Add other cost');
+    await fill(maya, { 'What it is': 'Fraud licences', Amount: '1,000' });
+    await maya.getByLabel('Cost group', { exact: true }).last().selectOption({ label: '\u00a0\u00a0\u00a0Fraud' });
+    await accessible(maya, 'other-cost');
+    await press(maya, 'Add cost');
+    await maya.getByText('Other costs = AED 1,000.00').waitFor();
+    await maya.getByText('Total AED 28,500.00').waitFor();
+    await maya.keyboard.press('Escape');
+    // Type an actual; Enter moves down to the next group.
+    await maya.goto(`${budgetUrl}?from=2027-04&to=2027-05`);
+    const cell = (group, month = 'Apr') => maya.getByLabel(`Actual for ${group}, ${month} 2027`, { exact: true });
+    await cell('Cards').fill('26,000.50'); await cell('Cards').press('Enter');
+    await maya.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actual for Fraud, Apr 2027');
+    await maya.waitForFunction(() => document.querySelector('[aria-label="Actual for Cards, Apr 2027"]').value === '26,001');
+    assert.equal(await cell('Payments').count(), 0, 'A sum from below cannot be typed over');
+    await cell('Fraud').fill('lots'); await cell('Fraud').press('Tab');
+    await maya.getByText('“lots” is not an amount').waitFor();
+    await cell('Fraud').fill(''); await cell('Fraud').press('Escape');
+    // Paste a block across both groups and months, then undo it.
+    const paste = (where, text) => where.evaluate((e, t) => { e.focus(); const d = new DataTransfer(); d.setData('text/plain', t); e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, text);
+    await paste(cell('Cards'), '27,000\t500\n(1,000)\t\n');
+    await maya.getByText('3 actuals saved').waitFor();
+    await maya.waitForFunction(() => document.querySelector('[aria-label="Actual for Fraud, Apr 2027"]').value === '-1,000' && document.querySelector('[aria-label="Actual for Fraud, May 2027"]').value === '');
+    await press(maya, 'Undo');
+    await maya.getByText('3 actuals put back').waitFor();
+    await maya.waitForFunction(() => document.querySelector('[aria-label="Actual for Cards, Apr 2027"]').value === '26,001' && document.querySelector('[aria-label="Actual for Fraud, Apr 2027"]').value === '');
+    await paste(cell('Fraud', 'May'), '1\t2');
+    await maya.getByText('The block has 2 columns').waitFor();
+    // Someone else records a value while a cell is only being looked at, and while it is being typed in.
+    const other = await signIn('admin');
+    await other.goto(`${budgetUrl}?from=2027-04&to=2027-05`);
+    const theirs = other.getByLabel('Actual for Cards, May 2027', { exact: true });
+    await theirs.focus();
+    await cell('Cards', 'May').fill('750'); await cell('Cards', 'May').press('Enter');
+    await maya.waitForFunction(() => document.querySelector('[aria-label="Actual for Cards, May 2027"]').value === '750');
+    await theirs.press('Tab');
+    await theirs.fill('900'); await theirs.press('Tab');
+    await other.getByText(/changed/i).last().waitFor();
+    await other.waitForFunction(() => document.querySelector('[aria-label="Actual for Cards, May 2027"]').value === '750');
+    assert.deepEqual(other.problems, []);
+    await accessible(maya, 'budget');
+    await maya.goto(`${budgetUrl}?by=quarter`);
+    await maya.getByText('View by month to record actuals').waitFor();
+    await maya.getByRole('link', { name: 'Fraud', exact: true }).click();
+    await maya.getByText(/costing.*AED 1,000 in Fraud/).waitFor();
+    assert.deepEqual(maya.problems, []);
+  });
   await step('a viewer sees the same plan and never receives a cost', async () => {
     const viewer = await signIn('viewer', { colorScheme: 'dark' });
     await viewer.goto(projectUrl);
@@ -381,14 +453,14 @@ try {
     await viewer.getByRole('link', { name: 'History' }).click();
     await viewer.getByText('Approved').first().waitFor();
     const seen = (await viewer.locator('body').innerText()) + viewer.payloads.filter((p) => !p.includes('"state"')).join();
-    for (const leak of ['27,500', '27500', '22000', '1000', '"costs"', '"rates"']) assert(!seen.includes(leak), `Viewer received ${leak}`);
+    for (const leak of ['27,500', '27500', '22000', '1000', '"costs"', '"rates"', '26000', '30000', 'Fraud licences']) assert(!seen.includes(leak), `Viewer received ${leak}`);
     assert.equal(await viewer.getByRole('button', { name: /^Add/ }).count(), 0);
     assert.deepEqual(viewer.problems, []);
   });
   await step('no page scrolls sideways on a phone', async () => {
     const phone = await signIn('admin', { viewport: { width: 390, height: 844 } });
     const plan = projectUrl.replace(/\/project.*/, '');
-    for (const [name, url] of Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, project: `${plan}/project`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, history: `${plan}/history` })) {
+    for (const [name, url] of Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, project: `${plan}/project`, budget: `${plan}/budget`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, history: `${plan}/history` })) {
       await phone.goto(url);
       await phone.getByRole('heading', { level: 1 }).waitFor();
       assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${name} scrolls sideways`);

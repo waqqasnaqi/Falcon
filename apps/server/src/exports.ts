@@ -1,11 +1,11 @@
 import { periodsIn } from '@falcon/engine';
-import type { CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, PeopleView, PeriodView, PlanSummary, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
+import type { BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, PeopleView, PeriodView, PlanSummary, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
 import type { Cell, Column, Sheet, Table, Value } from './excel.ts';
 
 /** Page data has already had hidden fields removed, so a sheet must cope with costs and contacts being absent. */
 export interface ExportContext { filters: Record<string, string | undefined>; timeZone: string; startMonth: number; now: Date; username: string }
 
-const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', from: 'From', to: 'To', roleType: 'Role type', leaveType: 'Leave type', on: 'Around', min: 'At least (days)', max: 'At most (days)', pi: 'PI', plan: 'Including plan', when: 'Dates', show: 'Showing', hidden: 'Archived' };
+const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', group: 'Cost group', none: 'Not in a cost group', from: 'From', to: 'To', roleType: 'Role type', leaveType: 'Leave type', on: 'Around', min: 'At least (days)', max: 'At most (days)', pi: 'PI', plan: 'Including plan', when: 'Dates', show: 'Showing', hidden: 'Archived' };
 const sentence = (s: string) => { const words = s.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`); return words.charAt(0).toUpperCase() + words.slice(1); };
 const text = (...headers: string[]): Column[] => headers.map((header) => ({ header }));
 const local = (iso: string | Date, timeZone: string) => new Date(iso).toLocaleString('sv-SE', { timeZone }).replace(' ', 'T').slice(0, 16);
@@ -50,6 +50,8 @@ export function projectSheets(v: ProjectView, c: ExportContext): Sheet[] {
     rows: periodsIn(`${first}-01`, end!, g, c.startMonth).map((p) => [periodName({ ...p, partial: false }), amount(costs.months, v.months.filter((m) => `${m}-01` >= p.from && `${m}-01` <= p.to))]),
   };
   const streams = [...Map.groupBy(v.lines, (l) => l.workstream)];
+  const groupName = new Map(v.costGroups.map((g) => [g.id, g.name]));
+  const items = v.lines.flatMap((l) => (l.costItems ?? []).map((i) => ({ ...i, line: l })));
   return [
     summary(`${v.plan.name}: project plan`, v, c, [
       planFacts(v.plan),
@@ -60,10 +62,39 @@ export function projectSheets(v: ProjectView, c: ExportContext): Sheet[] {
       !!costs && { title: 'Cost by month', columns: [{ header: 'Month' }, { header: `Cost (${v.plan.currency})`, kind: 'money', total: true }], rows: v.months.map((m) => [monthName(m), amount(costs.months, [m])]) },
     ]),
     { name: 'Project plan', tables: [{
-      columns: [{ header: 'Line', width: 34 }, ...text('Workstream', 'Status'), { header: 'Starts', kind: 'date' }, { header: 'Ends', kind: 'date' }, { header: 'Teams', width: 34 }, { header: 'Milestones', width: 34 }, ...text('Archived'), { header: 'Description', width: 40 },
+      columns: [{ header: 'Line', width: 34 }, ...text('Workstream', 'Status'), { header: 'Starts', kind: 'date' }, { header: 'Ends', kind: 'date' }, { header: 'Teams', width: 34 }, { header: 'Milestones', width: 34 }, ...text('Cost group', 'Archived'), { header: 'Description', width: 40 },
         ...(costs ? [{ header: `Total (${v.plan.currency})`, kind: 'money' as const, total: true }, ...v.months.map((m) => ({ header: monthName(m), kind: 'money' as const, total: true }))] : [])],
-      rows: v.lines.map((l) => [l.name, l.workstream, { value: l.status, ...lineTone(l.status) }, l.startDate, l.endDate, l.teams.map((t) => `${t.teamName} ${Number(t.allocation)}%${t.costExcluded ? ' (cost excluded)' : ''}`).join('\n'), l.milestones.map((m) => `${m.name}, ${day(m.targetDate)}`).join('\n'), l.archived ? 'Yes' : 'No', l.description,
+      rows: v.lines.map((l) => [l.name, l.workstream, { value: l.status, ...lineTone(l.status) }, l.startDate, l.endDate, l.teams.map((t) => `${t.teamName} ${Number(t.allocation)}%${t.costExcluded ? ' (cost excluded)' : ''}`).join('\n'), l.milestones.map((m) => `${m.name}, ${day(m.targetDate)}`).join('\n'), groupName.get(l.costGroupId ?? ''), l.archived ? 'Yes' : 'No', l.description,
         ...(costs ? [Number(l.costs?.total ?? 0), ...v.months.map((m) => Number(l.costs?.months[m] ?? 0))] : [])]) }] },
+    ...(items.length ? [{ name: 'Other costs', tables: [{
+      columns: [{ header: 'Cost', width: 34 }, ...text('Line'), { header: 'Amount', kind: 'money' as const }, ...text('Currency'), { header: 'Quantity', kind: 'number' as const }, ...text('Charged'), { header: 'Yearly increase', kind: 'percent' as const }, ...text('Cost group'), { header: `Total (${v.plan.currency})`, kind: 'money' as const, total: true }],
+      rows: items.map((i) => [i.name, i.line.name, Number(i.amount), i.currency, Number(i.quantity), { month: 'Monthly', year: 'Yearly', once: 'Once' }[i.unit], Number(i.yearlyIncrease) / 100, groupName.get(i.costGroupId ?? i.line.costGroupId ?? ''), Number(i.total)]) }] }] : []),
+  ];
+}
+
+const COVERED = { none: 'No actuals yet', partly: 'Partly covered', complete: 'Complete', above: 'Recorded for a larger group' };
+export function budgetSheets(v: BudgetView, c: ExportContext): Sheet[] {
+  const { whole: w, plan } = v, money = (header: string, total = false): Column => ({ header: `${header} (${plan.currency})`, kind: 'money', ...(total && { total }) });
+  const num = (x: string | null) => (x === null ? null : Number(x));
+  const signed = (x: string | null): Cell => (x === null ? null : { value: Number(x), kind: 'money', ...(Number(x) > 0 && { tone: 'bad' as const }) });
+  const indent = (r: BudgetView['rows'][number]) => `${'    '.repeat(r.depth)}${r.name}`;
+  // Parents include their children, so only the rows that hold costs themselves may be added up.
+  const recorded = v.rows.flatMap((r) => r.cells.flatMap((cell, i) => (cell.entry ? [[r.name, periodName(v.periods[i]!), Number(cell.entry.amount), cell.entry.currency, num(cell.actual)] as Cell[]] : [])));
+  const first = summary(`${plan.name}: budget`, v, c, [
+    facts(`Whole plan (${plan.currency})`, [
+      ['Budget', w.budget ? { value: Number(w.budget.inPlan), kind: 'money' } : 'Not set'], ...(w.budget && w.budget.currency !== plan.currency ? [['Budget as entered', `${w.budget.currency} ${w.budget.amount}`]] : []),
+      ['Actuals recorded', { value: Number(w.actual ?? 0), kind: 'money' }], ['Forecast still to come', { value: Number(w.open), kind: 'money' }], ['Expected total', { value: Number(w.estimate), kind: 'money' }],
+      ...(w.left !== null ? [[Number(w.left) < 0 ? 'Over budget by' : 'Left in the budget', { value: Math.abs(Number(w.left)), kind: 'money' as const, tone: Number(w.left) < 0 ? 'bad' as const : 'good' as const }]] : []),
+    ]),
+    { title: 'By cost group, for the period shown', columns: [{ header: 'Cost group', width: 38 }, money('Forecast'), money('Actual'), money('Expected'), money('Over or under'), { header: 'Actuals', width: 28 }],
+      rows: v.rows.map((r) => [indent(r), Number(r.total.forecast), num(r.total.actual), num(r.total.estimate), signed(r.total.estimate === null ? null : (Number(r.total.estimate) - Number(r.total.forecast)).toFixed(2)), COVERED[r.total.state]]) },
+  ]);
+  first.notes!.push(`Compared with the live forecast as it was on ${local(v.calculatedAt, c.timeZone).replace('T', ' ')}. Past differences change when rates, dates or teams change.`, 'A group includes the groups inside it, so rows are not meant to be added together.');
+  const grid = (name: string, pick: (cell: BudgetView['rows'][number]['cells'][number]) => Cell, total: (r: BudgetView['rows'][number]) => Cell): Sheet => ({ name, tables: [{
+    columns: [{ header: 'Cost group', width: 38 }, money('Total'), ...v.periods.map((p) => ({ header: periodName(p), kind: 'money' as const }))], rows: v.rows.map((r) => [indent(r), total(r), ...r.cells.map(pick)]) }] });
+  return [first,
+    grid('Forecast', (x) => Number(x.forecast), (r) => Number(r.total.forecast)), grid('Actuals', (x) => num(x.actual), (r) => num(r.total.actual)), grid('Variance', (x) => signed(x.variance), (r) => signed(r.total.variance)),
+    ...(recorded.length ? [{ name: 'As recorded', tables: [{ columns: [{ header: 'Recorded for', width: 38 }, ...text('Month'), { header: 'Amount', kind: 'money' as const }, ...text('Currency'), money('Amount', true)], rows: recorded }] }] : []),
   ];
 }
 

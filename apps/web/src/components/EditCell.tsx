@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
-interface Props { label: string; value: string; disabled: boolean; type?: 'text' | 'date'; options?: readonly string[]; placeholder?: string; onSave: (to: string) => Promise<boolean> }
+interface Props { label: string; value: string; disabled: boolean; type?: 'text' | 'date'; options?: readonly (string | { value: string; label: string })[]; placeholder?: string; onSave: (to: string) => Promise<boolean> }
 
 /** Saves on Enter or when focus leaves; Escape cancels. A refused value goes back to the saved one. */
 export function EditCell({ label, value, disabled, type = 'text', options, placeholder, onSave }: Props) {
@@ -21,7 +21,7 @@ export function EditCell({ label, value, disabled, type = 'text', options, place
   const shared = { 'aria-label': label, 'aria-busy': busy, disabled, className: `cell ${busy ? 'opacity-60' : ''}` };
   if (options) return (
     <select {...shared} value={draft} onChange={(e) => { setDraft(e.target.value); void commit(e.target.value); }}>
-      {options.map((o) => <option key={o}>{o}</option>)}
+      {options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o)).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {

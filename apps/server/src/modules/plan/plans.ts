@@ -28,8 +28,8 @@ export async function insertPlan(tx: Tx, actor: Actor, { copySetupFrom, ...input
     name: input.name, currency: input.currency, start_date: input.startDate, end_date: input.endDate,
     ...(setup && { hours_per_day: setup.settings.hours_per_day as string, weekend: setup.settings.weekend as number[] }),
   }).returning('id').executeTakeFirstOrThrow();
-  // Setup is roles, rates, teams, calendar and exchange rates: everything except the work itself.
-  if (setup) await writeSnapshot(tx, id, { ...setup, lines: [], lineTeams: [], milestones: [] }, freshIds());
+  // Setup is roles, rates, teams, calendar, cost groups and exchange rates: everything except the work itself.
+  if (setup) await writeSnapshot(tx, id, { ...setup, lines: [], lineTeams: [], milestones: [] }, freshIds(), true);
   await prepare(tx, id, input.currency);
   await audit(tx, actor, { record: 'plan', recordId: id, planId: id, label: input.name, action: 'create', changes: input });
   return id;

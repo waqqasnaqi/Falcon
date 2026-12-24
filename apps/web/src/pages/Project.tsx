@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useParams, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { LINE_STATUSES, canAccess, type ApiError, type LineField, type LineView, type PlanSummary, type ProjectView } from '@falcon/shared';
+import { LINE_STATUSES, canAccess, type ApiError, type CostGroupView, type LineField, type LineView, type PlanSummary, type ProjectView } from '@falcon/shared';
 import { ApiFailure, api, get, messageOf, queryClient, toQuery } from '../api.ts';
+import { groupOptions } from '../components/costGroups.ts';
 import { EditCell } from '../components/EditCell.tsx';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { LinePanel } from '../components/LinePanel.tsx';
@@ -11,7 +12,7 @@ import { Button, Dialog, Empty, Failed, Field, Form, Loading, StatusDot, statusC
 import { date, daysIn, localToday, money, moneyExact, monthName } from '../format.ts';
 import { useAccess } from '../session.ts';
 
-const FIELD_NAMES: Record<string, string> = { name: 'Line', workstream: 'Workstream', startDate: 'Start', endDate: 'End', status: 'Status', description: 'Description' };
+const FIELD_NAMES: Record<string, string> = { name: 'Line', workstream: 'Workstream', startDate: 'Start', endDate: 'End', status: 'Status', description: 'Description', costGroupId: 'Cost group' };
 type Row = { kind: 'group'; name: string; ids: string[] } | { kind: 'line'; line: LineView };
 
 export function Project() {
@@ -58,20 +59,21 @@ export function Project() {
           <h1>Project plan</h1>
           <p className="text-quiet">
             {data.lines.length} {archived && 'archived '}{data.lines.length === 1 ? 'line' : 'lines'}{filtered && ` of ${archived ? data.archivedCount : data.plan.lineCount}`}
-            {data.costs && !archived && <>, costing <strong className="font-semibold text-ink">{data.plan.currency} {money(data.costs.total)}</strong>{(filter.from || filter.to) && ' in these dates'}</>}
+            {data.costs && !archived && <>, costing <strong className="font-semibold text-ink">{data.plan.currency} {money(data.costs.total)}</strong>{(filter.from || filter.to) && ' in these dates'}{filter.group && (filter.group === 'none' ? ' outside any cost group' : ` in ${data.costGroups.find((g) => g.id === filter.group)?.name ?? 'this cost group'}`)}</>}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <FilterBar filter={filter} fields={[
             { key: 'q', label: 'Search', type: 'search' }, { key: 'workstream', label: 'Workstream', options: data.workstreams }, { key: 'status', label: 'Status', options: LINE_STATUSES },
             { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' },
+            ...(data.costGroups.length || filter.group ? [{ key: 'group', label: 'Cost group', options: [...groupOptions(data.costGroups), { value: 'none', label: 'None' }] }] : []),
             ...(data.archivedCount || archived ? [{ key: 'archived', label: 'Show', all: 'Current', options: [{ value: 'yes', label: `Archived (${data.archivedCount})` }] }] : []),
           ]} />
           <ExportButton path={`/plans/${planId}/project?${query}`} />
           {canWrite && <Button variant="main" onClick={() => setAdding(true)}>Add line</Button>}
         </div>
       </div>
-      {selected.length > 0 && <BulkDates planId={planId} ids={selected.map((l) => l.id)} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
+      {selected.length > 0 && <BulkChange planId={planId} costGroups={data.costGroups} ids={selected.map((l) => l.id)} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
       {data.lines.length ? (
         <Grid chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} save={save} onOpen={setOpenId} stale={view.isPlaceholderData} />
       ) : (
@@ -82,11 +84,11 @@ export function Project() {
         </div>
       )}
       {adding && <NewLine plan={data.plan} workstreams={data.workstreams} onClose={() => setAdding(false)} onAdded={async (id) => { await reload(); setAdding(false); setOpenId(id); }} />}
-      {open && <LinePanel line={open} plan={data.plan} canWrite={canWrite} filter={filter} onClose={() => setOpenId(undefined)} reload={reload} save={save} />}
+      {open && <LinePanel line={open} plan={data.plan} costGroups={data.costGroups} canWrite={canWrite} filter={filter} onClose={() => setOpenId(undefined)} reload={reload} save={save} />}
       {conflict && (
         <Dialog title="Someone else changed this first" description="Nothing was overwritten. Reload to see the saved value, then make your change again if you still need it." onClose={() => setConflict(undefined)}>
           <table className="table mb-5"><thead><tr><th>Field</th><th>Saved</th><th>Yours</th></tr></thead>
-            <tbody>{conflict.conflicts?.map((c) => <tr key={c.field}><td>{FIELD_NAMES[c.field]}</td><td>{String(c.saved)}</td><td>{String(c.yours)}</td></tr>)}</tbody></table>
+            <tbody>{conflict.conflicts?.map((c) => <tr key={c.field}><td>{FIELD_NAMES[c.field]}</td>{[c.saved, c.yours].map((x, i) => <td key={i}>{c.field === 'costGroupId' ? data.costGroups.find((g) => g.id === x)?.name ?? 'None' : String(x)}</td>)}</tr>)}</tbody></table>
           <div className="flex justify-end"><Button variant="main" onClick={async () => { await reload(); setConflict(undefined); }}>Reload</Button></div>
         </Dialog>
       )}
@@ -160,7 +162,7 @@ function Grid({ data, canWrite, save, onOpen, stale, chosen, setChosen }: { chos
               </tr>
             );
             const { line } = row;
-            const edit = (field: LineField) => ({ value: line[field], disabled: !canWrite, onSave: (to: string) => save(line, field, to) });
+            const edit = (field: Exclude<LineField, 'costGroupId'>) => ({ value: line[field], disabled: !canWrite, onSave: (to: string) => save(line, field, to) });
             const label = (what: string) => `${what} of ${line.name}`;
             return (
               <tr key={line.id} style={{ height: ROW }}>
@@ -221,14 +223,16 @@ function MonthCell({ month, line, peak, today }: { month: string; line: LineView
   );
 }
 
-function BulkDates({ planId, ids, onDone, onClear }: { planId: string; ids: string[]; onDone: () => Promise<void>; onClear: () => void }) {
+function BulkChange({ planId, costGroups, ids, onDone, onClear }: { planId: string; costGroups: CostGroupView[]; ids: string[]; onDone: () => Promise<void>; onClear: () => void }) {
   const [dates, setDates] = useState({ startDate: '', endDate: '' });
+  /** Empty means leave as it is. */
+  const [group, setGroup] = useState('');
   const notify = useNotify();
   const run = async () => {
     try {
-      await api('POST', `/plans/${planId}/lines/dates`, { ids, ...(dates.startDate && { startDate: dates.startDate }), ...(dates.endDate && { endDate: dates.endDate }) });
+      await api('POST', `/plans/${planId}/lines/change`, { ids, ...(dates.startDate && { startDate: dates.startDate }), ...(dates.endDate && { endDate: dates.endDate }), ...(group && { costGroupId: group === 'none' ? null : group }) });
       await onDone();
-      notify({ message: `Dates changed on ${ids.length} ${ids.length === 1 ? 'line' : 'lines'}` });
+      notify({ message: `Changed ${ids.length} ${ids.length === 1 ? 'line' : 'lines'}` });
     } catch (e) { notify({ message: messageOf(e), bad: true }); }
   };
   const field = (key: 'startDate' | 'endDate', label: string) => <label className="flex items-center gap-2">{label}<input type="date" className="control w-36!" value={dates[key]} onChange={(e) => setDates({ ...dates, [key]: e.target.value })} /></label>;
@@ -236,7 +240,8 @@ function BulkDates({ planId, ids, onDone, onClear }: { planId: string; ids: stri
     <div role="group" aria-label="Change selected lines" className="flex flex-wrap items-center gap-3 border-t border-line bg-raised px-6 py-2">
       <strong className="mr-2 font-semibold">{ids.length} selected</strong>
       {field('startDate', 'New start')}{field('endDate', 'New end')}
-      <Button variant="main" disabled={!dates.startDate && !dates.endDate} onClick={run}>Change dates</Button>
+      {costGroups.length > 0 && <label className="flex items-center gap-2">New cost group<select className="control w-40!" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Leave as it is</option>{groupOptions(costGroups).map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}<option value="none">None</option></select></label>}
+      <Button variant="main" disabled={!dates.startDate && !dates.endDate && !group} onClick={run}>Change lines</Button>
       <Button variant="quiet" onClick={onClear}>Clear selection</Button>
     </div>
   );

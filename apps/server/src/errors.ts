@@ -27,7 +27,7 @@ export function fromDatabase(error: unknown): AppError | undefined {
     if (about('person_email')) return invalid('Someone in the directory already has that email address', { email: 'Already in use' });
     if (about('rate.role_id')) return invalid('This role already has a rate starting on that date', { startDate: 'Already has a rate' });
     if (about('pi_one_active')) return invalid('Another PI is already active. Close it first.');
-    if (about('organisation_unit') || about('leave_type') || about('country_name') || about('pi_name')) return invalid('That name is already in use', { name: 'Already in use' });
+    if (about('organisation_unit') || about('leave_type') || about('country_name') || about('cost_group_name') || about('pi_name')) return invalid('That name is already in use', { name: 'Already in use' });
     return invalid('That name is already in use', { name: 'Already in use' });
   }
   if (errcode === 787) return invalid('This refers to something that no longer exists, or is still in use elsewhere');

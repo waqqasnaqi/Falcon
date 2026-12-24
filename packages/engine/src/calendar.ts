@@ -24,6 +24,13 @@ export function fiscalYearBounds(day: number, startMonth: number): { first: numb
   };
 }
 
+/** Every month from one date to another, both included, as '2027-01'. */
+export function monthsBetween(from: IsoDate, to: IsoDate): string[] {
+  const months: string[] = [];
+  for (let day = monthBounds(toDay(from)).first; day <= toDay(to); day = monthBounds(day).last + 1) months.push(monthKey(day));
+  return months;
+}
+
 /** Counts working days in constant time using running totals over [from, to]. */
 export class WorkCalendar {
   private readonly totals: Int32Array;

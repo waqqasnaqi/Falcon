@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useId, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { Dialog as D, DropdownMenu as M } from 'radix-ui';
 import { ApiFailure, api, download, messageOf, queryClient } from '../api.ts';
 
@@ -124,12 +124,14 @@ export function Segments<T extends string>({ label, value, options, onChange }: 
 export interface MenuItem { label: string; run: () => void; danger?: boolean }
 export function RowMenu({ label, items }: { label: string; items: (MenuItem | false)[] }) {
   const shown = items.filter((i) => i !== false);
+  const chosen = useRef<() => void>(undefined);
   if (!shown.length) return null;
   return (
     <M.Root>
       <M.Trigger aria-label={label} className="rounded-[5px] px-2 text-[18px] leading-7 text-quiet hover:bg-raised hover:text-ink">⋯</M.Trigger>
-      <M.Portal><M.Content align="end" sideOffset={4} className="z-50 min-w-44 rounded-[6px] border border-line bg-surface p-1 shadow-panel">
-        {shown.map((i) => <M.Item key={i.label} onSelect={i.run} className={`rounded px-3 py-2 data-highlighted:bg-raised ${i.danger ? 'text-bad' : ''}`}>{i.label}</M.Item>)}
+      <M.Portal><M.Content align="end" sideOffset={4} onCloseAutoFocus={() => { const run = chosen.current; chosen.current = undefined; if (run) setTimeout(run); }} className="z-50 min-w-44 rounded-[6px] border border-line bg-surface p-1 shadow-panel">
+        {/* Runs once the menu has given focus back, or it would take it from the dialog that opens. */}
+        {shown.map((i) => <M.Item key={i.label} onSelect={() => { chosen.current = i.run; }} className={`rounded px-3 py-2 data-highlighted:bg-raised ${i.danger ? 'text-bad' : ''}`}>{i.label}</M.Item>)}
       </M.Content></M.Portal>
     </M.Root>
   );

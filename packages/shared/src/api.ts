@@ -6,12 +6,18 @@ export interface PlanSummary { id: string; name: string; currency: string; start
 export interface Costs { total: string; months: Record<string, string> }
 export interface LineView {
   id: string; name: string; workstream: string; startDate: string; endDate: string; status: string; description: string;
-  teams: { id: string; teamId: string; teamName: string; allocation: string; costExcluded: boolean }[];
+  costGroupId: string | null;
+  teams: { id: string; teamId: string; teamName: string; allocation: string; costExcluded: boolean; /** Null follows the line. */ costGroupId: string | null }[];
   milestones: { id: string; name: string; targetDate: string; status: string }[];
   archived: boolean;
   costs?: Costs;
+  /** Costs other than people. Hidden like `costs`. */
+  costItems?: CostItemView[];
 }
-export interface ProjectView { plan: PlanSummary; months: string[]; workstreams: string[]; archivedCount: number; lines: LineView[]; costs?: Costs }
+export interface CostItemView { id: string; name: string; amount: string; currency: string; quantity: string; unit: 'month' | 'year' | 'once'; yearlyIncrease: string; costGroupId: string | null; total: string }
+export interface CostGroupView { id: string; name: string; parentId: string | null }
+export interface MoneyValue { amount: string; currency: string }
+export interface ProjectView { plan: PlanSummary; costGroups: CostGroupView[]; months: string[]; workstreams: string[]; archivedCount: number; lines: LineView[]; costs?: Costs }
 export interface RateView { id: string; startDate: string; amount: string; currency: string; unit: string }
 export interface RoleView { id: string; name: string; grade: number; typeId: string; type: string; rates?: RateView[] }
 export interface CatalogueView { plan: PlanSummary; roleTypes: { id: string; name: string }[]; roles: RoleView[]; teams: { id: string; name: string; organisationTeamId: string | null; roles: { roleId: string; roleName: string; quantity: string }[] }[]; /** Empty for people who cannot open Capacity. */ organisationTeams: { id: string; name: string }[]; exchange: { currency: string; value: string }[] }
@@ -26,6 +32,7 @@ export interface VersionView { id: string; name: string; createdAt: string; crea
 export interface HistoryEntry { id: string; at: string; username: string; record: string; label: string; action: string; changes?: Record<string, unknown>; costs?: Record<string, unknown> }
 export interface HistoryView { plan: PlanSummary; versions: VersionView[]; entries: HistoryEntry[]; users: string[]; records: string[] }
 export interface ExplanationRow { month: string; from: string; to: string; team: string; role: string; workingDays: number; dailyRate: string; quantity: string; allocation: string; fx: string; amount: string }
+export interface Explanation { people: ExplanationRow[]; peopleTotal: string; other: { month: string; name: string; /** 0 unless it is charged by the month. */ days: number; daysInMonth: number; amount: string }[]; otherTotal: string }
 export interface UserView { id: string; username: string; active: boolean; superAdmin: boolean; groupIds: string[]; personId: string | null; personName: string | null }
 export interface UsersView { users: UserView[]; groups: { id: string; name: string; roles: string[] }[] }
 export interface SafetyCopy { name: string; at: string; reason: string; size: number }
@@ -88,3 +95,13 @@ export interface CapacitySegment { from: string; to: string; working: number; ho
 export interface CapacityAnswer { people: { id: string; name: string; working: number; holidays: number; leave: number; available: number; segments: CapacitySegment[] }[]; override: { allocation: number | null; adjustment: number | null; reason: string } | null }
 export interface DemandRow { id: string; name: string; area: string; available: number[]; demand: number[]; total: { available: number; demand: number }; sources: { planId: string; plan: string; team: string; demand: number[]; total: number }[] }
 export interface DemandView extends PeriodRange { teams: DemandRow[]; available: number[]; demand: number[]; unlinked: { planId: string; plan: string; team: string; days: number }[]; plans: { id: string; name: string }[]; counted: number }
+
+/** Money in the plan currency. `state` says how far actuals cover the forecast; `above` means one was recorded for a larger group. */
+export interface BudgetCell { forecast: string; actual: string | null; variance: string | null; state: 'none' | 'partly' | 'complete' | 'above'; /** A past month with cost and no actual. */ missing: boolean; /** Recorded exactly here, as it was typed. Months only. */ entry?: MoneyValue }
+export interface BudgetRow { place: string; groupId: string | null; name: string; depth: number; kind: 'plan' | 'group' | 'rest'; total: BudgetCell & { estimate: string | null }; cells: BudgetCell[] }
+export interface BudgetView {
+  plan: PlanSummary; calculatedAt: string; currencies: string[]; costGroups: CostGroupView[]; months: string[]; by: 'month' | 'quarter' | 'year';
+  /** For the whole plan, whatever the filters. `inPlan` is the budget in the plan currency. */
+  whole: { budget: (MoneyValue & { inPlan: string }) | null; forecast: string; actual: string | null; open: string; estimate: string; left: string | null };
+  periods: PeriodView[]; rows: BudgetRow[]; filtered: boolean;
+}

@@ -2,7 +2,7 @@
 
 Plans, staffing and cost for delivery teams. The requirements are in `docs/falcon-rebuild-brief.md` and the design in `docs/falcon-architecture.md`.
 
-Built so far: sign-in and permissions, plans with saved versions and history, the project plan with monthly cost, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country, capacity by day, sprint, month or quarter, demand against capacity, Excel exports from every page, and backup and restore. Budgets and actuals come next.
+Built so far: sign-in and permissions, plans with saved versions and history, the project plan with monthly cost, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country, capacity by day, sprint, month or quarter, demand against capacity, Excel exports from every page, and backup and restore.
 
 ## Run it
 
@@ -86,4 +86,6 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 - A person's holidays and weekend come from `calendarsOf(settings)(person.countryId)`. Never use the standard calendar for a person directly.
 - Every capacity figure comes from `getCapacity`, day by day. Add up its days rather than working a figure out another way, or totals stop agreeing.
 - Data saved by a released version exists now. Change tables only with a new file in `db/migrations`.
+- Forecast, actual and difference come from `budgetFigures` in the engine. Actuals are facts: they are never copied with a plan or changed by restoring a version.
+- A line's cost is its teams plus its other costs. Take totals from `calculateCosts`, never from the teams alone.
 - Modules use each other only through their `index.ts`. A test enforces this.

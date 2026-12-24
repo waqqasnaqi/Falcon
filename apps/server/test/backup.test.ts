@@ -31,6 +31,13 @@ beforeAll(async () => {
   await manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', value: '3.6725' });
   // Long enough that the saved version cannot fit in one Excel cell.
   for (let i = 0; i < 25; i++) await manager('POST', `/api/plans/${p.plan}/lines`, { name: `Line ${i}`, workstream: 'Long', startDate: '2027-05-01', endDate: '2027-05-31', description: '😀'.repeat(900) });
+  // Groups, other costs, a budget and actuals.
+  const saved = async (r: ReturnType<Client>) => { const x = await r; expect(x.body.message).toBeUndefined(); return x.body.id as string; };
+  const outer = await saved(manager('POST', `/api/plans/${p.plan}/groups`, { name: 'Cards', parentId: null })), inner = await saved(manager('POST', `/api/plans/${p.plan}/groups`, { name: 'Issuing', parentId: outer }));
+  await saved(manager('PATCH', `/api/plans/${p.plan}/lines/${p.line}`, { changes: { costGroupId: { from: null, to: inner } } }));
+  await saved(manager('POST', `/api/plans/${p.plan}/lines/${p.line}/items`, { name: 'Licences', amount: '99.95', currency: 'USD', quantity: 1.5, unit: 'year', yearlyIncrease: 2.5, costGroupId: outer }));
+  await saved(manager('PUT', `/api/plans/${p.plan}/budget`, { from: null, to: { amount: '250000', currency: 'USD' } }));
+  await saved(manager('PUT', `/api/plans/${p.plan}/actuals`, { changes: [{ place: inner, month: '2027-04', from: null, to: { amount: '-0.1234', currency: 'USD' } }, { place: `${outer}:rest`, month: '2027-04', from: null, to: { amount: '12', currency: 'AED' } }, { place: 'rest', month: '2027-05', from: null, to: { amount: '0', currency: 'AED' } }] }));
   await manager('POST', `/api/plans/${p.plan}/versions`, { name: 'Baseline' });
   // Leave and capacity, with one PI closed so its kept figures are covered too.
   const made = async (path: string, body: object) => { const r = await s.admin('POST', path, body); expect(r.body.message).toBeUndefined(); return r.body.id as string; };

@@ -5,6 +5,7 @@ export const isoDate = z.iso.date('Enter a valid date').refine((d) => d >= '1990
 export const currency = z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Use a three-letter currency code');
 const positive = (label: string, max: number) => z.coerce.number({ error: `Enter a ${label}` }).positive(`The ${label} must be above 0`).max(max, `The ${label} is too large`);
 const money = z.string().trim().regex(/^\d{1,12}(\.\d{1,4})?$/, 'Enter an amount with up to four decimals');
+const signedMoney = z.string().trim().regex(/^-?\d{1,12}(\.\d{1,4})?$/, 'Enter an amount with up to four decimals');
 const inOrder = (v: { startDate: string; endDate: string }) => v.startDate <= v.endDate;
 const orderError = { message: 'The end date must be on or after the start date', path: ['endDate'] };
 
@@ -27,14 +28,15 @@ const lengthError = { message: 'A plan can cover at most 120 months', path: ['en
 export const newPlan = z.object({ name: text(120, 'name'), currency, startDate: isoDate, endDate: isoDate, copySetupFrom: z.union([z.uuid(), z.literal('').transform(() => undefined)]).optional() })
   .refine(inOrder, orderError).refine(atMostTenYears, lengthError);
 
+const reference = z.union([z.uuid(), z.literal('').transform(() => null), z.null()]);
 export const lineFields = z.object({
   name: text(200, 'name'), workstream: text(120, 'workstream'), startDate: isoDate, endDate: isoDate,
-  status: z.enum(LINE_STATUSES), description: z.string().trim().max(2000),
+  status: z.enum(LINE_STATUSES), description: z.string().trim().max(2000), costGroupId: reference,
 });
 export type LineField = keyof z.infer<typeof lineFields>;
-export const newLine = lineFields.extend({ status: z.enum(LINE_STATUSES).default('Not Started'), description: z.string().trim().max(2000).default('') }).refine(inOrder, orderError);
-export const bulkDates = z.object({ ids: z.array(z.uuid()).min(1, 'Choose at least one line').max(1000), startDate: isoDate.optional(), endDate: isoDate.optional() })
-  .refine((v) => v.startDate || v.endDate, 'Enter a start date, an end date or both');
+export const newLine = lineFields.extend({ status: z.enum(LINE_STATUSES).default('Not Started'), description: z.string().trim().max(2000).default(''), costGroupId: reference.default(null) }).refine(inOrder, orderError);
+export const bulkChange = z.object({ ids: z.array(z.uuid()).min(1, 'Choose at least one line').max(1000), startDate: isoDate.optional(), endDate: isoDate.optional(), costGroupId: reference.optional() })
+  .refine((v) => v.startDate || v.endDate || v.costGroupId !== undefined, 'Choose what to change');
 
 /** Each change carries the value the user was looking at, so only true conflicts are refused. */
 const changesTo = <K extends string>(fields: z.ZodType<K, K>) => z.object({
@@ -43,7 +45,6 @@ const changesTo = <K extends string>(fields: z.ZodType<K, K>) => z.object({
 export const lineChange = changesTo(lineFields.keyof());
 
 export const PLAN_STATUSES = ['Draft', 'Active', 'On Hold', 'Closed'] as const;
-const reference = z.union([z.uuid(), z.literal('').transform(() => null), z.null()]);
 const optional = (max: number) => z.string().trim().max(max, `Keep this to ${max} characters`);
 export const planFields = z.object({
   name: text(120, 'name'), currency, startDate: isoDate, endDate: isoDate, status: z.enum(PLAN_STATUSES),
@@ -105,11 +106,12 @@ export type HistoryFilter = z.infer<typeof historyFilter>;
 export const lineFilter = z.object({
   q: z.string().trim().max(100).optional(), workstream: z.string().max(120).optional(), status: z.enum(LINE_STATUSES).optional(),
   from: isoDate.optional(), to: isoDate.optional(), archived: z.enum(['yes']).optional(),
+  /** A cost group with everything inside it, or costs in no group. */ group: z.union([z.uuid(), z.literal('none')]).optional(),
 });
 export type LineFilter = z.infer<typeof lineFilter>;
 
 export const newLineTeam = z.object({ teamId: z.uuid('Choose a delivery team'), allocation: positive('allocation', 1000) });
-export const lineTeamChange = z.object({ allocation: positive('allocation', 1000), costExcluded: z.boolean() }).partial();
+export const lineTeamChange = z.object({ allocation: positive('allocation', 1000), costExcluded: z.boolean(), costGroupId: reference }).partial();
 const share = positive('allocation', 100).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Use at most two decimals');
 export const personAssignmentFields = z.object({ startDate: isoDate, endDate: isoDate, allocation: share });
 export const wholePersonAssignment = personAssignmentFields.refine(inOrder, orderError);
@@ -131,6 +133,30 @@ export const newTeam = z.object({
 
 export const exchangeRate = z.object({ currency, value: z.string().trim().regex(/^\d{1,9}(\.\d{1,8})?$/, 'Enter a number with up to eight decimals').refine((v) => Number(v) > 0, 'Enter a number above 0') });
 export const teamChange = changesTo(newTeam.keyof());
+
+// Cost groups, other costs, budget and actuals
+export const costGroupFields = z.object({ name: text(120, 'name'), parentId: reference });
+export type CostGroupField = keyof z.infer<typeof costGroupFields>;
+export const costGroupChange = changesTo(costGroupFields.keyof());
+export const ITEM_UNITS = ['month', 'year', 'once'] as const;
+export const costItemFields = z.object({
+  name: text(160, 'name'), amount: money, currency, quantity: positive('quantity', 1_000_000).transform(String), unit: z.enum(ITEM_UNITS),
+  yearlyIncrease: z.coerce.number({ error: 'Enter a percentage' }).min(0, 'Enter 0 or more').max(100, 'Enter at most 100').transform(String), costGroupId: reference,
+});
+export type CostItemField = keyof z.infer<typeof costItemFields>;
+export const newCostItem = costItemFields.extend({ yearlyIncrease: costItemFields.shape.yearlyIncrease.default('0'), costGroupId: reference.default(null) });
+export const costItemChange = changesTo(costItemFields.keyof());
+const budgetValue = z.object({ amount: money.refine((v) => Number(v) > 0, 'Enter an amount above 0'), currency });
+export const budgetChange = z.object({ from: budgetValue.nullable(), to: budgetValue.nullable() });
+const actualValue = z.object({ amount: signedMoney, currency }).nullable();
+const monthOf = z.string().regex(/^(199\d|20\d\d|21\d\d)-(0[1-9]|1[0-2])$/, 'Choose a month');
+/** `from` is the value the person was looking at, and null means nothing recorded. */
+export const actualChanges = z.object({
+  changes: z.array(z.object({ place: z.string().regex(/^(plan|rest|[0-9a-f-]{36}(:rest)?)$/), month: monthOf, from: actualValue, to: actualValue })).min(1).max(1000, 'Paste at most 1,000 amounts at a time')
+    .refine((c) => new Set(c.map((x) => `${x.place} ${x.month}`)).size === c.length, 'The same month appears twice'),
+});
+export const budgetFilter = z.object({ by: z.enum(['quarter', 'year']).optional(), from: monthOf.optional(), to: monthOf.optional(), group: z.uuid().optional(), show: pageOf(['missing', 'recorded', 'over', 'under']) });
+export type BudgetFilter = z.infer<typeof budgetFilter>;
 
 // Leave and capacity
 const percent = (label: string, from = 0) => z.coerce.number({ error: `Enter a ${label}` }).min(from, `The ${label} must be at least ${from}`).max(100, `The ${label} can be at most 100`).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Use at most two decimals');
