@@ -21,7 +21,7 @@ export interface Schema {
   plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp; sponsor: Generated<string>; manager: Generated<string>; department: Generated<string>; notes: Generated<string> };
   plan_holiday: { plan_id: string; date: string; name: string };
   worker_type: { id: Id; name: string };
-  person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp; in_capacity: Generated<boolean> };
+  person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp; in_capacity: Generated<boolean>; country_id: string | null };
   milestone: { id: Id; plan_id: string; name: string; target_date: string; status: Generated<string>; owner_id: string | null; notes: Generated<string>; line_id: string | null };
   resource_assignment: { id: Id; plan_id: string; person_id: string; team_id: string; role_id: string; start_date: string; end_date: string; allocation: ColumnType<string, string | number, string | number> };
   plan_version: { id: Id; plan_id: string; name: string; created_at: Timestamp; created_by: string; revision: number; line_count: number; snapshot: ColumnType<unknown, string, never> };
@@ -34,7 +34,8 @@ export interface Schema {
   rate: { id: Id; plan_id: string; role_id: string; start_date: string; amount: Numeric; currency: string; unit: string };
   organisation_unit: { id: Id; kind: string; name: string; parent_id: string | null };
   team_allocation: { id: Id; person_id: string; start_date: string; team_id: string | null; share: Numeric };
-  holiday: { date: string; name: string };
+  country: { id: Id; name: string; weekend: Generated<number[]> };
+  holiday: { id: Id; country_id: string | null; date: string; name: string };
   leave_type: { id: Id; name: string; max_days: number };
   leave: { id: Id; person_id: string; type_id: string; start_date: string; end_date: string; start_half: boolean; end_half: boolean; note: string };
   pi: { id: Id; name: string; description: string; start_date: string; end_date: string; status: Generated<string>; active_capacity: Numeric };

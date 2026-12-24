@@ -13,7 +13,7 @@ import { getPlanNames, runChecks } from './modules/plan/index.ts';
 const FORMAT = 'Falcon backup 1';
 /** What a backup holds, in an order that respects links between tables. Each sheet is one table. */
 export const BACKED_UP = {
-  workspace_setting: 'Settings', worker_type: 'Worker types', person: 'People', organisation_unit: 'Organisation', team_allocation: 'Team allocations', holiday: 'Capacity holidays', leave_type: 'Leave types', leave: 'Leave', pi: 'PIs', sprint: 'Sprints', sprint_override: 'Capacity changes', pi_record: 'Closed PI figures',
+  workspace_setting: 'Settings', worker_type: 'Worker types', country: 'Countries', person: 'People', organisation_unit: 'Organisation', team_allocation: 'Team allocations', holiday: 'Capacity holidays', leave_type: 'Leave types', leave: 'Leave', pi: 'PIs', sprint: 'Sprints', sprint_override: 'Capacity changes', pi_record: 'Closed PI figures',
   plan: 'Plans', plan_holiday: 'Holidays', role: 'Roles', rate: 'Rates', fx_rate: 'Exchange rates',
   delivery_team: 'Teams', delivery_team_role: 'Team roles', project_line: 'Lines', line_team: 'Line teams', milestone: 'Milestones', resource_assignment: 'Assignments', plan_version: 'Versions', audit_entry: 'History',
 } as const;
@@ -24,7 +24,7 @@ const TABLES = Object.keys(BACKED_UP) as Name[];
 /** Shown beside an id so people can follow the sheet. Ignored when restoring. */
 const NAMES: Record<string, { header: string; table: Name }> = {
   plan_id: { header: 'Plan name', table: 'plan' }, person_id: { header: 'Person name', table: 'person' }, owner_id: { header: 'Owner name', table: 'person' }, team_id: { header: 'Team name', table: 'delivery_team' },
-  role_id: { header: 'Role name', table: 'role' }, line_id: { header: 'Line name', table: 'project_line' }, type_id: { header: 'Type name', table: 'worker_type' }, organisation_team_id: { header: 'Organisation team', table: 'organisation_unit' }, parent_id: { header: 'Belongs to', table: 'organisation_unit' }, pi_id: { header: 'PI name', table: 'pi' }, sprint_id: { header: 'Sprint name', table: 'sprint' },
+  role_id: { header: 'Role name', table: 'role' }, line_id: { header: 'Line name', table: 'project_line' }, type_id: { header: 'Type name', table: 'worker_type' }, organisation_team_id: { header: 'Organisation team', table: 'organisation_unit' }, parent_id: { header: 'Belongs to', table: 'organisation_unit' }, pi_id: { header: 'PI name', table: 'pi' }, sprint_id: { header: 'Sprint name', table: 'sprint' }, country_id: { header: 'Country name', table: 'country' },
 };
 /** Two tables use these names for something else. */
 const NAMES_IN: Partial<Record<Name, Record<string, { header: string; table: Name }>>> = { leave: { type_id: { header: 'Leave type name', table: 'leave_type' } }, team_allocation: { team_id: { header: 'Team name', table: 'organisation_unit' } } };
@@ -51,7 +51,7 @@ export async function backupFile(db: Db, actor: Actor): Promise<Uint8Array> {
       (select group_concat(g.name, ', ') from group_member m join access_group g on g.id = m.group_id where m.user_id = u.id) as groups from user_account u order by fold(u.username)`.execute(tx);
     return { rows, columns, logins: logins.rows };
   });
-  const names = Object.fromEntries((['plan', 'person', 'delivery_team', 'role', 'project_line', 'worker_type', 'organisation_unit', 'leave_type', 'pi', 'sprint'] as const).map((t) => [t, new Map(rows[t]!.map((r) => [r.id, r.name]))]));
+  const names = Object.fromEntries((['plan', 'person', 'delivery_team', 'role', 'project_line', 'worker_type', 'organisation_unit', 'leave_type', 'pi', 'sprint', 'country'] as const).map((t) => [t, new Map(rows[t]!.map((r) => [r.id, r.name]))]));
   const long: string[][] = [];
   const sheets = TABLES.map((t): Sheet => {
     // Names and values first; the ids Falcon needs come last.
@@ -157,7 +157,7 @@ export async function fromExcel(db: Db, file: Uint8Array): Promise<Source> {
   return { absent, rows, notes: [...notes, ...olderNote(absent)], from: about[1]?.[0] ?? '', logins: user < 0 ? [] : logins.slice(1).filter((r) => r[user]).map((r) => ({ username: r[user]!, person_id: r[person] || null })) };
 }
 
-const olderNote = (all: Name[]) => { const absent = all.filter((t) => t !== 'leave_type'); return absent.length ? [`This was made before Falcon kept ${absent.map((t) => BACKED_UP[t].replace(/^(?!PI)./, (c) => c.toLowerCase())).join(', ')}. ${absent.length === 1 ? 'That is' : 'Those are'} emptied if you restore it.`] : []; };
+const olderNote = (all: Name[]) => { const absent = all.filter((t) => t !== 'leave_type'); return absent.length ? [`This was made before Falcon kept ${absent.map((t) => BACKED_UP[t].replace(/^(?!PI)./, (c) => c.toLowerCase())).join(', ')}. ${absent.length === 1 ? 'Any now in Falcon are removed' : 'Those are emptied'} if you restore it.`] : []; };
 export function fromCopy(path: string, at: string): Source {
   const db = new DatabaseSync(path, { readOnly: true });
   try {

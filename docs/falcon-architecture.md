@@ -95,11 +95,11 @@ db/migrations     SQL
 
 | Area | Tables |
 | --- | --- |
-| Shared | `person`, `worker_type`, `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
+| Shared | `person` (optional `country_id`), `worker_type`, `country` (weekend), `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
 | Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission` |
 | Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `plan_version` |
 | Cost | `rate` (start date only), `cost_item`, `cost_group`, `fx_rate`, `actual` |
-| Capacity | `holiday`, `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_record` (figures of a closed PI) |
+| Capacity | `holiday` (optional `country_id`), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_record` (figures of a closed PI) |
 | Other | `audit_entry`, `saved_filter` |
 
 **Rules the database itself guarantees**
@@ -304,6 +304,24 @@ This covers R23 to R30. The new tables arrive as a second migration, which adds 
 | Organisation links in a plan | Hidden from people who cannot open Capacity | They belong to Capacity |
 | Older backups | Still restore. The new tables are emptied, with a note first, and leave types stay | Nobody could book leave without types |
 
-**Limits to know about.** There is one holiday calendar and one weekend for everyone, so people in countries with different holidays are not told apart. Capacity holidays are separate from each plan's calendar, which drives cost; keep both up to date.
+**Limits to know about.** Capacity holidays are separate from each plan's calendar, which drives cost; keep both up to date.
 
 Measured with 1,000 people in 50 teams and 3,000 bookings: capacity by sprint 0.08 s, 92 days by day 0.12 s, three years by month 0.21 s, demand 0.06 s, closing a PI 0.08 s.
+
+## 18. Holidays by country
+
+Each country has its own weekend and holidays, and each person can have a country. A third migration adds this without changing any figure: nobody has a country until someone sets one.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| No country | The person follows the standard calendar, which is the one everybody had before | Existing data and older backups keep working, and one-country workspaces see nothing new |
+| With a country | Only that country's calendar applies, not the standard one as well | Adding both together would need exceptions for holidays a country does not share |
+| Separate from Location | Country is its own field, and Teams can be filtered by location to set it for many people | Location is free text, so a typing change would silently change capacity |
+| Regions | A "country" can be any place with its own holidays | Scotland or Kerala need the same thing |
+| Sprint dates | Still built from the standard weekend, the same for everyone | A PI has one set of sprints |
+| Working weekends | A sprint also counts the days of the weekend after it that some country works | Otherwise Sunday work in Egypt would fall between sprints, and sprint and month totals would differ |
+| By day | A column is left out only when it is a weekend for everyone listed | |
+| Changing someone's country | Applies to past dates too, except in closed PIs | Dated countries were not worth their cost for a rare move; see below |
+| Deleting a country | Refused while anyone is in it, including people who have left. Its holidays go with it | Their capacity would quietly change |
+
+**Limit to know about.** A country has no start date. When someone moves abroad, close the PI before changing their country, or its earlier figures are worked out with the new holidays.

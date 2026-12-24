@@ -7,6 +7,7 @@ import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Dialog, Empty, Failed, Field, Form, Loading, saveChanges, useNotify, ExportButton } from '../components/ui.tsx';
 import { date } from '../format.ts';
 import { useAccess } from '../session.ts';
+import { countryField } from './Capacity.tsx';
 
 export function People() {
   const access = useAccess();
@@ -19,7 +20,7 @@ export function People() {
   const contacts = hasPermission(access, 'view-contacts');
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { people, total, types, employers, locations, teams } = view.data;
+  const { people, total, types, employers, locations, teams, countries } = view.data;
   return (
     <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
       <div className="mb-4 flex items-center justify-between gap-4">
@@ -29,14 +30,14 @@ export function People() {
       {total > 0 && <div className="mb-5"><FilterBar filter={filter} fields={[
             { key: 'q', label: 'Name or employee ID', type: 'search' }, { key: 'type', label: 'Type', options: types.map((t) => ({ value: t.id, label: t.name })) }, { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },
             ...(employers.length ? [{ key: 'employer', label: 'Employer', options: employers }] : []), ...(locations.length ? [{ key: 'location', label: 'Location', options: locations }] : []),
-            ...(teams.length ? [{ key: 'team', label: 'Team', options: teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
+            ...countryField(countries), ...(teams.length ? [{ key: 'team', label: 'Team', options: teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
             { key: 'login', label: 'Login', options: [{ value: 'yes', label: 'Has a login' }, { value: 'no', label: 'No login' }] }, { key: 'from', label: 'Here from', type: 'date' }, { key: 'to', label: 'Here to', type: 'date' }]} /></div>}
       {!people.length ? <Empty title={total ? 'Nobody matches these filters' : 'The directory is empty'}>{total ? 'Change or clear the filters to see more.' : canWrite ? 'Add everyone you plan with, once. They do not need a login.' : 'People appear here once a resource or capacity manager adds them.'}</Empty> : (
         <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
-          <thead><tr><th>Name</th><th>Type</th><th>Employer</th><th>Location</th>{teams.length > 0 && <th>Team</th>}<th>Dates</th>{contacts && <th>Contact</th>}<th>Login</th><th>Status</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+          <thead><tr><th>Name</th><th>Type</th><th>Employer</th><th>Location</th>{countries.length > 0 && <th>Country</th>}{teams.length > 0 && <th>Team</th>}<th>Dates</th>{contacts && <th>Contact</th>}<th>Login</th><th>Status</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{people.map((p) => (
             <tr key={p.id}>
-              <td className="font-medium">{p.name}{p.employeeId && <span className="block text-[13px] font-normal text-quiet">{p.employeeId}</span>}</td><td>{p.type}</td><td>{p.employer}</td><td>{p.location}</td>{teams.length > 0 && <td>{p.teams}</td>}
+              <td className="font-medium">{p.name}{p.employeeId && <span className="block text-[13px] font-normal text-quiet">{p.employeeId}</span>}</td><td>{p.type}</td><td>{p.employer}</td><td>{p.location}</td>{countries.length > 0 && <td>{p.country}</td>}{teams.length > 0 && <td>{p.teams}</td>}
               <td className="whitespace-nowrap">{p.startDate && p.endDate ? `${date(p.startDate)} to ${date(p.endDate)}` : p.startDate ? `From ${date(p.startDate)}` : p.endDate ? `Until ${date(p.endDate)}` : ''}</td>
               {contacts && <td>{p.contact?.email}{p.contact?.phone && <span className="block text-quiet">{p.contact.phone}</span>}</td>}
               <td>{p.hasLogin ? 'Yes' : <span className="text-quiet">No</span>}</td><td>{p.active ? 'Active' : <span className="text-quiet">Inactive</span>}</td>
@@ -63,6 +64,7 @@ function PersonDialog({ view, person: p, contacts, onClose, onDone }: { view: Pe
           <Field label="Type" name="typeId" defaultValue={p?.typeId ?? view.types.find((t) => t.name === 'FTE')?.id}>{view.types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Field>
           <Field label="Employee ID" name="employeeId" defaultValue={p?.employeeId ?? ''} />
           <Field label="Employer" name="employer" list="employers" defaultValue={p?.employer} autoComplete="off" /><Field label="Location" name="location" list="locations" defaultValue={p?.location} autoComplete="off" />
+          {view.countries.length > 0 && <Field label="Country" name="countryId" defaultValue={p?.countryId ?? ''} hint="Sets their holidays and weekend" className="col-span-2"><option value="">None, follows the standard calendar</option>{view.countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Field>}
           <Field label="Start date" name="startDate" type="date" defaultValue={p?.startDate ?? ''} /><Field label="End date" name="endDate" type="date" defaultValue={p?.endDate ?? ''} />
           {contacts && <><Field label="Email" name="email" type="email" defaultValue={p?.contact?.email ?? ''} autoComplete="off" /><Field label="Phone" name="phone" type="tel" defaultValue={p?.contact?.phone ?? ''} autoComplete="off" /></>}
         </div>

@@ -1,21 +1,33 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { isWeekend, leaveDays, toDay, toIso } from '@falcon/engine';
+import { isWeekend, leaveDays, toDay, toIso, type CapacityCalendar } from '@falcon/engine';
 import type { LeaveFilter, LeavePage, LeaveView } from '@falcon/shared';
 import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { NameCell } from '../components/PeriodGrid.tsx';
 import { Button, Dialog, Empty, ExportButton, Failed, Field, Form, Loading, Segments, saveChanges, useAttempt, useNotify } from '../components/ui.tsx';
 import { date, dateRange, dayCount, monthName, plural } from '../format.ts';
-import { unitFields } from './Capacity.tsx';
+import { countryField, unitFields } from './Capacity.tsx';
 
 type Person = LeavePage['people'][number];
 interface Entry { person: Person; leave: LeaveView }
 type Open = { kind: 'book'; personId?: string; startDate?: string } | { kind: 'leave'; entry: Entry } | { kind: 'day'; day: string };
 type Span = 'month' | 'quarter' | 'year';
 const MONTHS: Record<Span, number> = { month: 1, quarter: 3, year: 12 };
-const calendarOf = (v: LeavePage) => ({ weekend: v.weekend, holidays: new Set(v.holidays.map((h) => toDay(h.date))) });
+type CalendarOf = (person: { countryId: string | null } | null | undefined) => CapacityCalendar;
+/** Each person follows their country's holidays and weekend, or the standard calendar. */
+function calendarsOf(v: LeavePage): CalendarOf {
+  const make = (id: string | null, weekend: number[]) => [id, { weekend, holidays: new Set(v.holidays.filter((h) => h.countryId === id).map((h) => toDay(h.date))) }] as const;
+  const all = new Map([make(null, v.weekend), ...v.countries.map((c) => make(c.id, c.weekend))]);
+  return (person) => all.get(person?.countryId ?? null) ?? all.get(null)!;
+}
+const countryOf = (v: LeavePage, id: string | null) => v.countries.find((c) => c.id === id)?.name;
+/** The holidays of the people listed, by date. Says where, once anyone follows a country. */
+function holidayNames(v: LeavePage): Map<string, string[]> {
+  const used = new Set(v.people.map((p) => p.countryId)), named = Map.groupBy(v.holidays.filter((h) => !used.size || used.has(h.countryId)), (h) => h.date);
+  return new Map([...named].map(([day, list]) => [day, [...Map.groupBy(list, (h) => h.name)].map(([name, same]) => { const places = same.map((h) => countryOf(v, h.countryId) ?? 'standard'); return used.size > 1 || places[0] !== 'standard' ? `${name} (${places.join(', ')})` : name; })]));
+}
 const partOf = (l: LeaveView) => (l.startDate === l.endDate ? (l.startHalf ? ', afternoon' : l.endHalf ? ', morning' : '') : `${l.startHalf ? ', from midday' : ''}${l.endHalf ? ', until midday' : ''}`);
 
 export function Leave() {
@@ -51,7 +63,7 @@ export function Leave() {
         <FilterBar filter={filter} keep={['view', 'span', 'on', ...(shape === 'list' ? [] : ['when', 'from', 'to'])]} fields={[
           ...(shape === 'list' ? [{ key: 'when', label: 'Dates', all: 'Now and later', options: [{ value: 'past', label: 'Past' }, { value: 'all', label: 'All' }] }, { key: 'from', label: 'From', type: 'date' as const }, { key: 'to', label: 'To', type: 'date' as const }] : []),
           { key: 'show', label: 'Show', all: 'Everyone', options: [...(shape === 'timeline' ? [{ value: 'away', label: 'People with leave' }] : []), ...(v.me ? [{ value: 'mine', label: 'Only me' }] : [])] }, { key: 'q', label: 'Person', type: 'search' }, ...unitFields(v.units, true),
-          ...(v.canManage ? [{ key: 'leaveType', label: 'Leave type', more: true, options: v.types.map((t) => ({ value: t.id, label: t.name })) }] : []), ...(v.locations.length ? [{ key: 'location', label: 'Location', more: true, options: v.locations }] : [])]} />
+          ...(v.canManage ? [{ key: 'leaveType', label: 'Leave type', more: true, options: v.types.map((t) => ({ value: t.id, label: t.name })) }] : []), ...(v.locations.length ? [{ key: 'location', label: 'Location', more: true, options: v.locations }] : []), ...countryField(v.countries, true)]} />
       </div>
       {!v.people.length && shape !== 'calendar' ? <div className="border-t border-line bg-surface px-6"><Empty title={shape === 'list' ? 'No leave to show' : 'Nobody matches these filters'}>{shape === 'list' ? 'Change the dates or filters to see more.' : 'Change or clear the filters to see more.'}</Empty></div>
         : <div className={`flex min-h-0 flex-1 flex-col ${view.isPlaceholderData ? 'opacity-60' : ''}`}>
@@ -60,26 +72,32 @@ export function Leave() {
       {open?.kind === 'leave' && (open.entry.leave.canEdit ? <LeaveDialog v={v} entry={open.entry} onClose={close} onDone={done} /> : <Dialog title={open.entry.person.name} description={dateRange(open.entry.leave.startDate, open.entry.leave.endDate) + partOf(open.entry.leave)} onClose={close}>
         <p>{plural(open.entry.leave.days, 'working day')}{open.entry.leave.detail && `, ${open.entry.leave.detail.type}`}</p>{open.entry.leave.detail?.note && <p className="mt-1">{open.entry.leave.detail.note}</p>}
         {open.entry.person.mine && <p className="mt-4 text-quiet">This has started, so only someone who manages leave can change it.</p>}</Dialog>)}
-      {open?.kind === 'day' && <Dialog title={new Date(`${open.day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })} description={v.holidays.find((h) => h.date === open.day)?.name} onClose={close}>
+      {open?.kind === 'day' && <Dialog title={new Date(`${open.day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })} description={holidayNames(v).get(open.day)?.join(', ')} onClose={close}>
         <ul>{awayOn(v, open.day).map((e) => <li key={e.leave.id} className="border-b border-line py-2"><span className="font-medium">{e.person.name}</span><span className="block text-quiet">{dateRange(e.leave.startDate, e.leave.endDate)}{partOf(e.leave)}{e.leave.detail && `, ${e.leave.detail.type}`}</span></li>)}</ul>
         {!awayOn(v, open.day).length && <p className="text-quiet">Nobody is away.</p>}
         {v.canBook && <Button className="mt-4" onClick={() => setOpen({ kind: 'book', startDate: open.day })}>Book leave from this day</Button>}</Dialog>}
     </main>
   );
 }
-const awayOn = (v: LeavePage, day: string): Entry[] => v.people.flatMap((person) => person.leave.filter((l) => l.startDate <= day && l.endDate >= day && leaveDays(calendarOf(v), l, toDay(day), toDay(day)) > 0).map((leave) => ({ person, leave })));
+const awayOn = (v: LeavePage, day: string, of: CalendarOf = calendarsOf(v)): Entry[] => v.people.flatMap((person) => person.leave.filter((l) => l.startDate <= day && l.endDate >= day && leaveDays(of(person), l, toDay(day), toDay(day)) > 0).map((leave) => ({ person, leave })));
 
 const WIDTH: Record<Span, number> = { month: 34, quarter: 12, year: 3.4 };
 function Timeline({ v, span, pick, book }: { v: LeavePage; span: Span; pick: (e: Entry) => void; book: (personId: string, day: string) => void }) {
-  const [first, last, px, calendar] = [toDay(v.from), toDay(v.to), WIDTH[span], calendarOf(v)];
+  const [first, last, px] = [toDay(v.from), toDay(v.to), WIDTH[span]], of = useMemo(() => calendarsOf(v), [v]);
   const days = Array.from({ length: last - first + 1 }, (_, i) => first + i), width = days.length * px;
   const x = (day: number) => (day - first) * px;
-  // Days off are one background for every row, so a long list stays quick to draw.
-  const off = days.filter((d) => calendar.holidays.has(d) || (span !== 'year' && isWeekend(calendar, d)));
-  const shade = off.length ? `linear-gradient(to right, ${off.flatMap((d) => [`transparent ${x(d)}px`, `var(--raised) ${x(d)}px`, `var(--raised) ${x(d) + px}px`, `transparent ${x(d) + px}px`]).join(', ')})` : undefined;
+  // Days off are one background for each calendar rather than elements in every row, so a long list stays quick to draw.
+  const shades = new Map<CapacityCalendar, string>();
+  const isOff = (calendar: CapacityCalendar, d: number) => calendar.holidays.has(d) || (span !== 'year' && isWeekend(calendar, d));
+  for (const calendar of new Set(v.people.map(of))) {
+    const off = days.filter((d) => isOff(calendar, d));
+    if (off.length) shades.set(calendar, `linear-gradient(to right, ${off.flatMap((d) => [`transparent ${x(d)}px`, `var(--raised) ${x(d)}px`, `var(--raised) ${x(d) + px}px`, `transparent ${x(d) + px}px`]).join(', ')})`);
+  }
+  const everyoneOff = (d: number) => [...new Set(v.people.map(of))].every((calendar) => isOff(calendar, d));
+  const offDays = span === 'month' ? new Set(days.filter(everyoneOff)) : undefined;
   const months = days.filter((d) => toIso(d).endsWith('-01'));
   const today = toDay(v.today);
-  const names = new Map(v.holidays.map((h) => [toDay(h.date), h.name]));
+  const names = holidayNames(v);
   // On a narrow screen, start at today rather than at the first of the month.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (box.current) box.current.scrollLeft = today >= first && today <= last ? Math.max(0, x(today) - 2 * px) : 0; }, [v.from, v.to]);
@@ -92,12 +110,12 @@ function Timeline({ v, span, pick, book }: { v: LeavePage; span: Span; pick: (e:
             <span className="sr-only">Leave from {date(v.from)} to {date(v.to)}</span>
             {v.sprints.length > 0 && <span aria-hidden className="relative block h-6 text-[12px]">{v.sprints.map((s) => { const [a, b] = [Math.max(first, toDay(s.startDate)), Math.min(last, toDay(s.endDate))]; return <span key={s.id} title={`${s.name}, ${dateRange(s.startDate, s.endDate)}`} className="absolute inset-y-1 truncate rounded-[3px] bg-bar/45 px-1 leading-4 text-ink" style={{ left: x(a), width: (b - a + 1) * px - 2 }}>{(b - a + 1) * px > 52 && s.name}</span>; })}</span>}
             <span aria-hidden className={`relative block ${span === 'month' ? 'h-9' : 'h-7'}`}>
-              {span === 'month' ? days.map((d) => <span key={d} title={names.get(d)} className={`absolute top-0 grid h-full content-center text-center text-[12px] leading-[14px] ${d === today ? 'font-semibold text-ink' : ''} ${off.includes(d) ? 'bg-raised' : ''}`} style={{ left: x(d), width: px }}><span>{new Date(d * 86_400_000).toLocaleDateString(undefined, { weekday: 'narrow', timeZone: 'UTC' })}</span><span>{Number(toIso(d).slice(8))}</span></span>)
+              {span === 'month' ? days.map((d) => <span key={d} title={names.get(toIso(d))?.join(', ')} className={`absolute top-0 grid h-full content-center text-center text-[12px] leading-[14px] ${d === today ? 'font-semibold text-ink' : ''} ${offDays?.has(d) ? 'bg-raised' : ''}`} style={{ left: x(d), width: px }}><span>{new Date(d * 86_400_000).toLocaleDateString(undefined, { weekday: 'narrow', timeZone: 'UTC' })}</span><span>{Number(toIso(d).slice(8))}</span></span>)
                 : months.map((d) => <span key={d} className="absolute top-0 h-full border-l border-line pt-1 pl-1.5 text-[13px]" style={{ left: x(d) }}>{monthName(toIso(d).slice(0, 7))}</span>)}</span>
           </th></tr></thead>
         <tbody>{v.people.map((p) => <tr key={p.id}>
-          <NameCell className="h-11 pl-6 leading-tight"><span className="block truncate font-medium">{p.name}{p.mine && <span className="font-normal text-quiet"> (you)</span>}</span>{p.teams && <span className="block truncate text-[13px] text-quiet">{p.teams}</span>}</NameCell>
-          <td className={`relative h-11 border-b border-line p-0 ${v.canManage || (v.canBook && p.mine) ? 'cursor-cell' : ''}`} style={{ backgroundImage: shade, minWidth: width }}
+          <NameCell className="h-11 pl-6 leading-tight"><span className="block truncate font-medium">{p.name}{p.mine && <span className="font-normal text-quiet"> (you)</span>}</span>{(p.teams || p.countryId) && <span className="block truncate text-[13px] text-quiet">{[p.teams, countryOf(v, p.countryId)].filter(Boolean).join(', ')}</span>}</NameCell>
+          <td className={`relative h-11 border-b border-line p-0 ${v.canManage || (v.canBook && p.mine) ? 'cursor-cell' : ''}`} style={{ backgroundImage: shades.get(of(p)), minWidth: width }}
             onClick={(e) => { if (e.target === e.currentTarget && (v.canManage || (v.canBook && p.mine))) book(p.id, toIso(first + Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left) / px))); }}>
             {span !== 'month' && months.map((d) => <span key={d} aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-line" style={{ left: x(d) }} />)}
             {today >= first && today <= last && <span aria-hidden className="pointer-events-none absolute inset-y-0 w-0.5 bg-eye" style={{ left: x(today) }} />}
@@ -114,16 +132,16 @@ function Calendar({ v, pick }: { v: LeavePage; pick: (day: string) => void }) {
   const [first, last] = [toDay(v.from), toDay(v.to)];
   const start = first - ((first + 3) % 7); // Weeks start on Monday.
   const days = Array.from({ length: Math.ceil((last - start + 1) / 7) * 7 }, (_, i) => start + i);
-  const names = new Map(v.holidays.map((h) => [h.date, h.name])), calendar = calendarOf(v);
+  const names = holidayNames(v), of = calendarsOf(v), calendars = v.people.length ? [...new Set(v.people.map(of))] : [of(null)];
   return (
     <div className="border-t border-line bg-surface">
       <div aria-hidden className="grid grid-cols-7 border-b border-line text-quiet">{days.slice(0, 7).map((d) => <span key={d} className="px-2 py-1.5">{new Date(d * 86_400_000).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })}</span>)}</div>
-      <ol className="grid grid-cols-7">{days.map((d) => { const iso = toIso(d), inside = d >= first && d <= last, holiday = names.get(iso), away = inside ? awayOn(v, iso) : []; return (
-        <li key={d} className={`min-h-28 border-r border-b border-line max-sm:min-h-16 ${!inside || holiday || isWeekend(calendar, d) ? 'bg-raised' : ''}`}>
+      <ol className="grid grid-cols-7">{days.map((d) => { const iso = toIso(d), inside = d >= first && d <= last, holidays = names.get(iso) ?? [], away = inside ? awayOn(v, iso, of) : []; return (
+        <li key={d} className={`min-h-28 border-r border-b border-line max-sm:min-h-16 ${!inside || calendars.every((c) => c.holidays.has(d) || isWeekend(c, d)) ? 'bg-raised' : ''}`}>
           {inside && <button type="button" onClick={() => pick(iso)} className="grid h-full w-full content-start gap-0.5 p-2 text-left hover:bg-raised">
             <span className={`justify-self-start ${iso === v.today ? 'border-b-2 border-eye font-semibold' : 'text-quiet'}`}>{Number(iso.slice(8))}<span className="sr-only"> {monthName(iso.slice(0, 7), 'long')}</span></span>
             {away.length > 0 && <span className="sr-only max-sm:hidden">{away.length} away</span>}
-            {holiday && <span className="truncate text-[13px] text-quiet">{holiday}</span>}
+            {holidays.map((h) => <span key={h} title={h} className="truncate text-[13px] text-quiet">{h}</span>)}
             {away.length > 0 && <span className="text-[13px] sm:hidden">{away.length} away</span>}
             {away.slice(0, 3).map((e) => <span key={e.leave.id} className="truncate rounded-[3px] border-l-[3px] border-leave bg-leave/30 px-1 text-[13px] leading-5 max-sm:hidden">{e.person.name}</span>)}
             {away.length > 3 && <span className="text-[13px] text-quiet max-sm:hidden">{away.length - 3} more</span>}
@@ -149,8 +167,10 @@ function LeaveDialog({ v, entry, personId, startDate = '', onClose, onDone }: { 
   const [startHalf, setStartHalf] = useState(l?.startHalf ?? false), [endHalf, setEndHalf] = useState(l?.endHalf ?? false);
   const attempt = useAttempt();
   const [deleting, setDeleting] = useState(false);
+  const [who, setWho] = useState(personId ?? v.me?.id ?? '');
+  const person = entry?.person ?? v.everyone.find((p) => p.id === who) ?? v.me, country = countryOf(v, person?.countryId ?? null);
   const one = !!from && from === to, ready = !!from && !!to && to >= from && toDay(to) - toDay(from) < 1500;
-  const days = ready && !(one && startHalf && endHalf) ? leaveDays(calendarOf(v), { startDate: from, endDate: to, startHalf, endHalf }) : undefined;
+  const days = ready && !(one && startHalf && endHalf) ? leaveDays(calendarsOf(v)(person), { startDate: from, endDate: to, startHalf, endHalf }) : undefined;
   const type = l?.detail?.typeId ?? v.types.find((t) => t.name === 'Annual leave')?.id ?? v.types[0]?.id;
   const min = !v.canManage && !v.pastLeaveOpen ? v.today : undefined;
   return (
@@ -160,13 +180,13 @@ function LeaveDialog({ v, entry, personId, startDate = '', onClose, onDone }: { 
         if (entry) await saveChanges(`/leave/${l!.id}`, { ...l, ...l!.detail }, values); else await api('POST', '/leave', { ...values, ...(f.personId && { personId: f.personId }) });
         await onDone(entry ? 'Leave saved' : 'Leave booked');
       }}>
-        {!entry && v.canManage && <Field label="Person" name="personId" defaultValue={personId ?? v.me?.id ?? ''}><option value="">Choose a person</option>{v.everyone.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Field>}
+        {!entry && v.canManage && <Field label="Person" name="personId" defaultValue={who} onChange={(e) => setWho(e.target.value)}><option value="">Choose a person</option>{v.everyone.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Field>}
         <Field label="Type" name="typeId" defaultValue={type} hint="Only you and people who manage leave can see the type and note.">{v.types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Field>
         <div className="grid grid-cols-2 gap-4"><Field label="First day" name="startDate" type="date" min={min} value={from} onChange={(e) => { setFrom(e.target.value); if (!to || to < e.target.value) setTo(e.target.value); }} /><Field label="Last day" name="endDate" type="date" min={from || min} value={to} onChange={(e) => setTo(e.target.value)} /></div>
         {one ? <label className="grid gap-1 font-medium">How much of the day<select className="control font-normal" value={startHalf ? 'afternoon' : endHalf ? 'morning' : 'day'} onChange={(e) => { setStartHalf(e.target.value === 'afternoon'); setEndHalf(e.target.value === 'morning'); }}><option value="day">Whole day</option><option value="morning">Morning only</option><option value="afternoon">Afternoon only</option></select></label>
           : <div className="flex flex-wrap gap-x-6 gap-y-2"><label className="flex items-center gap-2"><input type="checkbox" checked={startHalf} onChange={(e) => setStartHalf(e.target.checked)} className="size-4 accent-(--slate)" />Starts at midday</label><label className="flex items-center gap-2"><input type="checkbox" checked={endHalf} onChange={(e) => setEndHalf(e.target.checked)} className="size-4 accent-(--slate)" />Ends at midday</label></div>}
         <Field label="Note" name="note" defaultValue={l?.detail?.note} hint="Optional" maxLength={200} />
-        {days !== undefined && <p aria-live="polite" className={days ? 'font-medium' : 'text-bad'}>{days ? plural(days, 'working day') : 'No working days in these dates'}</p>}
+        {days !== undefined && <p aria-live="polite" className={days ? 'font-medium' : 'text-bad'}>{days ? plural(days, 'working day') : 'No working days in these dates'}{country && ` in ${country}`}</p>}
         {entry && (deleting ? <div className="flex flex-wrap items-center gap-2 rounded-[5px] bg-bad-soft px-3 py-2"><span className="flex-1 text-bad">Cancel this leave?</span><Button onClick={() => setDeleting(false)}>Keep it</Button><Button variant="danger" className="border border-current" onClick={() => attempt(async () => { await api('DELETE', `/leave/${l!.id}`); await onDone('Leave cancelled'); })}>Cancel leave</Button></div>
           : <Button variant="danger" className="justify-self-start" onClick={() => setDeleting(true)}>Cancel this leave</Button>)}
       </Form>

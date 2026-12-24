@@ -185,6 +185,68 @@ it('sets what Committed plans need against what teams have', async () => {
   const viewer = await s.member('Plan viewers');
   expect((await ok(viewer('GET', `/api/plans/${p.plan}/catalogue`))).organisationTeams).toEqual([]);
 });
+it('gives each country its own holidays and weekend, and leaves everyone else as they were', async () => {
+  const country = (body: object, c = manager) => c('POST', '/api/capacity/countries', body);
+  const set = (personIds: string[], countryId: string | null, c = manager) => c('POST', '/api/organisation/country', { personIds, countryId });
+  await ok(manager('POST', '/api/capacity/holidays', { lines: '2031-09-23, Shared holiday' }));
+  const { id: india } = await ok(country({ name: 'India', weekend: [6, 7] }));
+  const { id: egypt } = await ok(country({ name: 'Egypt', weekend: [5, 6], copyFrom: 'standard' }));
+  expect(await no(country({ name: 'india', weekend: [6, 7] }))).toMatch(/already in use/);
+  await no(country({ name: 'Nowhere', weekend: [1, 2, 3, 4, 5, 6, 7] }));
+  await no(country({ name: 'Elsewhere', weekend: [6, 7] }, member), 403);
+  // The same date can be a holiday in more than one place, but only once in each.
+  expect((await ok(manager('POST', '/api/capacity/holidays', { countryId: india, lines: '2031-09-23, Diwali\n2031-09-23, Again\n2031-09-24, Second day' }))).skipped).toHaveLength(1);
+  await no(manager('POST', '/api/capacity/holidays', { countryId: typeId, lines: '2031-01-01, x' }), 404);
+  const [a, b, c] = [await person('Calendar Asha', { countryId: india }), await person('Calendar Basma'), await person('Calendar Carl')];
+  const team = await unit('team', 'Calendar team');
+  await ok(place([a, b, c], '2027-01-01', [{ teamId: team, share: 100 }]));
+  await no(set([b], egypt, member), 403);
+  await no(set([b], typeId), 404);
+  await ok(set([b], egypt));
+  const { id: pi } = await ok(manager('POST', '/api/capacity/pis', { name: 'Countries', startDate: '2031-09-01', endDate: '2031-09-30' }));
+  // Monday to Friday for Asha and Carl; Sunday to Thursday for Basma, whose Sundays belong to the sprint before.
+  const figures = async (query: string) => Object.fromEntries(people((await days(`q=Calendar&from=2031-09-01&to=2031-09-30&${query}`)).rows).map((r) => [r.name.slice(9), r.total]));
+  const expected = { Asha: 20, Basma: 21, Carl: 21 };
+  for (const by of ['day', 'sprint', 'month', 'quarter']) expect(await figures(`by=${by}`), by).toEqual(expected);
+  const bySprint = await days('q=Calendar&from=2031-09-01&to=2031-09-30&by=sprint');
+  expect(bySprint.periods.map((p: any) => [p.label, p.to])).toEqual([['Sprint 1', '2031-09-14'], ['Sprint 2', '2031-09-28'], ['Firebreak', '2031-09-30']]);
+  expect(people(bySprint.rows).find((r) => r.name.endsWith('Basma')).available).toEqual([10, 9, 2]);
+  // Extra days for a sprint cover its last Sunday too, and are not lost or counted twice.
+  await ok(manager('PATCH', `/api/capacity/pis/${pi}/sprints/${bySprint.periods[0].key}/people/${b}`, { changes: { adjustment: { from: null, to: 2 } }, reason: 'Release' }));
+  expect((await figures('by=sprint')).Basma).toBe(23);
+  expect((await ok(manager('GET', `/api/capacity/explain?from=2031-09-01&to=2031-09-14&person=${b}`)))).toMatchObject({ people: [{ available: 12 }], override: { adjustment: 2 } });
+  await ok(manager('PATCH', `/api/capacity/pis/${pi}/sprints/${bySprint.periods[0].key}/people/${b}`, { changes: { adjustment: { from: 2, to: null } }, reason: 'x' }));
+  const dates = async (query: string) => (await days(`q=Calendar&by=day&from=2031-09-05&to=2031-09-08&${query}`)).periods.map((p: any) => p.from.slice(8));
+  expect(await dates('')).toEqual(['05', '07', '08']);
+  expect(await dates(`country=${egypt}`)).toEqual(['07', '08']);
+  expect(await figures(`by=month&country=${india}`)).toEqual({ Asha: 20 });
+  expect(await figures('by=month&country=none')).toEqual({ Carl: 21 });
+  expect((await ok(manager('GET', `/api/organisation?country=${egypt}`))).people.map((p: any) => p.name)).toEqual(['Calendar Basma']);
+  expect((await ok(s.admin('GET', `/api/people?country=${india}`))).people.map((p: any) => p.country)).toEqual(['India']);
+  // Demand has the same columns, so the two pages agree.
+  expect((await ok(planner('GET', `/api/capacity/demand?from=2031-09-01&to=2031-09-30&by=sprint&team=${team}`))).teams[0]).toMatchObject({ total: { available: 62 } });
+  // Leave: a Sunday counts in Egypt only, and a holiday in India only.
+  expect(await no(leave({ personId: c, startDate: '2031-09-07', endDate: '2031-09-07' }))).toMatch(/no working days/);
+  await ok(leave({ personId: b, startDate: '2031-09-07', endDate: '2031-09-07' }));
+  for (const x of [a, c]) await ok(leave({ personId: x, startDate: '2031-09-24', endDate: '2031-09-25' }));
+  const page = await ok(manager('GET', '/api/leave?on=2031-09-01&q=Calendar'));
+  expect(page.people.map((p: any) => [p.name.slice(9), p.leave[0].days])).toEqual([['Asha', 1], ['Basma', 1], ['Carl', 2]]);
+  expect((await ok(manager('GET', `/api/leave?on=2031-09-01&country=${egypt}`))).people).toHaveLength(1);
+  const active = (await ok(manager('GET', '/api/capacity/pis'))).pis.find((p: any) => p.status === 'Active');
+  if (active) await ok(manager('POST', `/api/capacity/pis/${active.id}/status`, { status: 'Closed' }));
+  // A closed PI keeps its figures, even for days that are now a weekend for everyone.
+  for (const status of ['Active', 'Closed']) await ok(manager('POST', `/api/capacity/pis/${pi}/status`, { status }));
+  const before = await figures('by=month');
+  expect(await no(manager('DELETE', `/api/capacity/countries/${egypt}`))).toMatch(/1 person is in Egypt/);
+  await ok(set([a, b], null));
+  for (const id of [india, egypt]) await ok(manager('DELETE', `/api/capacity/countries/${id}`));
+  for (const by of ['day', 'sprint', 'month']) expect(await figures(`by=${by}`), by).toEqual(before);
+  expect((await ok(manager('GET', '/api/capacity/settings'))).holidays.filter((h: any) => h.date.startsWith('2031'))).toMatchObject([{ name: 'Shared holiday', countryId: null }]);
+  const log = JSON.stringify(await s.db.selectFrom('audit_entry').select(['label', 'changes']).where('record', '=', 'person').where('label', 'like', 'Calendar%').execute());
+  expect(log).toContain('"country":"India"');
+  expect(log).toContain('"country":"Egypt"');
+  expect(log).not.toContain(india);
+});
 it('exports every page', async () => {
   for (const path of ['leave', 'leave?view=list&when=all', 'capacity/days', 'capacity/demand', 'capacity/pis', 'organisation', 'capacity/settings']) {
     const sign = await s.app.inject({ method: 'POST', url: '/api/sign-in', payload: { username: 'Admin', password: 'correct horse battery' } });

@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
-import { canAccess, hasPermission, type CapacityAnswer, type CapacityFilter, type CapacityRow, type CapacityView, type PeriodView, type UnitView } from '@falcon/shared';
+import { canAccess, hasPermission, type CapacityAnswer, type CapacityFilter, type CapacityRow, type CapacityView, type PeriodView, type Choice, type UnitView } from '@falcon/shared';
 import { get, refresh, toQuery } from '../api.ts';
 import { FilterBar, type FilterField } from '../components/FilterBar.tsx';
 import { NameCell, PeriodGrid, periodLabel } from '../components/PeriodGrid.tsx';
@@ -15,6 +15,8 @@ export const periodFields = (pis: CapacityView['pis'], by: CapacityView['by']): 
   ...(pis.length ? [{ key: 'pi', label: 'PI', all: 'Any', options: pis.map((p) => ({ value: p.id, label: p.name })) }] : []),
   { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' }];
 export const unitFields = (units: UnitView[], more = false): FilterField[] => (['team', 'area', 'portfolio'] as const).flatMap((kind) => { const options = units.filter((u) => u.kind === kind); return options.length ? [{ key: kind, label: { team: 'Team', area: 'Area', portfolio: 'Portfolio' }[kind], more: more && kind !== 'team', options: options.map((u) => ({ value: u.id, label: u.name })) }] : []; });
+/** Nothing to choose from until someone adds a country. */
+export const countryField = (countries: Choice[], more = false): FilterField[] => (countries.length ? [{ key: 'country', label: 'Country', more, options: [...countries.map((c) => ({ value: c.id, label: c.name })), { value: 'none', label: 'No country' }] }] : []);
 
 type Cell = { row: CapacityRow; path: string[]; period: PeriodView };
 
@@ -58,6 +60,7 @@ export function Capacity() {
       <div className="px-6 pt-3 pb-4"><FilterBar filter={filter} fields={[...periodFields(view.data.pis, view.data.by), ...unitFields(view.data.units, true), { key: 'q', label: 'Person', type: 'search' },
         { key: 'show', label: 'Show', all: 'Everyone', options: [{ value: 'away', label: 'With leave' }, { value: 'adjusted', label: 'Changed for a sprint' }] },
         { key: 'type', label: 'Type', more: true, options: facets.types.map((t) => ({ value: t.id, label: t.name })) }, ...(facets.locations.length ? [{ key: 'location', label: 'Location', more: true, options: facets.locations }] : []),
+        ...countryField(view.data.countries, true),
         { key: 'min', label: 'At least (days)', type: 'number', more: true }, { key: 'max', label: 'At most (days)', type: 'number', more: true }]} /></div>
       {!rows.length ? <div className="border-t border-line bg-surface px-6"><Empty title={query ? 'Nothing matches these filters' : 'No capacity yet'}>{query ? 'Change or clear the filters to see more.' : canAccess(access, 'capacity.setup') ? <>Capacity comes from the people directory. Add people there, then <Link to="/capacity/teams" className="text-slate underline">put them in teams</Link>.</> : 'It appears here once people are in the directory.'}</Empty></div> : (
         <PeriodGrid label="Available days by period" first="Team and person" periods={periods} stale={view.isPlaceholderData} total

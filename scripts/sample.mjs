@@ -64,6 +64,12 @@ await place([2, 5, 6], '2026-10-01', [onboarding, 100]);
 await place([6], '2027-03-01', [platform, 100]);
 for (const [team, name, organisationTeamId] of [[teams[0], 'Payments squad', rails], [teams[1], 'Onboarding squad', onboarding]]) await call('PATCH', `/plans/${plan}/teams/${team}`, { changes: { organisationTeamId: { from: null, to: organisationTeamId } } });
 await call('POST', '/capacity/holidays', { lines: '1 Jan 2027, New Year\'s Day\n10 Mar 2027, Eid al-Fitr\n11 Mar 2027, Eid al-Fitr\n17 May 2027, Eid al-Adha\n2 Dec 2027, National Day' });
+// Two countries with their own holidays. Everyone else follows the standard calendar above.
+const country = async (name, weekend, lines) => { const { id } = await call('POST', '/capacity/countries', { name, weekend }); await call('POST', '/capacity/holidays', { countryId: id, lines }); return id; };
+const india = await country('India', [6, 7], '26 Jan 2027, Republic Day\n22 Mar 2027, Holi\n15 Aug 2027, Independence Day\n29 Oct 2027, Diwali');
+const egypt = await country('Egypt', [5, 6], '7 Jan 2027, Coptic Christmas\n25 Jan 2027, Revolution Day\n10 Mar 2027, Eid al-Fitr\n11 Mar 2027, Eid al-Fitr\n25 Apr 2027, Sinai Liberation Day');
+await call('POST', '/organisation/country', { personIds: [people[4]], countryId: india });
+await call('POST', '/organisation/country', { personIds: [people[5]], countryId: egypt });
 const { types: kinds } = await call('GET', '/capacity/settings');
 const leaveType = (name) => kinds.find((t) => t.name === name).id;
 for (const [who, kind, startDate, endDate, half = {}] of [[2, 'Annual leave', '2026-12-21', '2027-01-08'], [0, 'Annual leave', '2026-12-24', '2026-12-31'], [3, 'Annual leave', '2027-01-04', '2027-01-15'], [5, 'Sick leave', '2026-12-23', '2026-12-24'], [1, 'Other leave', '2027-01-12', '2027-01-12', { endHalf: true }], [4, 'Parental leave', '2027-02-01', '2027-04-30'], [6, 'Annual leave', '2027-02-15', '2027-02-19'], [3, 'Annual leave', '2027-03-22', '2027-03-24', { startHalf: true }]])

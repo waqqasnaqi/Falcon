@@ -5,47 +5,50 @@ import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
+import { countryChoices, getCountries } from './countries.ts';
 import { getPlacements, getUnits, teamsOn } from './organisation.ts';
 
+export * from './countries.ts';
 export * from './organisation.ts';
 
 export const getWorkerTypes = (db: Db | Tx) => db.selectFrom('worker_type').select(['id', 'name']).orderBy('name').execute();
 export const getPersonNames = (db: Db | Tx): Promise<PersonName[]> => db.selectFrom('person').select(['id', 'name', 'active']).orderBy(sql`fold(name)`).execute();
 
-export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string; inCapacity: boolean }
+export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string; inCapacity: boolean; countryId: string | null }
 /** Never includes contact details. */
 export const getPeople = (db: Db | Tx): Promise<PersonDetails[]> => db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id')
-  .select(['person.id', 'person.name', 'active', 'start_date as startDate', 'end_date as endDate', 'type_id as typeId', 'worker_type.name as type', 'employer', 'location', 'in_capacity as inCapacity']).orderBy(sql`fold(person.name)`).execute();
+  .select(['person.id', 'person.name', 'active', 'start_date as startDate', 'end_date as endDate', 'type_id as typeId', 'worker_type.name as type', 'employer', 'location', 'in_capacity as inCapacity', 'country_id as countryId']).orderBy(sql`fold(person.name)`).execute();
 
 /** `withLogin` comes from the access module: this module does not know about accounts. */
 export async function listPeople(db: Db, filter: PersonFilter, withLogin: string[], today: string): Promise<PeopleView> {
   let query = db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id').select([
     'person.id', 'person.name', 'type_id as typeId', 'worker_type.name as type', 'active', 'start_date as startDate', 'end_date as endDate',
-    'employee_id as employeeId', 'employer', 'location', 'email', 'phone']);
+    'employee_id as employeeId', 'employer', 'location', 'country_id as countryId', 'email', 'phone']);
   if (filter.q) query = query.where(sql<boolean>`instr(fold(person.name || ' ' || coalesce(employee_id, '')), fold(${filter.q})) > 0`);
   if (filter.type) query = query.where('type_id', '=', filter.type);
   if (filter.status) query = query.where('active', '=', filter.status === 'active');
   if (filter.employer) query = query.where('employer', '=', filter.employer);
   if (filter.location) query = query.where('location', '=', filter.location);
+  if (filter.country) query = filter.country === 'none' ? query.where('country_id', 'is', null) : query.where('country_id', '=', filter.country);
   if (filter.from) query = query.where((eb) => eb.or([eb('end_date', 'is', null), eb('end_date', '>=', filter.from!)]));
   if (filter.to) query = query.where((eb) => eb.or([eb('start_date', 'is', null), eb('start_date', '<=', filter.to!)]));
   if (filter.login) query = query.where('person.id', filter.login === 'yes' ? 'in' : 'not in', withLogin);
   const distinct = async (column: 'employer' | 'location') => (await db.selectFrom('person').select(column).distinct().where(column, '!=', '').orderBy(column).execute()).map((r) => r[column]!);
-  const [rows, { total }, types, employers, locations, units, placements] = await Promise.all([
+  const [rows, { total }, types, employers, locations, units, placements, countries] = await Promise.all([
     query.orderBy(sql`fold(person.name)`).execute(),
     db.selectFrom('person').select(sql<number>`count(*)`.as('total')).executeTakeFirstOrThrow(),
-    getWorkerTypes(db), distinct('employer'), distinct('location'), getUnits(db), getPlacements(db),
+    getWorkerTypes(db), distinct('employer'), distinct('location'), getUnits(db), getPlacements(db), countryChoices(db),
   ]);
-  const logins = new Set(withLogin);
+  const logins = new Set(withLogin), countryNames = new Map(countries.map((c) => [c.id, c.name]));
   const teams = units.filter((u) => u.kind === 'team'), names = new Map(teams.map((t) => [t.id, t.name]));
   const current = new Map(rows.map((p) => [p.id, teamsOn(placements.get(p.id), today)]));
   return {
-    people: rows.filter((p) => !filter.team || current.get(p.id)!.some((t) => t.teamId === filter.team)).map(({ email, phone, ...p }) => ({ ...p, teams: current.get(p.id)!.flatMap((t) => (t.teamId ? [names.get(t.teamId)!] : [])).join(', '), hasLogin: logins.has(p.id), contact: { email, phone } })),
-    total, types, employers, locations, teams: teams.map(({ id, name }) => ({ id, name })),
+    people: rows.filter((p) => !filter.team || current.get(p.id)!.some((t) => t.teamId === filter.team)).map(({ email, phone, ...p }) => ({ ...p, country: countryNames.get(p.countryId ?? '') ?? '', teams: current.get(p.id)!.flatMap((t) => (t.teamId ? [names.get(t.teamId)!] : [])).join(', '), hasLogin: logins.has(p.id), contact: { email, phone } })),
+    total, types, employers, locations, teams: teams.map(({ id, name }) => ({ id, name })), countries,
   };
 }
 
-const COLUMN: Record<PersonField, string> = { name: 'name', typeId: 'type_id', active: 'active', startDate: 'start_date', endDate: 'end_date', employeeId: 'employee_id', employer: 'employer', location: 'location', email: 'email', phone: 'phone' };
+const COLUMN: Record<PersonField, string> = { name: 'name', typeId: 'type_id', active: 'active', startDate: 'start_date', endDate: 'end_date', employeeId: 'employee_id', employer: 'employer', location: 'location', countryId: 'country_id', email: 'email', phone: 'phone' };
 /** History cannot be edited, so contact details would outlive a request to erase them. It records only that they changed. */
 const withoutContacts = (changes: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(changes).map(([f, v]) => [f, (CONTACT_FIELDS as readonly string[]).includes(f) && v ? 'changed' : v]));
@@ -53,6 +56,14 @@ function datesInOrder(p: { startDate?: string | null; endDate?: string | null; a
   // Without an end date their places would look filled for ever.
   if (p.active === false && !p.endDate) throw invalid('Enter the date they left, so their places show as open from then', { endDate: 'Needed for someone inactive' });
   if (p.startDate && p.endDate && p.endDate < p.startDate) throw invalid('The end date must be on or after the start date', { endDate: 'Before the start date' });
+}
+
+/** History shows the country by name, because an id means nothing to a reader. */
+async function withCountry(tx: Tx, changes: Record<string, unknown>) {
+  const { countryId, ...rest } = changes;
+  if (!countryId) return rest;
+  const names = new Map((await getCountries(tx)).map((c) => [c.id, c.name])), name = (id: unknown) => names.get(id as string) ?? null;
+  return { ...rest, country: typeof countryId === 'object' ? { from: name((countryId as { from: unknown }).from), to: name((countryId as { to: unknown }).to) } : name(countryId) };
 }
 
 export const createPerson = (db: Db, actor: Actor, { confirmed, ...input }: z.output<typeof newPerson>) => db.transaction().execute(async (tx) => {
@@ -65,9 +76,9 @@ export const createPerson = (db: Db, actor: Actor, { confirmed, ...input }: z.ou
   }
   const { id } = await tx.insertInto('person').values({
     name: input.name, type_id: input.typeId, start_date: input.startDate ?? null, end_date: input.endDate ?? null, active: input.active ?? true,
-    employee_id: input.employeeId ?? null, employer: input.employer ?? '', location: input.location ?? '', email: input.email ?? null, phone: input.phone ?? null,
+    employee_id: input.employeeId ?? null, employer: input.employer ?? '', location: input.location ?? '', country_id: input.countryId ?? null, email: input.email ?? null, phone: input.phone ?? null,
   }).returning('id').executeTakeFirstOrThrow();
-  await audit(tx, actor, { record: 'person', recordId: id, label: input.name, action: 'create', changes: withoutContacts(input) });
+  await audit(tx, actor, { record: 'person', recordId: id, label: input.name, action: 'create', changes: await withCountry(tx, withoutContacts(input)) });
   return id;
 });
 
@@ -79,5 +90,5 @@ export const updatePerson = (db: Db, actor: Actor, id: string, changes: Changes<
   datesInOrder(next);
   if (!changed.length) return;
   await tx.updateTable('person').set(columnsFor(COLUMN, changed, next)).where('id', '=', id).execute();
-  await audit(tx, actor, { record: 'person', recordId: id, label: next.name, action: 'change', changes: withoutContacts(log) });
+  await audit(tx, actor, { record: 'person', recordId: id, label: next.name, action: 'change', changes: await withCountry(tx, withoutContacts(log)) });
 });

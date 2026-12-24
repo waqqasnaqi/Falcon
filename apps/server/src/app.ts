@@ -220,7 +220,7 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
 
   // Organisation and capacity settings
   const setupWrite = { config: { access: { page: 'capacity.setup' as const, level: 'write' as const } } };
-  page('/organisation', { page: 'capacity.setup', level: 'read' }, async (req) => organisationView(db, parse(s.organisationFilter, req.query), (await workspace()).today), sheets.organisationSheets);
+  page('/organisation', { page: 'capacity.setup', level: 'read' }, async (req) => organisationView(db, parse(s.organisationFilter, req.query), (await workspace()).today, seesDirectory(req)), sheets.organisationSheets);
   app.post('/api/organisation/units', setupWrite, async (req) => ({ id: await people.createUnit(db, req.user, parse(s.newUnit, req.body)) }));
   app.patch('/api/organisation/units/:id', setupWrite, async (req) => { await people.updateUnit(db, req.user, params(req).id, parse(s.unitChange, req.body).changes); return { ok: true }; });
   app.delete('/api/organisation/units/:id', setupWrite, async (req) => { const { id } = params(req); await people.deleteUnit(db, req.user, id, async (tx) => (await plans.teamUsing(tx, id)) ?? capacity.closedPiUsing(tx, id)); return { ok: true }; });
@@ -229,8 +229,15 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
   app.post('/api/organisation/included', setupWrite, async (req) => { const { personIds, included } = parse(s.inCapacity, req.body); await people.includePeople(db, req.user, personIds, included); return { ok: true }; });
   page('/capacity/settings', { page: 'capacity.setup', level: 'read' }, () => capacity.getSettings(db), sheets.settingSheets);
   app.patch('/api/capacity/settings', setupWrite, async (req) => { await capacity.saveSettings(db, req.user, parse(s.settingChange, req.body).changes); return { ok: true }; });
-  app.post('/api/capacity/holidays', setupWrite, (req) => capacity.addHolidays(db, req.user, parse(s.holidayLines, req.body).lines));
-  app.delete('/api/capacity/holidays/:date', setupWrite, async (req) => { await capacity.deleteHoliday(db, req.user, params(req).date); return { ok: true }; });
+  app.post('/api/capacity/holidays', setupWrite, (req) => capacity.addHolidays(db, req.user, parse(s.holidayLines, req.body)));
+  app.delete('/api/capacity/holidays/:id', setupWrite, async (req) => { await capacity.deleteHoliday(db, req.user, params(req).id); return { ok: true }; });
+  app.post('/api/capacity/countries', setupWrite, async (req) => {
+    const { copyFrom, ...country } = parse(s.newCountry, req.body);
+    return { id: await people.createCountry(db, req.user, country, async (tx, id) => { if (copyFrom) await capacity.copyHolidays(tx, copyFrom === 'standard' ? null : copyFrom, id); }) };
+  });
+  app.patch('/api/capacity/countries/:id', setupWrite, async (req) => { await people.updateCountry(db, req.user, params(req).id, parse(s.countryChange, req.body).changes); return { ok: true }; });
+  app.delete('/api/capacity/countries/:id', setupWrite, async (req) => { await people.deleteCountry(db, req.user, params(req).id); return { ok: true }; });
+  app.post('/api/organisation/country', setupWrite, async (req) => { const { personIds, countryId } = parse(s.inCountryFields, req.body); await people.setCountry(db, req.user, personIds, countryId); return { ok: true }; });
   app.post('/api/capacity/leave-types', setupWrite, async (req) => ({ id: await capacity.createLeaveType(db, req.user, parse(s.leaveTypeFields, req.body)) }));
   app.patch('/api/capacity/leave-types/:id', setupWrite, async (req) => { await capacity.updateLeaveType(db, req.user, params(req).id, parse(s.leaveTypeChange, req.body).changes); return { ok: true }; });
   app.delete('/api/capacity/leave-types/:id', setupWrite, async (req) => { await capacity.deleteLeaveType(db, req.user, params(req).id); return { ok: true }; });

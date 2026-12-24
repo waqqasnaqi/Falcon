@@ -7,9 +7,10 @@ import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Confirm, Dialog, Empty, ExportButton, Failed, Field, Form, Loading, RowMenu, saveChanges, useAttempt, useNotify } from '../components/ui.tsx';
 import { date, localToday, plural } from '../format.ts';
 import { useAccess } from '../session.ts';
+import { countryField } from './Capacity.tsx';
 
 type Unit = OrganisationView['units'][number];
-type Open = { kind: 'unit'; unit?: Unit; as: UnitKind; parentId?: string } | { kind: 'delete'; unit: Unit } | { kind: 'place'; people: MemberView[] };
+type Open = { kind: 'unit'; unit?: Unit; as: UnitKind; parentId?: string } | { kind: 'delete'; unit: Unit } | { kind: 'place' | 'country'; people: MemberView[] };
 const NAME: Record<UnitKind, string> = { portfolio: 'portfolio', area: 'area', team: 'team' };
 const inWords = (teams: MemberView['current']) => teams.map((t) => (t.share === 100 ? t.name : `${t.name} ${t.share}%`)).join(', ');
 
@@ -25,7 +26,7 @@ export function Organisation() {
   const attempt = useAttempt();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { units, people, total, types } = view.data;
+  const { units, people, total, types, countries, locations } = view.data;
   const canWrite = canAccess(access, 'capacity.setup', 'write');
   const teams = units.filter((u) => u.kind === 'team');
   const close = () => setOpen(undefined);
@@ -52,17 +53,17 @@ export function Organisation() {
         </section>
         <section className="min-w-0">
           <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2"><h2>People <span className="font-normal text-quiet">{people.length === total ? total : `${people.length} of ${total}`}</span></h2>
-            {picked.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-quiet">{picked.length} chosen</span>{teams.length > 0 && <Button variant="main" onClick={() => setOpen({ kind: 'place', people: picked })}>Change teams</Button>}<Button onClick={() => include(picked, !picked.every((p) => p.included))}>{picked.every((p) => p.included) ? 'Leave out of capacity' : 'Count in capacity'}</Button></div>}</div>
-          {total > 0 && <div className="mb-4"><FilterBar filter={filter} fields={[{ key: 'q', label: 'Person', type: 'search' }, { key: 'team', label: 'Team', options: [{ value: 'none', label: 'Not in a team' }, ...teams.map((t) => ({ value: t.id, label: t.name }))] }, { key: 'type', label: 'Type', options: types.map((t) => ({ value: t.id, label: t.name })) }]} /></div>}
+            {picked.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-quiet">{picked.length} chosen</span>{teams.length > 0 && <Button variant="main" onClick={() => setOpen({ kind: 'place', people: picked })}>Change teams</Button>}{countries.length > 0 && <Button onClick={() => setOpen({ kind: 'country', people: picked })}>Set country</Button>}<Button onClick={() => include(picked, !picked.every((p) => p.included))}>{picked.every((p) => p.included) ? 'Leave out of capacity' : 'Count in capacity'}</Button></div>}</div>
+          {total > 0 && <div className="mb-4"><FilterBar filter={filter} fields={[{ key: 'q', label: 'Person', type: 'search' }, { key: 'team', label: 'Team', options: [{ value: 'none', label: 'Not in a team' }, ...teams.map((t) => ({ value: t.id, label: t.name }))] }, { key: 'type', label: 'Type', options: types.map((t) => ({ value: t.id, label: t.name })) }, ...(locations.length ? [{ key: 'location', label: 'Location', options: locations }] : []), ...countryField(countries)]} /></div>}
           {!people.length ? <Empty title={total ? 'Nobody matches these filters' : 'The directory is empty'}>{total ? 'Change or clear the filters to see more.' : 'Add people on the People page first.'}</Empty> : (
             <div className={`relative overflow-x-auto rounded-[8px] border border-line bg-surface ${view.isPlaceholderData ? 'opacity-60' : ''}`}><table className="table">
               <thead><tr>{canWrite && <th className="w-10"><input type="checkbox" aria-label="Choose everyone shown" className="size-4 align-middle accent-(--slate)" checked={people.every((p) => chosen.has(p.id))} onChange={(e) => pick(people.map((p) => p.id), e.target.checked)} /></th>}<th>Name</th><th>Teams today</th><th>Later changes</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>{people.map((p) => { const later = p.sets.filter((s) => s.startDate > localToday()); return <tr key={p.id}>
                 {canWrite && <td><input type="checkbox" aria-label={`Choose ${p.name}`} className="size-4 align-middle accent-(--slate)" checked={chosen.has(p.id)} onChange={(e) => pick([p.id], e.target.checked)} /></td>}
-                <td className="font-medium">{p.name}<span className="block text-[13px] font-normal text-quiet">{p.type}{!p.included && ', left out of capacity'}</span></td>
+                <td className="font-medium">{p.name}<span className="block text-[13px] font-normal text-quiet">{p.type}{p.country && `, ${p.country}`}{!p.included && ', left out of capacity'}</span></td>
                 <td>{inWords(p.current) || <span className="text-quiet">Not in a team</span>}</td>
                 <td>{later.map((s) => <div key={s.startDate}><span className="text-quiet">{date(s.startDate)}:</span> {inWords(s.teams) || 'no team'}</div>)}</td>
-                {canWrite && <td className="num py-1!"><RowMenu label={`Actions for ${p.name}`} items={[teams.length > 0 && { label: 'Change teams', run: () => setOpen({ kind: 'place', people: [p] }) }, { label: p.included ? 'Leave out of capacity' : 'Count in capacity', run: () => void include([p], !p.included) }]} /></td>}
+                {canWrite && <td className="num py-1!"><RowMenu label={`Actions for ${p.name}`} items={[teams.length > 0 && { label: 'Change teams', run: () => setOpen({ kind: 'place', people: [p] }) }, countries.length > 0 && { label: 'Set country', run: () => setOpen({ kind: 'country', people: [p] }) }, { label: p.included ? 'Leave out of capacity' : 'Count in capacity', run: () => void include([p], !p.included) }]} /></td>}
               </tr>; })}</tbody></table></div>)}
         </section>
       </div>
@@ -75,6 +76,9 @@ export function Organisation() {
           {open.as !== 'portfolio' && <Field label={open.as === 'team' ? 'Area' : 'Portfolio'} name="parentId" defaultValue={open.unit?.parentId ?? open.parentId ?? ''}><option value="">None</option>{units.filter((u) => u.kind === (open.as === 'team' ? 'area' : 'portfolio')).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Field>}
         </Form></Dialog>}
       {open?.kind === 'delete' && <Confirm title={`Delete ${open.unit.name}?`} action="Delete" danger onClose={close} run={async () => { await api('DELETE', `/organisation/units/${open.unit.id}`); await done(`${open.unit.name} deleted`); }}>This works only while nothing uses it.</Confirm>}
+      {open?.kind === 'country' && <Dialog title={`Set the country for ${open.people.length === 1 ? open.people[0]!.name : plural(open.people.length, 'person', 'people')}`} description="Their capacity and leave are worked out again with its holidays and weekend, for past dates too. Closed PIs stay as they were." onClose={close}>
+        <Form submit="Set country" onCancel={close} action={async ({ countryId }) => { await api('POST', '/organisation/country', { personIds: open.people.map((p) => p.id), countryId }); await done('Country set'); }}>
+          <Field label="Country" name="countryId" defaultValue={countries.find((c) => c.name === open.people[0]!.country)?.id ?? ''}><option value="">None, follows the standard calendar</option>{countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Field></Form></Dialog>}
       {open?.kind === 'place' && <PlaceDialog people={open.people} teams={teams} onClose={close} onDone={done} />}
     </main>
   );

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { WorkCalendar, generateSprints, toDay } from '@falcon/engine';
+import { WorkCalendar, generateSprints, isWeekend, reachOverWeekends, toDay, toIso } from '@falcon/engine';
 import { overrideFields, piFields, sprintFields, wholePi, type CapacitySettings, type PiField, type PiView, type PisView, type newPi } from '@falcon/shared';
 import { applyChanges, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
@@ -7,7 +7,7 @@ import { AppError, invalid, notFound, parse } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 import { getPersonNames } from '../people/index.ts';
 import { recordDays } from './days.ts';
-import { getSettings } from './settings.ts';
+import { calendarsOf, getSettings } from './settings.ts';
 
 type SprintInput = z.output<typeof sprintFields>;
 type SavedSprint = Omit<SprintInput, 'id'> & { id: string };
@@ -19,6 +19,12 @@ export async function getPis(db: Db | Tx): Promise<Pi[]> {
   const sprints = Map.groupBy(await db.selectFrom('sprint').selectAll().orderBy('start_date').execute(), (s) => s.pi_id);
   return pis.map((p) => ({ id: p.id, name: p.name, description: p.description, startDate: p.start_date, endDate: p.end_date, status: p.status, activeCapacity: Number(p.active_capacity),
     sprints: (sprints.get(p.id) ?? []).map((s) => ({ id: s.id, name: s.name, startDate: s.start_date, endDate: s.end_date, activeCapacity: numberOr(s.active_capacity) })) }));
+}
+/** PIs with sprints as capacity counts them: reaching over a weekend that some country works. */
+export async function getWorkedPis(tx: Tx, settings: CapacitySettings): Promise<Pi[]> {
+  const of = calendarsOf(settings), standard = of(null), countries = settings.countries.map((c) => of(c.id));
+  const works = (day: number) => countries.some((c) => !isWeekend(c, day));
+  return (await getPis(tx)).map((p) => ({ ...p, sprints: reachOverWeekends(p.sprints.map((s) => ({ s, from: toDay(s.startDate), to: toDay(s.endDate) })), toDay(p.endDate), standard, works).map(({ s, to }) => ({ ...s, endDate: toIso(to) })) }));
 }
 export async function getOverrides(db: Db | Tx) {
   return (await db.selectFrom('sprint_override').selectAll().execute()).map((o) => ({ sprintId: o.sprint_id, personId: o.person_id, allocation: numberOr(o.allocation), adjustment: numberOr(o.adjustment), reason: o.reason }));
@@ -34,7 +40,7 @@ export async function pisView(db: Db | Tx): Promise<PisView> {
   const [settings, pis, overrides] = [await getSettings(db), await getPis(db), await getOverrides(db)];
   const count = Map.groupBy(overrides, (o) => o.sprintId);
   return { sprintDays: settings.sprintDays, pis: pis.map((p) => {
-    const calendar = new WorkCalendar(toDay(p.startDate), toDay(p.endDate), settings.weekend, settings.holidays.map((h) => h.date));
+    const calendar = new WorkCalendar(toDay(p.startDate), toDay(p.endDate), settings.weekend, settings.holidays.filter((h) => !h.countryId).map((h) => h.date));
     return { ...p, customised: !isStandard(p, settings), sprints: p.sprints.map((s) => ({ ...s, workingDays: calendar.count(toDay(s.startDate), toDay(s.endDate)), overrides: count.get(s.id)?.length ?? 0 })) };
   }) };
 }

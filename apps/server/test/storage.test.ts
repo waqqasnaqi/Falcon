@@ -107,6 +107,18 @@ it('keeps recent copies and one per day, and clears out the rest', async () => {
   await db.destroy();
 });
 
+it('upgrades holidays saved before countries, losing none', async () => {
+  const folder = await mkdtemp(`${tmpdir()}/falcon-upgrade-`), before = await mkdtemp(`${tmpdir()}/falcon-before-`);
+  for (const f of ['001_start.sql', '002_leave_and_capacity.sql']) copyFileSync(`${MIGRATIONS}/${f}`, `${before}/${f}`);
+  const old = connect(`${folder}/falcon.db`, before);
+  await sql`insert into holiday (date, name) values ('2027-12-02', 'National Day'), ('2027-01-01', 'New Year')`.execute(old);
+  await sql`insert into person (name, type_id) select 'Lina', id from worker_type limit 1`.execute(old);
+  await old.destroy();
+  const now = connect(`${folder}/falcon.db`, MIGRATIONS);
+  expect(await now.selectFrom('holiday').select(['date', 'name', 'country_id']).orderBy('date').execute()).toEqual([{ date: '2027-01-01', name: 'New Year', country_id: null }, { date: '2027-12-02', name: 'National Day', country_id: null }]);
+  expect(await now.selectFrom('person').select(['name', 'country_id']).execute()).toEqual([{ name: 'Lina', country_id: null }]);
+  await now.destroy();
+});
 it('upgrades data saved before leave and capacity, keeping a copy of how it was', async () => {
   const folder = await mkdtemp(`${tmpdir()}/falcon-upgrade-`), first = await mkdtemp(`${tmpdir()}/falcon-first-`);
   copyFileSync(`${MIGRATIONS}/001_start.sql`, `${first}/001_start.sql`);

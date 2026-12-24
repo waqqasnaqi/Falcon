@@ -10,7 +10,7 @@ const MAY_USE: Record<string, string[]> = { access: ['audit', 'people'], people:
 const OWNS: Record<string, string[]> = {
   access: ['user_account', 'session', 'sign_in_throttle', 'access_role', 'role_capability_level', 'role_page_level', 'role_permission', 'access_group', 'group_role', 'group_member'],
   plan: ['plan', 'plan_holiday', 'milestone', 'plan_version', 'role', 'delivery_team', 'delivery_team_role', 'project_line', 'line_team'],
-  people: ['person', 'worker_type', 'organisation_unit', 'team_allocation'],
+  people: ['person', 'country', 'worker_type', 'organisation_unit', 'team_allocation'],
   capacity: ['holiday', 'leave_type', 'leave', 'pi', 'sprint', 'sprint_override', 'pi_record'],
   resourcing: ['resource_assignment'],
   cost: ['fx_rate', 'rate'], audit: ['audit_entry'],

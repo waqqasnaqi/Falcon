@@ -1,21 +1,31 @@
 import { sql } from 'kysely';
 import { toDay, type CapacityCalendar } from '@falcon/engine';
-import { isoDate, leaveTypeFields, settingFields, type CapacitySettings, type HolidayReport } from '@falcon/shared';
+import { isoDate, leaveTypeFields, type holidayLines, settingFields, type CapacitySettings, type HolidayReport } from '@falcon/shared';
 import type { z } from 'zod';
 import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
+import { getCountries, getPersonNames } from '../people/index.ts';
 
 export async function getSettings(db: Db | Tx): Promise<CapacitySettings> {
   const s = await db.selectFrom('workspace_setting').select(['weekend', 'sprint_days', 'past_leave_open']).executeTakeFirstOrThrow();
+  const countries = await getCountries(db);
   return {
+    countries, withoutCountry: (await getPersonNames(db)).length - countries.reduce((n, c) => n + c.people, 0),
     weekend: s.weekend, sprintDays: s.sprint_days, pastLeaveOpen: s.past_leave_open,
-    holidays: await db.selectFrom('holiday').selectAll().orderBy('date').execute(),
+    holidays: await db.selectFrom('holiday').select(['id', 'country_id as countryId', 'date', 'name']).orderBy('date').execute(),
     types: await db.selectFrom('leave_type').select(['id', 'name', 'max_days as maxDays']).orderBy(sql`fold(name)`).execute(),
   };
 }
-export const calendarOf = (s: Pick<CapacitySettings, 'weekend' | 'holidays'>): CapacityCalendar => ({ weekend: s.weekend, holidays: new Set(s.holidays.map((h) => toDay(h.date))) });
+/** The calendar a person follows: their country's, or the standard one when they have none. */
+export type Calendars = (countryId: string | null) => CapacityCalendar;
+export function calendarsOf(s: Pick<CapacitySettings, 'weekend' | 'countries' | 'holidays'>): Calendars {
+  const holidays = Map.groupBy(s.holidays, (h) => h.countryId);
+  const make = (id: string | null, weekend: number[]): CapacityCalendar => ({ weekend, holidays: new Set((holidays.get(id) ?? []).map((h) => toDay(h.date))) });
+  const standard = make(null, s.weekend), own = new Map<string | null, CapacityCalendar>(s.countries.map((c) => [c.id, make(c.id, c.weekend)]));
+  return (countryId) => own.get(countryId) ?? standard;
+}
 
 export const saveSettings = (db: Db, actor: Actor, changes: Changes<string>) => db.transaction().execute(async (tx) => {
   const { weekend, sprintDays, pastLeaveOpen } = await getSettings(tx);
@@ -37,26 +47,38 @@ function readHoliday(line: string): { date: string; name: string } | string {
   const name = parts[2]!.trim();
   return name.length > 120 ? 'Keep the name to 120 characters' : { date: date.data, name };
 }
+async function countryName(tx: Tx, id: string | null): Promise<string | null> {
+  if (!id) return null;
+  const country = (await getCountries(tx)).find((c) => c.id === id);
+  if (!country) throw notFound('country');
+  return country.name;
+}
+/** Starts a new country with the holidays of another, or of the standard calendar. */
+export async function copyHolidays(tx: Tx, from: string | null, to: string): Promise<void> {
+  await countryName(tx, from);
+  await tx.insertInto('holiday').columns(['country_id', 'date', 'name']).expression((eb) => eb.selectFrom('holiday').select([sql<string>`${to}`.as('country_id'), 'date', 'name']).where('country_id', 'is', from)).execute();
+}
 /** Adds the lines it can read and says why it left out the others. */
-export const addHolidays = (db: Db, actor: Actor, text: string): Promise<HolidayReport> => db.transaction().execute(async (tx) => {
-  const known = new Set((await tx.selectFrom('holiday').select('date').execute()).map((h) => h.date));
+export const addHolidays = (db: Db, actor: Actor, { lines, countryId }: z.output<typeof holidayLines>): Promise<HolidayReport> => db.transaction().execute(async (tx) => {
+  const known = new Set((await tx.selectFrom('holiday').select('date').where('country_id', 'is', countryId).execute()).map((h) => h.date));
+  const country = await countryName(tx, countryId);
   const added: { date: string; name: string }[] = [], skipped: HolidayReport['skipped'] = [];
-  for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
+  for (const line of lines.split('\n').map((l) => l.trim()).filter(Boolean)) {
     const h = readHoliday(line);
     if (typeof h === 'string') skipped.push({ line, reason: h });
     else if (known.has(h.date)) skipped.push({ line, reason: 'Already a holiday' });
     else { known.add(h.date); added.push(h); }
   }
   if (added.length) {
-    await tx.insertInto('holiday').values(added).execute();
-    await audit(tx, actor, ...added.map((h) => ({ record: 'holiday', recordId: h.date, label: h.name, action: 'create', changes: { date: h.date } })));
+    const saved = await tx.insertInto('holiday').values(added.map((h) => ({ ...h, country_id: countryId }))).returning(['id', 'name', 'date']).execute();
+    await audit(tx, actor, ...saved.map((h) => ({ record: 'holiday', recordId: h.id, label: h.name, action: 'create', changes: { date: h.date, country } })));
   }
   return { added: added.length, skipped };
 });
-export const deleteHoliday = (db: Db, actor: Actor, date: string) => db.transaction().execute(async (tx) => {
-  const gone = await tx.deleteFrom('holiday').where('date', '=', date).returning('name').executeTakeFirst();
+export const deleteHoliday = (db: Db, actor: Actor, id: string) => db.transaction().execute(async (tx) => {
+  const gone = await tx.deleteFrom('holiday').where('id', '=', id).returning(['name', 'date', 'country_id']).executeTakeFirst();
   if (!gone) throw notFound('holiday');
-  await audit(tx, actor, { record: 'holiday', recordId: date, label: gone.name, action: 'delete', changes: { date } });
+  await audit(tx, actor, { record: 'holiday', recordId: id, label: gone.name, action: 'delete', changes: { date: gone.date, country: await countryName(tx, gone.country_id) } });
 });
 
 export const createLeaveType = (db: Db, actor: Actor, input: z.output<typeof leaveTypeFields>) => db.transaction().execute(async (tx) => {

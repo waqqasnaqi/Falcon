@@ -6,7 +6,7 @@ import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound, parse } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 import { getPeople } from '../people/index.ts';
-import { calendarOf, getSettings } from './settings.ts';
+import { calendarsOf, getSettings } from './settings.ts';
 
 export interface Leave { id: string; personId: string; typeId: string; startDate: string; endDate: string; startHalf: boolean; endHalf: boolean; note: string }
 /** Who is asking, and what they may do. `today` is the workspace's date. */
@@ -30,7 +30,7 @@ async function mustBeValid(tx: Tx, l: Omit<Leave, 'id'>, id?: string): Promise<s
   if (person.startDate && l.startDate < person.startDate) throw invalid(`${person.name} starts on ${day(person.startDate)}`, { startDate: 'Before they start' });
   if (person.endDate && l.endDate > person.endDate) throw invalid(`${person.name} leaves on ${day(person.endDate)}`, { endDate: 'After they leave' });
   if (toDay(l.endDate) - toDay(l.startDate) + 1 > type.maxDays) throw invalid(`${type.name} can last at most ${type.maxDays} calendar days`, { endDate: 'Too long' });
-  if (!leaveDays(calendarOf(settings), l)) throw invalid('There are no working days in these dates', { startDate: 'No working days' });
+  if (!leaveDays(calendarsOf(settings)(person.countryId), l)) throw invalid('There are no working days in these dates', { startDate: 'No working days' });
   const clash = (await getLeave(tx)).find((x) => x.personId === l.personId && x.id !== id && leaveOverlaps(x, l));
   if (clash) throw invalid(`This overlaps leave already booked from ${day(clash.startDate)} to ${day(clash.endDate)}`, { startDate: 'Overlaps other leave' });
   return person.name;

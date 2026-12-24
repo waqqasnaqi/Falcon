@@ -39,6 +39,8 @@ beforeAll(async () => {
   await made('/api/organisation/placements', { personIds: [person], startDate: '2027-06-01', teams: [] });
   await s.admin('PATCH', `/api/plans/${p.plan}/teams/${p.team}`, { changes: { organisationTeamId: { from: null, to: unit } } });
   await made('/api/capacity/holidays', { lines: '2027-04-05, Spring holiday' });
+  const country = await made('/api/capacity/countries', { name: 'Egypt', weekend: [5, 6], copyFrom: 'standard' });
+  await made('/api/organisation/country', { personIds: [person], countryId: country });
   const { types } = (await s.admin('GET', '/api/capacity/settings')).body;
   await made('/api/leave', { personId: person, typeId: types[0].id, startDate: '2027-04-06', endDate: '2027-04-07', endHalf: true, note: '=1+1' });
   const pi = await made('/api/capacity/pis', { name: 'PI 1', startDate: '2027-04-01', endDate: '2027-04-30', activeCapacity: 80 });
@@ -86,25 +88,42 @@ it('brings everything back exactly, into the same Falcon and into a new one', as
 it('restores a backup made before leave and capacity existed', async () => {
   const file = await download(s, '/api/backup/file');
   const older = edit(file, (b) => {
-    const added = ['Organisation', 'Team allocations', 'Capacity holidays', 'Leave types', 'Leave', 'PIs', 'Sprints', 'Capacity changes', 'Closed PI figures'];
+    const added = ['Countries', 'Organisation', 'Team allocations', 'Capacity holidays', 'Leave types', 'Leave', 'PIs', 'Sprints', 'Capacity changes', 'Closed PI figures'];
     for (const name of added) expect(b.delete(name), name).toBe(true);
     b.set('About', b.get('About')!.filter((r) => !r.some((c) => added.includes(c))));
     const drop = (sheet: string, columns: string[]) => { const rows = b.get(sheet)!; for (const c of columns) { const i = at(rows, c); expect(i, c).toBeGreaterThan(-1); for (const r of rows) r.splice(i, 1); } };
-    drop('Settings', ['Weekend', 'Sprint days', 'Past leave open']); drop('People', ['In capacity']); drop('Teams', ['Organisation team id', 'Organisation team']);
+    drop('Settings', ['Weekend', 'Sprint days', 'Past leave open']); drop('People', ['In capacity', 'Country id', 'Country name']); drop('Teams', ['Organisation team id', 'Organisation team']);
   });
   const fresh = await start();
   const check = await upload(fresh, 'check', older);
   expect(check.body.message).toBeUndefined();
-  expect(check.body.notes.join()).toMatch(/before Falcon kept organisation, .*PIs/);
+  expect(check.body.notes.join()).toMatch(/before Falcon kept countries, organisation, .*PIs/);
   expect((await upload(fresh, 'restore', older)).body.message).toBeUndefined();
   expect((await fresh.admin('GET', '/api/capacity/settings')).body).toMatchObject({ weekend: [6, 7], sprintDays: 10, types: expect.arrayContaining([expect.objectContaining({ name: 'Annual leave' })]) });
   expect((await fresh.admin('GET', '/api/people')).body.total).toBe(1);
+  await fresh.close();
+});
+it('restores a backup made before countries existed, with its holidays shared by everyone', async () => {
+  const older = edit(await download(s, '/api/backup/file'), (b) => {
+    b.delete('Countries');
+    b.set('About', b.get('About')!.filter((r) => !r.includes('Countries')));
+    const holidays = b.get('Capacity holidays')!, id = at(holidays, 'Country id');
+    b.set('Capacity holidays', holidays.filter((r, i) => i === 0 || !r[id]));
+    for (const [sheet, columns] of [['People', ['Country id', 'Country name']], ['Capacity holidays', ['Id', 'Country id', 'Country name']]] as const) for (const c of columns) { const rows = b.get(sheet)!, i = at(rows, c); expect(i, c).toBeGreaterThan(-1); for (const r of rows) r.splice(i, 1); }
+  });
+  const fresh = await start();
+  const check = await upload(fresh, 'check', older);
+  expect(check.body.message).toBeUndefined();
+  expect(check.body.notes.join()).toMatch(/before Falcon kept countries/);
+  expect((await upload(fresh, 'restore', older)).body.message).toBeUndefined();
+  expect((await fresh.admin('GET', '/api/capacity/settings')).body).toMatchObject({ countries: [], withoutCountry: 1, holidays: [{ date: '2027-04-05', name: 'Spring holiday', countryId: null }] });
   await fresh.close();
 });
 it('refuses a backup whose leave or PIs were edited into something impossible', async () => {
   const file = await download(s, '/api/backup/file');
   const refused = async (change: (b: Map<string, string[][]>) => void) => { const r = await upload(s, 'restore', edit(file, change)); expect(r.status, JSON.stringify(r.body)).toBe(422); return r.body.message as string; };
   expect(await refused((b) => { const r = b.get('Leave')!; r.push(r[1]!.with(at(r, 'Id'), '11111111-1111-4111-8111-111111111111')); })).toMatch(/Lina Aziz has overlapping leave/);
+  expect(await refused((b) => { const r = b.get('Capacity holidays')!; r.push(r[1]!.with(at(r, 'Id'), '11111111-1111-4111-8111-111111111113')); })).toMatch(/Capacity holidays, row \d+: repeats another row/);
   expect(await refused((b) => { const r = b.get('Sprints')!; r[1]![at(r, 'End date')] = '46900'; })).toMatch(/outside the dates of PI 1/);
   expect(await refused((b) => { const r = b.get('Team allocations')!; r.push(r[1]!.with(at(r, 'Id'), '11111111-1111-4111-8111-111111111112').with(at(r, 'Team id'), '')); })).toMatch(/more than 100%/);
 });

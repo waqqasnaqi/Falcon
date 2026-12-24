@@ -6,6 +6,7 @@ import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
+import { namesOf } from './names.ts';
 
 const RECORD: Record<UnitKind, string> = { portfolio: 'portfolio', area: 'area', team: 'organisation team' };
 const PARENT: Record<UnitKind, UnitKind | null> = { portfolio: null, area: 'portfolio', team: 'area' };
@@ -64,14 +65,9 @@ export const deleteUnit = (db: Db, actor: Actor, id: string, usedBy: (tx: Tx) =>
   await audit(tx, actor, { record: RECORD[unit.kind], recordId: id, label: unit.name, action: 'delete' });
 });
 
-const names = async (tx: Tx, ids: string[]) => {
-  const all = new Map((await tx.selectFrom('person').select(['id', 'name']).execute()).map((p) => [p.id, p.name]));
-  if (ids.some((id) => !all.has(id))) throw notFound('person');
-  return all;
-};
 /** Puts everyone chosen in the same teams from one date on, or changes nobody. Later dates already planned stay. */
 export const placePeople = (db: Db, actor: Actor, { personIds, startDate, teams }: z.output<typeof placement>) => db.transaction().execute(async (tx) => {
-  const people = await names(tx, personIds);
+  const people = await namesOf(tx, personIds);
   const units = new Map((await getUnits(tx)).map((u) => [u.id, u.name]));
   await tx.deleteFrom('team_allocation').where('person_id', 'in', personIds).where('start_date', '=', startDate).execute();
   const rows = personIds.flatMap((person_id) => (teams.length ? teams.map((t) => ({ person_id, start_date: startDate, team_id: t.teamId as string | null, share: t.share })) : [{ person_id, start_date: startDate, team_id: null, share: 100 }]));
@@ -81,13 +77,13 @@ export const placePeople = (db: Db, actor: Actor, { personIds, startDate, teams 
   await audit(tx, actor, ...personIds.map((id) => ({ record: 'team allocation', recordId: id, label: people.get(id)!, action: 'change', changes: { from: startDate, teams: inWords } })));
 });
 export const removePlacement = (db: Db, actor: Actor, personId: string, startDate: string) => db.transaction().execute(async (tx) => {
-  const people = await names(tx, [personId]);
+  const people = await namesOf(tx, [personId]);
   const gone = await tx.deleteFrom('team_allocation').where('person_id', '=', personId).where('start_date', '=', startDate).returning('id').execute();
   if (!gone.length) throw notFound('change of team');
   await audit(tx, actor, { record: 'team allocation', recordId: personId, label: people.get(personId)!, action: 'delete', changes: { from: startDate } });
 });
 export const includePeople = (db: Db, actor: Actor, personIds: string[], included: boolean) => db.transaction().execute(async (tx) => {
-  const people = await names(tx, personIds);
+  const people = await namesOf(tx, personIds);
   await tx.updateTable('person').set({ in_capacity: included }).where('id', 'in', personIds).execute();
   await audit(tx, actor, ...personIds.map((id) => ({ record: 'person', recordId: id, label: people.get(id)!, action: included ? 'include in capacity' : 'leave out of capacity' })));
 });

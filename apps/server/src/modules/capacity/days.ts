@@ -2,8 +2,8 @@ import { capacityDays, leaveOverlaps, toDay, type CapacityDay, type CapacityPi, 
 import type { Db, Tx } from '../../db.ts';
 import { getPeople, getPlacements, type PersonDetails } from '../people/index.ts';
 import { getLeave } from './leave.ts';
-import { getOverrides, getPis } from './pi.ts';
-import { calendarOf, getSettings } from './settings.ts';
+import { getOverrides, getPis, getWorkedPis } from './pi.ts';
+import { calendarsOf, getSettings } from './settings.ts';
 
 export interface PersonDays { person: PersonDetails; days: CapacityDay[] }
 /** How a closed PI is kept: each distinct set of teams once, then [day, holiday, leave, active, allocation, adjustment, set] for every day. */
@@ -22,17 +22,17 @@ const unpack = (k: Kept): CapacityDay[] => k.days.map(([day, holiday, leave, act
 
 /** Everyone's daily capacity between two dates: the one source for every capacity figure. Closed PIs come from their kept record. */
 export async function getCapacity(tx: Tx, from: string, to: string): Promise<PersonDays[]> {
-  const [settings, pis, everyone] = [await getSettings(tx), await getPis(tx), await getPeople(tx)];
+  const settings = await getSettings(tx), [pis, everyone] = [await getWorkedPis(tx, settings), await getPeople(tx)];
   const [leave, placements, overrides] = [Map.groupBy(await getLeave(tx), (l) => l.personId), await getPlacements(tx), Map.groupBy(await getOverrides(tx), (o) => o.personId)];
   const closed = pis.filter((p) => p.status === 'Closed' && p.endDate >= from && p.startDate <= to);
   const kept = new Map<string, CapacityDay[]>();
   if (closed.length) for (const r of await tx.selectFrom('pi_record').selectAll().where('pi_id', 'in', closed.map((p) => p.id)).execute()) kept.set(r.person_id, [...(kept.get(r.person_id) ?? []), ...unpack(r.days as Kept)]);
-  const calendar = calendarOf(settings);
+  const calendars = calendarsOf(settings);
   const [first, last] = [toDay(from), toDay(to)];
   const periods: CapacityPi[] = pis.map((p) => ({ from: toDay(p.startDate), to: toDay(p.endDate), active: p.activeCapacity, sprints: p.sprints.map((s) => ({ id: s.id, from: toDay(s.startDate), to: toDay(s.endDate), active: s.activeCapacity })) }));
   const isClosed = (d: number) => closed.some((p) => d >= toDay(p.startDate) && d <= toDay(p.endDate));
   return everyone.flatMap((person) => {
-    const live = !person.inCapacity ? [] : capacityDays(calendar, periods, {
+    const live = !person.inCapacity ? [] : capacityDays(calendars(person.countryId), periods, {
       from: person.startDate ? toDay(person.startDate) : -Infinity, to: person.endDate ? toDay(person.endDate) : Infinity, leave: leave.get(person.id) ?? [],
       teams: (placements.get(person.id) ?? []).map((s) => ({ from: toDay(s.from), shares: s.shares })), overrides: new Map<string, Override>((overrides.get(person.id) ?? []).map((o) => [o.sprintId, o])),
     }, first, last);

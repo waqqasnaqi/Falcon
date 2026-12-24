@@ -34,7 +34,7 @@ export function Field({ label, name, hint, children, long, className = '', ...in
   return (
     <div className={className}>
       <label htmlFor={id} className="mb-1 block font-medium">{label}</label>
-      {children ? <select {...shared} defaultValue={input.defaultValue}>{children}</select> : long ? <textarea {...shared} rows={3} defaultValue={input.defaultValue} className="control h-auto! py-2" /> : <input {...shared} {...input} />}
+      {children ? <select {...shared} defaultValue={input.defaultValue} onChange={input.onChange as never}>{children}</select> : long ? <textarea {...shared} rows={3} defaultValue={input.defaultValue} className="control h-auto! py-2" /> : <input {...shared} {...input} />}
       {note && <p id={`${id}-note`} className={`mt-1 text-[13px] ${error ? 'text-bad' : 'text-quiet'}`}>{note}</p>}
     </div>
   );

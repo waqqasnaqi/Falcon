@@ -79,6 +79,19 @@ export function capacityDays(c: CapacityCalendar, pis: CapacityPi[], p: PersonCa
   return result;
 }
 
+/**
+ * Sprints end on the last weekday of the standard week. Where a country works on part of the weekend that follows,
+ * the sprint reaches over those days, so its people's work is not left between two sprints.
+ */
+export function reachOverWeekends<S extends { from: number; to: number }>(sprints: readonly S[], end: number, standard: CapacityCalendar, works: (day: number) => boolean): S[] {
+  return sprints.toSorted((a, b) => a.from - b.from).map((s, i, all) => {
+    const last = (all[i + 1]?.from ?? end + 1) - 1;
+    let to = s.to;
+    for (let d = s.to + 1; d <= last; d++) { if (!isWeekend(standard, d)) return s; if (works(d)) to = d; }
+    return to === s.to ? s : { ...s, to };
+  });
+}
+
 export interface SprintDates { name: string; startDate: IsoDate; endDate: IsoDate }
 /** Sprints of a fixed number of weekdays. Holidays do not lengthen them, and what is left over is a Firebreak. */
 export function generateSprints(startDate: IsoDate, endDate: IsoDate, length: number, weekend: readonly number[]): SprintDates[] {
