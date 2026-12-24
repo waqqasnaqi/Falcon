@@ -19,6 +19,8 @@ export type Client = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: 
 export async function emptyDatabase(): Promise<void> {
   const server = new pg.Client({ connectionString: `${HOST}/postgres` });
   await server.connect();
+  // Test files start side by side, so another one may create the account first.
+  await server.query(`do $$ begin create role falcon_app login; exception when duplicate_object or unique_violation then null; end $$`);
   await server.query(`drop database if exists ${NAME} with (force)`);
   await server.query(`create database ${NAME}`);
   await server.end();
