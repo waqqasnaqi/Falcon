@@ -6,12 +6,15 @@ import type { Db, Tx } from './db.ts';
 import { AppError, invalid } from './errors.ts';
 import { UnreadableFile, readExcel, writeExcel, type Sheet } from './excel.ts';
 import { audit, type Actor } from './modules/audit/index.ts';
+import { checkLeave, checkPis } from './modules/capacity/index.ts';
+import { checkOrganisation, getPersonNames } from './modules/people/index.ts';
 import { getPlanNames, runChecks } from './modules/plan/index.ts';
 
 const FORMAT = 'Falcon backup 1';
 /** What a backup holds, in an order that respects links between tables. Each sheet is one table. */
 export const BACKED_UP = {
-  workspace_setting: 'Settings', worker_type: 'Worker types', person: 'People', plan: 'Plans', plan_holiday: 'Holidays', role: 'Roles', rate: 'Rates', fx_rate: 'Exchange rates',
+  workspace_setting: 'Settings', worker_type: 'Worker types', person: 'People', organisation_unit: 'Organisation', team_allocation: 'Team allocations', holiday: 'Capacity holidays', leave_type: 'Leave types', leave: 'Leave', pi: 'PIs', sprint: 'Sprints', sprint_override: 'Capacity changes', pi_record: 'Closed PI figures',
+  plan: 'Plans', plan_holiday: 'Holidays', role: 'Roles', rate: 'Rates', fx_rate: 'Exchange rates',
   delivery_team: 'Teams', delivery_team_role: 'Team roles', project_line: 'Lines', line_team: 'Line teams', milestone: 'Milestones', resource_assignment: 'Assignments', plan_version: 'Versions', audit_entry: 'History',
 } as const;
 /** Left out on purpose: a spreadsheet must never be able to carry passwords or grant access. Safety copies on the server hold these. */
@@ -21,8 +24,11 @@ const TABLES = Object.keys(BACKED_UP) as Name[];
 /** Shown beside an id so people can follow the sheet. Ignored when restoring. */
 const NAMES: Record<string, { header: string; table: Name }> = {
   plan_id: { header: 'Plan name', table: 'plan' }, person_id: { header: 'Person name', table: 'person' }, owner_id: { header: 'Owner name', table: 'person' }, team_id: { header: 'Team name', table: 'delivery_team' },
-  role_id: { header: 'Role name', table: 'role' }, line_id: { header: 'Line name', table: 'project_line' }, type_id: { header: 'Type name', table: 'worker_type' },
+  role_id: { header: 'Role name', table: 'role' }, line_id: { header: 'Line name', table: 'project_line' }, type_id: { header: 'Type name', table: 'worker_type' }, organisation_team_id: { header: 'Organisation team', table: 'organisation_unit' }, parent_id: { header: 'Belongs to', table: 'organisation_unit' }, pi_id: { header: 'PI name', table: 'pi' }, sprint_id: { header: 'Sprint name', table: 'sprint' },
 };
+/** Two tables use these names for something else. */
+const NAMES_IN: Partial<Record<Name, Record<string, { header: string; table: Name }>>> = { leave: { type_id: { header: 'Leave type name', table: 'leave_type' } }, team_allocation: { team_id: { header: 'Team name', table: 'organisation_unit' } } };
+const namesFor = (t: Name) => ({ ...NAMES, ...NAMES_IN[t] });
 const LONG = 'Long text', LONG_NOTE = 'Too long for one cell. See the Long text sheet.', LIMIT = 30_000;
 
 type Row = Record<string, string | null>;
@@ -45,13 +51,13 @@ export async function backupFile(db: Db, actor: Actor): Promise<Uint8Array> {
       (select group_concat(g.name, ', ') from group_member m join access_group g on g.id = m.group_id where m.user_id = u.id) as groups from user_account u order by fold(u.username)`.execute(tx);
     return { rows, columns, logins: logins.rows };
   });
-  const names = Object.fromEntries(['plan', 'person', 'delivery_team', 'role', 'project_line', 'worker_type'].map((t) => [t, new Map(rows[t]!.map((r) => [r.id, r.name]))]));
+  const names = Object.fromEntries((['plan', 'person', 'delivery_team', 'role', 'project_line', 'worker_type', 'organisation_unit', 'leave_type', 'pi', 'sprint'] as const).map((t) => [t, new Map(rows[t]!.map((r) => [r.id, r.name]))]));
   const long: string[][] = [];
   const sheets = TABLES.map((t): Sheet => {
     // Names and values first; the ids Falcon needs come last.
     const isId = (c: ColumnInfo) => c.name === 'id' || c.name.endsWith('_id');
     const own = columns[t]!.toSorted((a, b) => Number(isId(a)) - Number(isId(b)));
-    const helpers = own.filter((c) => NAMES[c.name]).map((c) => ({ ...NAMES[c.name]!, column: c.name }));
+    const helpers = own.filter((c) => namesFor(t)[c.name]).map((c) => ({ ...namesFor(t)[c.name]!, column: c.name }));
     return {
       name: BACKED_UP[t],
       tables: [{ data: true,
@@ -62,7 +68,7 @@ export async function backupFile(db: Db, actor: Actor): Promise<Uint8Array> {
             // Never cuts between the two halves of an emoji.
             const parts: string[] = [];
             for (let from = 0; from < v.length;) { let to = Math.min(v.length, from + LIMIT); if (/[\ud800-\udbff]/.test(v[to - 1]!) && to < v.length) to--; parts.push(v.slice(from, to)); from = to; }
-            parts.forEach((p, i) => long.push([BACKED_UP[t], r.id!, header(c.name), `${i + 1} of ${parts.length}`, p]));
+            parts.forEach((p, i) => long.push([BACKED_UP[t], rowKey(t, r), header(c.name), `${i + 1} of ${parts.length}`, p]));
             return LONG_NOTE;
           }
           return c.type === 'boolean' ? (v === '1' ? 'Yes' : 'No') : v;
@@ -80,7 +86,10 @@ export async function backupFile(db: Db, actor: Actor): Promise<Uint8Array> {
   ]);
 }
 
-export interface Source { rows: Rows; logins: { username: string; person_id: string | null }[]; from: string; notes: string[] }
+/** Identifies a row on the Long text sheet. Closed PI figures have no id of their own. */
+const rowKey = (t: Name, r: Row) => (t === 'pi_record' ? `${r.pi_id} ${r.person_id}` : r.id!);
+/** `absent`: tables that did not exist yet when the source was made. */
+export interface Source { absent: Name[]; rows: Rows; logins: { username: string; person_id: string | null }[]; from: string; notes: string[] }
 /** Collects problems with their place in the file, so they can all be fixed in one go. */
 class Problems { list: string[] = []; add(message: string) { if (this.list.length < 20) this.list.push(message); } stop() { if (this.list.length) throw new AppError(422, { code: 'invalid-backup', message: this.list.join('\n') }); } }
 
@@ -112,18 +121,18 @@ export async function fromExcel(db: Db, file: Uint8Array): Promise<Source> {
   const counts = new Map(about.slice(1).filter((r) => r[1] && /^\d+$/.test(r[1])).map((r) => [r[0]!, Number(r[1])]));
   const long = new Map<string, (string | undefined)[]>();
   for (const [sheet, id, column, part, text] of (book.get(LONG) ?? []).slice(1)) if (sheet) { const key = `${sheet}|${id}|${column}`; const [n, of] = (part ?? '').split(' of ').map(Number); if (!n || !of || n > of || of > 100_000) continue; if (!long.has(key)) long.set(key, Array.from({ length: of }, () => undefined)); long.get(key)![n - 1] = text ?? ''; }
-  const rows: Rows = {};
+  const rows: Rows = {}, absent: Name[] = [];
   for (const t of TABLES) {
     const sheet = BACKED_UP[t], columns = await db.transaction().execute((tx) => columnsOf(tx, t));
     const data = book.get(sheet);
     rows[t] = [];
     // A table added to Falcon after this backup was made.
-    if (!counts.has(sheet)) { if (!data) continue; problems.add(`The About sheet does not list ${sheet}`); continue; }
+    if (!counts.has(sheet)) { if (!data) { absent.push(t); continue; } problems.add(`The About sheet does not list ${sheet}`); continue; }
     if (!data?.length) { problems.add(`The ${sheet} sheet is missing`); continue; }
     const headings = data[0]!;
     const place = new Map(columns.map((c) => [c, headings.indexOf(header(c.name))]));
     for (const [c, at] of place) if (at < 0 && c.required && !c.preset) problems.add(`${sheet} has no "${header(c.name)}" column`);
-    for (const h of headings) if (h && !columns.some((c) => header(c.name) === h) && !Object.values(NAMES).some((n) => n.header === h)) problems.add(`${sheet} has a column Falcon does not know: "${h}"`);
+    for (const h of headings) if (h && !columns.some((c) => header(c.name) === h) && !Object.values(namesFor(t)).some((n) => n.header === h)) problems.add(`${sheet} has a column Falcon does not know: "${h}"`);
     data.slice(1).forEach((cells, i) => {
       if (!cells.some(Boolean)) return;
       const row: Row = {};
@@ -131,7 +140,7 @@ export async function fromExcel(db: Db, file: Uint8Array): Promise<Source> {
         if (at < 0) continue;
         let text = cells[at] ?? '';
         if (text === LONG_NOTE) {
-          const parts = long.get(`${sheet}|${cells[headings.indexOf('Id')]}|${header(c.name)}`);
+          const parts = long.get(`${sheet}|${rowKey(t, Object.fromEntries(columns.map((k) => [k.name, cells[headings.indexOf(header(k.name))] ?? null])))}|${header(c.name)}`);
           if (!parts || parts.includes(undefined)) { problems.add(`${sheet}, row ${i + 2}: part of "${header(c.name)}" is missing from the Long text sheet`); continue; }
           text = parts.join('');
         }
@@ -145,9 +154,10 @@ export async function fromExcel(db: Db, file: Uint8Array): Promise<Source> {
   problems.stop();
   const logins = book.get('Logins') ?? [];
   const [user, person] = [logins[0]?.indexOf('Username') ?? -1, logins[0]?.indexOf('Person id') ?? -1];
-  return { rows, notes, from: about[1]?.[0] ?? '', logins: user < 0 ? [] : logins.slice(1).filter((r) => r[user]).map((r) => ({ username: r[user]!, person_id: r[person] || null })) };
+  return { absent, rows, notes: [...notes, ...olderNote(absent)], from: about[1]?.[0] ?? '', logins: user < 0 ? [] : logins.slice(1).filter((r) => r[user]).map((r) => ({ username: r[user]!, person_id: r[person] || null })) };
 }
 
+const olderNote = (all: Name[]) => { const absent = all.filter((t) => t !== 'leave_type'); return absent.length ? [`This was made before Falcon kept ${absent.map((t) => BACKED_UP[t].replace(/^(?!PI)./, (c) => c.toLowerCase())).join(', ')}. ${absent.length === 1 ? 'That is' : 'Those are'} emptied if you restore it.`] : []; };
 export function fromCopy(path: string, at: string): Source {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -156,7 +166,8 @@ export function fromCopy(path: string, at: string): Source {
       const columns = db.prepare('select name from pragma_table_info(?)').all(t).map((c) => String(c.name));
       return db.prepare(`select ${columns.map((c) => `cast("${c}" as text) as "${c}"`).join(', ')} from "${t}" order by rowid`).all() as Row[];
     };
-    return { rows: Object.fromEntries(TABLES.map((t) => [t, has.has(t) ? read(t).map((r) => ({ ...r })) : []])), logins: read('user_account').map((u) => ({ username: u.username!, person_id: u.person_id! })), from: `Safety copy made ${at}`, notes: [] };
+    const absent = TABLES.filter((t) => !has.has(t));
+    return { absent, rows: Object.fromEntries(TABLES.map((t) => [t, has.has(t) ? read(t).map((r) => ({ ...r })) : []])), logins: read('user_account').map((u) => ({ username: u.username!, person_id: u.person_id! })), from: `Safety copy made ${at}`, notes: olderNote(absent) };
   } finally { db.close(); }
 }
 
@@ -174,7 +185,9 @@ async function apply(db: Db, actor: Actor, source: Source, rehearse: boolean, ex
       const count = async (t: string) => (await sql<{ n: number }>`select count(*) as n from ${sql.table(t)}`.execute(tx)).rows[0]!.n;
       const before = Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await count(t)] as const)));
       await sql`pragma defer_foreign_keys = on`.execute(tx);
-      for (const t of TABLES.toReversed()) if (t !== 'audit_entry') await sql`delete from ${sql.table(t)}`.execute(tx);
+      // Leave types start out filled, and nobody could book leave without them.
+      const kept = (t: Name) => t === 'leave_type' && source.absent.includes(t);
+      for (const t of TABLES.toReversed()) if (t !== 'audit_entry' && !kept(t)) await sql`delete from ${sql.table(t)}`.execute(tx);
 
       for (const t of TABLES) {
         if (t === 'audit_entry') continue;
@@ -212,6 +225,10 @@ async function apply(db: Db, actor: Actor, source: Source, rehearse: boolean, ex
         select p.name as plan, l.name from project_line l join plan p on p.id = l.plan_id where l.start_date < p.start_date or l.end_date > p.end_date
         union all select p.name, m.name from milestone m join plan p on p.id = m.plan_id where m.target_date < p.start_date or m.target_date > p.end_date limit 20`.execute(tx)).rows;
       if (outside.length) throw invalid(outside.map((o) => `${o.plan}: "${o.name}" is outside the plan dates`).join('\n'));
+      await checkOrganisation(tx);
+      await checkPis(tx);
+      const clash = await checkLeave(tx);
+      if (clash) throw invalid(`Leave: ${(await getPersonNames(tx)).find((p) => p.id === clash.personId)?.name} has overlapping leave from ${clash.startDate}`);
       for (const plan of await getPlanNames(tx)) {
         try { await runChecks(tx, plan.id, { entries: ['delivery team', 'person assignment', 'rate', 'role'].map((record) => ({ record, recordId: null, action: 'restore' })), confirmed: true }); } catch (error) {
           if (error instanceof AppError) throw invalid(`${plan.name}: ${error.message}`);

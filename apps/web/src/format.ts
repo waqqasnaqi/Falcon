@@ -8,3 +8,7 @@ export const dateTime = (iso: string) => new Date(iso).toLocaleString(undefined,
 export const monthName = (key: string, style: 'short' | 'long' = 'short') => new Date(`${key}-01T00:00:00Z`).toLocaleDateString(undefined, { month: style, timeZone: 'UTC' });
 export const daysIn = (key: string) => new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0)).getUTCDate();
 export const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** Days in a grid, to one decimal. Panels show two. */
+export const dayCount = (v: number, places = 1) => String(Number(v.toFixed(places)));
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const dateRange = (from: string, to: string) => (from === to ? date(from) : `${date(from)} to ${date(to)}`);

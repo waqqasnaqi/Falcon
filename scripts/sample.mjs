@@ -11,7 +11,7 @@ const call = async (method, path, body) => {
 const password = 'sample password 1';
 await call('POST', '/setup', { code, username: 'admin', password });
 const { groups } = await call('GET', '/users');
-for (const [username, group] of [['maya', 'Plan managers'], ['viewer', 'Plan viewers'], ['finance', 'Finance'], ['rana', 'Resource managers']])
+for (const [username, group] of [['maya', 'Plan managers'], ['viewer', 'Plan viewers'], ['finance', 'Finance'], ['rana', 'Resource managers'], ['cara', 'Capacity managers'], ['omar', 'Team members']])
   await call('POST', '/users', { username, password, groupIds: [groups.find((g) => g.name === group).id] });
 const { id: plan } = await call('POST', '/plans', { name: 'Digital banking 2027', currency: 'AED', startDate: '2026-10-01', endDate: '2027-12-31' });
 await call('PATCH', `/plans/${plan}`, { changes: { status: { from: 'Draft', to: 'Active' }, manager: { from: '', to: 'Aisha Karim' }, department: { from: '', to: 'Digital' } } });
@@ -52,5 +52,28 @@ const { id: kiosk } = await call('POST', `/plans/${second}/lines`, { name: 'Kios
 await call('POST', `/plans/${second}/lines/${kiosk}/teams`, { teamId: studio, allocation: 100 });
 await assign(second, 2, studio, designer, '2027-02-01', '2027-05-31', 70, true);
 await call('POST', `/plans/${second}/committed`, { committed: true, confirmed: true });
+// Organisation, leave and a PI, so the capacity pages have something to show.
+const unit = async (kind, name, parentId = null) => (await call('POST', '/organisation/units', { kind, name, parentId })).id;
+const digital = await unit('portfolio', 'Digital');
+const [payments, customers] = [await unit('area', 'Payments', digital), await unit('area', 'Customers', digital)];
+const [rails, onboarding, platform] = [await unit('team', 'Card rails', payments), await unit('team', 'Onboarding', customers), await unit('team', 'Platform')];
+const place = (who, startDate, ...shares) => call('POST', '/organisation/placements', { personIds: who.map((i) => people[i]), startDate, teams: shares.map(([teamId, share]) => ({ teamId, share })) });
+await place([0, 1, 4], '2026-10-01', [rails, 100]);
+await place([3], '2026-10-01', [rails, 50], [platform, 50]);
+await place([2, 5, 6], '2026-10-01', [onboarding, 100]);
+await place([6], '2027-03-01', [platform, 100]);
+for (const [team, name, organisationTeamId] of [[teams[0], 'Payments squad', rails], [teams[1], 'Onboarding squad', onboarding]]) await call('PATCH', `/plans/${plan}/teams/${team}`, { changes: { organisationTeamId: { from: null, to: organisationTeamId } } });
+await call('POST', '/capacity/holidays', { lines: '1 Jan 2027, New Year\'s Day\n10 Mar 2027, Eid al-Fitr\n11 Mar 2027, Eid al-Fitr\n17 May 2027, Eid al-Adha\n2 Dec 2027, National Day' });
+const { types: kinds } = await call('GET', '/capacity/settings');
+const leaveType = (name) => kinds.find((t) => t.name === name).id;
+for (const [who, kind, startDate, endDate, half = {}] of [[2, 'Annual leave', '2026-12-21', '2027-01-08'], [0, 'Annual leave', '2026-12-24', '2026-12-31'], [3, 'Annual leave', '2027-01-04', '2027-01-15'], [5, 'Sick leave', '2026-12-23', '2026-12-24'], [1, 'Other leave', '2027-01-12', '2027-01-12', { endHalf: true }], [4, 'Parental leave', '2027-02-01', '2027-04-30'], [6, 'Annual leave', '2027-02-15', '2027-02-19'], [3, 'Annual leave', '2027-03-22', '2027-03-24', { startHalf: true }]])
+  await call('POST', '/leave', { personId: people[who], typeId: leaveType(kind), startDate, endDate, ...half });
+const { id: pi } = await call('POST', '/capacity/pis', { name: 'PI 2027.1', startDate: '2027-01-04', endDate: '2027-03-31', activeCapacity: 80 });
+await call('POST', '/capacity/pis', { name: 'PI 2027.2', startDate: '2027-04-01', endDate: '2027-06-30', activeCapacity: 80 });
+const sprint = (await call('GET', '/capacity/pis')).pis.find((p) => p.id === pi).sprints[1].id;
+await call('PATCH', `/capacity/pis/${pi}/sprints/${sprint}/people/${people[1]}`, { changes: { allocation: { from: null, to: 50 } }, reason: 'Helping the audit team' });
+await call('POST', `/capacity/pis/${pi}/status`, { status: 'Active' });
+const { users: accounts } = await call('GET', '/users');
+await call('PATCH', `/users/${accounts.find((u) => u.username === 'omar').id}`, { personId: people[3] });
 await call('POST', `/plans/${plan}/versions`, { name: 'Approved baseline' });
 console.log(plan);

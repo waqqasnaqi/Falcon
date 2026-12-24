@@ -19,7 +19,7 @@ export function People() {
   const contacts = hasPermission(access, 'view-contacts');
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { people, total, types, employers, locations } = view.data;
+  const { people, total, types, employers, locations, teams } = view.data;
   return (
     <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
       <div className="mb-4 flex items-center justify-between gap-4">
@@ -29,13 +29,14 @@ export function People() {
       {total > 0 && <div className="mb-5"><FilterBar filter={filter} fields={[
             { key: 'q', label: 'Name or employee ID', type: 'search' }, { key: 'type', label: 'Type', options: types.map((t) => ({ value: t.id, label: t.name })) }, { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },
             ...(employers.length ? [{ key: 'employer', label: 'Employer', options: employers }] : []), ...(locations.length ? [{ key: 'location', label: 'Location', options: locations }] : []),
+            ...(teams.length ? [{ key: 'team', label: 'Team', options: teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
             { key: 'login', label: 'Login', options: [{ value: 'yes', label: 'Has a login' }, { value: 'no', label: 'No login' }] }, { key: 'from', label: 'Here from', type: 'date' }, { key: 'to', label: 'Here to', type: 'date' }]} /></div>}
       {!people.length ? <Empty title={total ? 'Nobody matches these filters' : 'The directory is empty'}>{total ? 'Change or clear the filters to see more.' : canWrite ? 'Add everyone you plan with, once. They do not need a login.' : 'People appear here once a resource or capacity manager adds them.'}</Empty> : (
         <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
-          <thead><tr><th>Name</th><th>Type</th><th>Employer</th><th>Location</th><th>Dates</th>{contacts && <th>Contact</th>}<th>Login</th><th>Status</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+          <thead><tr><th>Name</th><th>Type</th><th>Employer</th><th>Location</th>{teams.length > 0 && <th>Team</th>}<th>Dates</th>{contacts && <th>Contact</th>}<th>Login</th><th>Status</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{people.map((p) => (
             <tr key={p.id}>
-              <td className="font-medium">{p.name}{p.employeeId && <span className="block text-[13px] font-normal text-quiet">{p.employeeId}</span>}</td><td>{p.type}</td><td>{p.employer}</td><td>{p.location}</td>
+              <td className="font-medium">{p.name}{p.employeeId && <span className="block text-[13px] font-normal text-quiet">{p.employeeId}</span>}</td><td>{p.type}</td><td>{p.employer}</td><td>{p.location}</td>{teams.length > 0 && <td>{p.teams}</td>}
               <td className="whitespace-nowrap">{p.startDate && p.endDate ? `${date(p.startDate)} to ${date(p.endDate)}` : p.startDate ? `From ${date(p.startDate)}` : p.endDate ? `Until ${date(p.endDate)}` : ''}</td>
               {contacts && <td>{p.contact?.email}{p.contact?.phone && <span className="block text-quiet">{p.contact.phone}</span>}</td>}
               <td>{p.hasLogin ? 'Yes' : <span className="text-quiet">No</span>}</td><td>{p.active ? 'Active' : <span className="text-quiet">Inactive</span>}</td>

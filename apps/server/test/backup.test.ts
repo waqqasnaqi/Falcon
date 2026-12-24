@@ -32,6 +32,19 @@ beforeAll(async () => {
   // Long enough that the saved version cannot fit in one Excel cell.
   for (let i = 0; i < 25; i++) await manager('POST', `/api/plans/${p.plan}/lines`, { name: `Line ${i}`, workstream: 'Long', startDate: '2027-05-01', endDate: '2027-05-31', description: '😀'.repeat(900) });
   await manager('POST', `/api/plans/${p.plan}/versions`, { name: 'Baseline' });
+  // Leave and capacity, with one PI closed so its kept figures are covered too.
+  const made = async (path: string, body: object) => { const r = await s.admin('POST', path, body); expect(r.body.message).toBeUndefined(); return r.body.id as string; };
+  const area = await made('/api/organisation/units', { kind: 'area', name: 'Retail' }), unit = await made('/api/organisation/units', { kind: 'team', name: 'Cards', parentId: area });
+  await made('/api/organisation/placements', { personIds: [person], startDate: '2027-01-01', teams: [{ teamId: unit, share: 62.5 }] });
+  await made('/api/organisation/placements', { personIds: [person], startDate: '2027-06-01', teams: [] });
+  await s.admin('PATCH', `/api/plans/${p.plan}/teams/${p.team}`, { changes: { organisationTeamId: { from: null, to: unit } } });
+  await made('/api/capacity/holidays', { lines: '2027-04-05, Spring holiday' });
+  const { types } = (await s.admin('GET', '/api/capacity/settings')).body;
+  await made('/api/leave', { personId: person, typeId: types[0].id, startDate: '2027-04-06', endDate: '2027-04-07', endHalf: true, note: '=1+1' });
+  const pi = await made('/api/capacity/pis', { name: 'PI 1', startDate: '2027-04-01', endDate: '2027-04-30', activeCapacity: 80 });
+  const sprint = (await s.admin('GET', '/api/capacity/pis')).body.pis[0].sprints[0].id;
+  await s.admin('PATCH', `/api/capacity/pis/${pi}/sprints/${sprint}/people/${person}`, { changes: { adjustment: { from: null, to: -0.5 } }, reason: 'Course' });
+  for (const status of ['Active', 'Closed']) await made(`/api/capacity/pis/${pi}/status`, { status });
   const { users } = (await s.admin('GET', '/api/users')).body;
   await s.admin('PATCH', `/api/users/${users.find((u: any) => u.username === 'user1').id}`, { personId: person });
 });
@@ -69,6 +82,31 @@ it('brings everything back exactly, into the same Falcon and into a new one', as
   // A second restore of the same file adds no history twice.
   expect((await upload(fresh, 'restore', file)).body.historyAdded).toBe(0);
   await fresh.close();
+});
+it('restores a backup made before leave and capacity existed', async () => {
+  const file = await download(s, '/api/backup/file');
+  const older = edit(file, (b) => {
+    const added = ['Organisation', 'Team allocations', 'Capacity holidays', 'Leave types', 'Leave', 'PIs', 'Sprints', 'Capacity changes', 'Closed PI figures'];
+    for (const name of added) expect(b.delete(name), name).toBe(true);
+    b.set('About', b.get('About')!.filter((r) => !r.some((c) => added.includes(c))));
+    const drop = (sheet: string, columns: string[]) => { const rows = b.get(sheet)!; for (const c of columns) { const i = at(rows, c); expect(i, c).toBeGreaterThan(-1); for (const r of rows) r.splice(i, 1); } };
+    drop('Settings', ['Weekend', 'Sprint days', 'Past leave open']); drop('People', ['In capacity']); drop('Teams', ['Organisation team id', 'Organisation team']);
+  });
+  const fresh = await start();
+  const check = await upload(fresh, 'check', older);
+  expect(check.body.message).toBeUndefined();
+  expect(check.body.notes.join()).toMatch(/before Falcon kept organisation, .*PIs/);
+  expect((await upload(fresh, 'restore', older)).body.message).toBeUndefined();
+  expect((await fresh.admin('GET', '/api/capacity/settings')).body).toMatchObject({ weekend: [6, 7], sprintDays: 10, types: expect.arrayContaining([expect.objectContaining({ name: 'Annual leave' })]) });
+  expect((await fresh.admin('GET', '/api/people')).body.total).toBe(1);
+  await fresh.close();
+});
+it('refuses a backup whose leave or PIs were edited into something impossible', async () => {
+  const file = await download(s, '/api/backup/file');
+  const refused = async (change: (b: Map<string, string[][]>) => void) => { const r = await upload(s, 'restore', edit(file, change)); expect(r.status, JSON.stringify(r.body)).toBe(422); return r.body.message as string; };
+  expect(await refused((b) => { const r = b.get('Leave')!; r.push(r[1]!.with(at(r, 'Id'), '11111111-1111-4111-8111-111111111111')); })).toMatch(/Lina Aziz has overlapping leave/);
+  expect(await refused((b) => { const r = b.get('Sprints')!; r[1]![at(r, 'End date')] = '46900'; })).toMatch(/outside the dates of PI 1/);
+  expect(await refused((b) => { const r = b.get('Team allocations')!; r.push(r[1]!.with(at(r, 'Id'), '11111111-1111-4111-8111-111111111112').with(at(r, 'Team id'), '')); })).toMatch(/more than 100%/);
 });
 it('can go back to the copy made before a restore', async () => {
   const file = await download(s, '/api/backup/file');

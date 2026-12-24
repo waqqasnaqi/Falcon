@@ -19,7 +19,7 @@ export function ExportButton({ path }: { path: string }) {
   const run = async () => { setBusy(true); try { await download(`/excel${path}`); notify({ message: 'Excel file downloaded' }); } catch (e) { notify({ message: messageOf(e), bad: true }); } finally { setBusy(false); } };
   return <Button disabled={busy} onClick={run}>{busy ? 'Exporting…' : 'Export to Excel'}</Button>;
 }
-const needsConfirming = (e: unknown) => e instanceof ApiFailure && e.body.code === 'over-allocated';
+const needsConfirming = (e: unknown) => e instanceof ApiFailure && ['over-allocated', 'overrides-lost'].includes(e.body.code);
 
 /* Forms: fields find their own error by name, whichever side of the network raised it. */
 const Errors = createContext<Record<string, string>>({});
@@ -45,9 +45,9 @@ export function changesBetween(before: Record<string, unknown>, after: Record<st
   return Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(v ?? '') !== JSON.stringify(before[k] ?? '')).map(([k, v]) => [k, { from: before[k] ?? '', to: v }]));
 }
 /** Sends an edit, or nothing if nothing changed. */
-export async function saveChanges(path: string, before: Record<string, unknown>, after: Record<string, unknown>) {
+export async function saveChanges(path: string, before: Record<string, unknown>, after: Record<string, unknown>, extra: object = {}) {
   const changes = changesBetween(before, after);
-  if (Object.keys(changes).length) await api('PATCH', path, { changes });
+  if (Object.keys(changes).length) await api('PATCH', path, { changes, ...extra });
 }
 
 export type Values = Record<string, string>;
@@ -112,6 +112,15 @@ export function Dialog({ title, description, onClose, children, side = false }: 
   );
 }
 
+/** One choice out of a few, always visible. */
+export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex rounded-[5px] border border-line bg-surface p-0.5">
+      {options.map(([v, text]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={`h-[30px] rounded-[4px] px-3 whitespace-nowrap ${v === value ? 'bg-slate font-medium text-on-slate' : 'text-quiet hover:bg-raised hover:text-ink'}`}>{text}</button>)}
+    </div>
+  );
+}
+
 export interface MenuItem { label: string; run: () => void; danger?: boolean }
 export function RowMenu({ label, items }: { label: string; items: (MenuItem | false)[] }) {
   const shown = items.filter((i) => i !== false);
@@ -143,6 +152,11 @@ export function Confirm({ title, children, action, anyway, danger, run, onClose 
 interface Note { message: string; bad?: boolean; action?: { label: string; run: () => void } }
 const Notify = createContext<(n: Note) => void>(() => {});
 export const useNotify = () => useContext(Notify);
+/** Runs something started by a plain button, and says so if it fails. */
+export function useAttempt() {
+  const notify = useNotify();
+  return async (work: () => Promise<unknown>) => { try { await work(); } catch (e) { notify({ message: messageOf(e), bad: true }); } };
+}
 export function Notifications({ children }: { children: ReactNode }) {
   const [note, setNote] = useState<Note & { id: number }>();
   const notify = useCallback((n: Note) => {

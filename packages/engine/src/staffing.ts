@@ -22,7 +22,7 @@ export function overlay(...groups: Span[][]): Stretch[] {
 export const peak = (spans: Span[], from: number, to: number): number =>
   overlay(spans).reduce((max, s) => (s.to < from || s.from > to ? max : Math.max(max, s.values[0]!)), 0);
 
-export const GROUPINGS = ['month', 'quarter', 'year'] as const;
+export const GROUPINGS = ['day', 'month', 'quarter', 'year'] as const;
 export type Grouping = (typeof GROUPINGS)[number];
 export interface Period { key: string; from: IsoDate; to: IsoDate; label: string; group: string; partial: boolean }
 
@@ -32,10 +32,11 @@ export function fiscalYearName(day: number, startMonth: number): string {
   const [a, b] = [toIso(first).slice(0, 4), toIso(last).slice(0, 4)];
   return a === b ? a : `${a}/${b.slice(2)}`;
 }
-/** Splits a range into months, fiscal quarters or fiscal years. */
+/** Splits a range into days, months, fiscal quarters or fiscal years. */
 export function periodsIn(from: IsoDate, to: IsoDate, by: Grouping, startMonth: number): Period[] {
   const periods: Period[] = [];
   const end = toDay(to);
+  if (by === 'day') return Array.from({ length: Math.max(0, end - toDay(from) + 1) }, (_, i) => { const iso = toIso(toDay(from) + i); return { key: iso, from: iso, to: iso, label: iso, group: iso.slice(0, 7), partial: false }; });
   for (let day = toDay(from); day <= end; ) {
     const year = fiscalYearBounds(day, startMonth);
     let { first, last } = by === 'year' ? year : monthBounds(day);

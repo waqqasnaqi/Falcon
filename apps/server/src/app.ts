@@ -14,9 +14,11 @@ import * as sheets from './exports.ts';
 import { COOKIE, forbidden, guard, withoutProtectedFields, type Requirement } from './guard.ts';
 import * as access from './modules/access/index.ts';
 import * as cost from './modules/cost/index.ts';
+import * as capacity from './modules/capacity/index.ts';
 import * as people from './modules/people/index.ts';
 import * as plans from './modules/plan/index.ts';
 import * as resourcing from './modules/resourcing/index.ts';
+import { capacityView, demandView, explainCapacity, leavePage, organisationView } from './views/capacity.ts';
 import { catalogueView, explanation, historyView, projectView } from './views/project.ts';
 import { candidates, resourcingView, workloadView } from './views/resourcing.ts';
 
@@ -60,7 +62,7 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
     const { time_zone: timeZone, fiscal_start_month: startMonth } = await db.selectFrom('workspace_setting').select(['time_zone', 'fiscal_start_month']).executeTakeFirstOrThrow();
     return { timeZone, startMonth, today: new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) };
   };
-  const params = (req: FastifyRequest) => req.params as Record<'plan' | 'line' | 'id' | 'role' | 'currency' | 'name', string>;
+  const params = (req: FastifyRequest) => req.params as Record<'plan' | 'line' | 'id' | 'role' | 'currency' | 'name' | 'person' | 'sprint' | 'date', string>;
 
   const sendExcel = (reply: FastifyReply, name: string, file: Uint8Array) => reply.header('content-type', EXCEL).header('cache-control', 'no-store')
     .header('content-disposition', `attachment; filename="${name.replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100)}.xlsx"`).send(Buffer.from(file));
@@ -113,7 +115,7 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
   const mayUseContacts = (req: FastifyRequest, fields: object) => {
     if (s.CONTACT_FIELDS.some((f) => f in fields) && !hasPermission(req.user.access, 'view-contacts')) throw forbidden();
   };
-  page('/people', { page: 'people.directory', level: 'read' }, async (req) => people.listPeople(db, parse(s.personFilter, req.query), await access.peopleWithLogin(db)), sheets.peopleSheets);
+  page('/people', { page: 'people.directory', level: 'read' }, async (req) => people.listPeople(db, parse(s.personFilter, req.query), await access.peopleWithLogin(db), (await workspace()).today), sheets.peopleSheets);
   app.get('/api/people/names', { config: { access: { page: ['people.directory', 'plan.milestones'], level: 'write' } } }, () => people.getPersonNames(db));
   app.post('/api/people', { config: { access: { page: 'people.directory', level: 'write' } } }, async (req) => { const input = parse(s.newPerson, req.body); mayUseContacts(req, input); return { id: await people.createPerson(db, req.user, input) }; });
   app.patch('/api/people/:id', { config: { access: { page: 'people.directory', level: 'write' } } }, async (req) => { const { changes } = parse(s.personChange, req.body); mayUseContacts(req, changes); await people.updatePerson(db, req.user, params(req).id, changes); return { ok: true }; });
@@ -152,10 +154,12 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
   app.delete('/api/plans/:plan/milestones/:id', milestoneWrite, async (req) => { await plans.deleteMilestone(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
 
   // Teams, roles and rates
+  const seesOrganisation = (req: FastifyRequest) => canAccess(req.user.access, 'capacity.days');
+  const mayLink = (req: FastifyRequest, linked: boolean) => { if (linked && !seesOrganisation(req)) throw forbidden(); };
   const roleWrite = { config: { access: { page: 'plan.rates' as const, level: 'write' as const } } };
   const rateWrite = { config: { access: { page: 'plan.rates' as const, level: 'write' as const, permission: 'view-costs' as const } } };
   const teamWrite = { config: { access: { page: 'plan.teams' as const, level: 'write' as const } } };
-  page('/plans/:plan/catalogue', { page: ['plan.teams', 'plan.rates', 'plan.project'], level: 'read' }, (req) => catalogueView(db, params(req).plan), sheets.teamSheets);
+  page('/plans/:plan/catalogue', { page: ['plan.teams', 'plan.rates', 'plan.project'], level: 'read' }, (req) => catalogueView(db, params(req).plan, seesOrganisation(req)), sheets.teamSheets);
   app.post('/api/plans/:plan/roles', roleWrite, async (req) => {
     const input = parse(s.newRole, req.body);
     if (input.rate && !hasPermission(req.user.access, 'view-costs')) throw forbidden();
@@ -168,8 +172,8 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
   app.delete('/api/plans/:plan/rates/:id', rateWrite, async (req) => { await cost.deleteRate(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
   app.put('/api/plans/:plan/exchange', rateWrite, async (req) => { await cost.setExchange(db, req.user, params(req).plan, parse(s.exchangeRate, req.body)); return { ok: true }; });
   app.delete('/api/plans/:plan/exchange/:currency', rateWrite, async (req) => { await cost.deleteExchange(db, req.user, params(req).plan, params(req).currency); return { ok: true }; });
-  app.post('/api/plans/:plan/teams', teamWrite, async (req) => ({ id: await plans.createTeam(db, req.user, params(req).plan, parse(s.newTeam, req.body)) }));
-  app.patch('/api/plans/:plan/teams/:id', teamWrite, async (req) => { await plans.updateTeam(db, req.user, params(req).plan, params(req).id, parse(s.teamChange, req.body).changes); return { ok: true }; });
+  app.post('/api/plans/:plan/teams', teamWrite, async (req) => { const input = parse(s.newTeam, req.body); mayLink(req, !!input.organisationTeamId); return { id: await plans.createTeam(db, req.user, params(req).plan, input) }; });
+  app.patch('/api/plans/:plan/teams/:id', teamWrite, async (req) => { const { changes } = parse(s.teamChange, req.body); mayLink(req, 'organisationTeamId' in changes); await plans.updateTeam(db, req.user, params(req).plan, params(req).id, changes); return { ok: true }; });
   app.delete('/api/plans/:plan/teams/:id', teamWrite, async (req) => { await plans.deleteTeam(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
 
   // Resourcing
@@ -186,6 +190,50 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
     if (!canAccess(req.user.access, 'plan.resourcing')) throw forbidden();
     return workloadView(db, parse(s.workloadFilter, req.query), (await workspace()).today);
   }, sheets.workloadSheets);
+
+  // Leave
+  const booker = async (req: FastifyRequest) => ({ actor: req.user, personId: req.user.personId, manager: hasPermission(req.user.access, 'manage-others-leave'), today: (await workspace()).today });
+  const leaveWrite = { config: { access: { page: 'capacity.leave' as const, level: 'write' as const } } };
+  page('/leave', { page: 'capacity.leave', level: 'read' }, async (req) => leavePage(db, parse(s.leaveFilter, req.query), await booker(req), canAccess(req.user.access, 'capacity.leave', 'write'), seesDirectory(req)), sheets.leaveSheets);
+  app.post('/api/leave', leaveWrite, async (req) => ({ id: await capacity.createLeave(db, await booker(req), parse(s.newLeave, req.body)) }));
+  app.patch('/api/leave/:id', leaveWrite, async (req) => { await capacity.updateLeave(db, await booker(req), params(req).id, parse(s.leaveChange, req.body).changes); return { ok: true }; });
+  app.delete('/api/leave/:id', leaveWrite, async (req) => { await capacity.deleteLeave(db, await booker(req), params(req).id); return { ok: true }; });
+
+  // Capacity
+  const capacityRead = { page: 'capacity.days', level: 'read' } as const;
+  page('/capacity/days', capacityRead, async (req) => capacityView(db, parse(s.capacityFilter, req.query), (await workspace()).today, seesDirectory(req)), sheets.capacitySheets);
+  app.get('/api/capacity/explain', { config: { access: capacityRead } }, (req) => explainCapacity(db, parse(s.capacityQuestion, req.query), seesDirectory(req)));
+  page('/capacity/demand', capacityRead, async (req) => {
+    if (!canAccess(req.user.access, 'plan.project')) throw forbidden();
+    return demandView(db, parse(s.demandFilter, req.query), (await workspace()).today);
+  }, sheets.demandSheets);
+
+  // PIs and sprints
+  const piWrite = (permission?: s.Permission) => ({ config: { access: { page: 'capacity.pi' as const, level: 'write' as const, ...(permission && { permission }) } } });
+  page('/capacity/pis', { page: 'capacity.pi', level: 'read' }, () => capacity.pisView(db), sheets.piSheets);
+  app.post('/api/capacity/pis', piWrite(), async (req) => ({ id: await capacity.createPi(db, req.user, parse(s.newPi, req.body)) }));
+  app.patch('/api/capacity/pis/:id', piWrite(), async (req) => { const { changes, confirmed } = parse(s.piChange, req.body); await capacity.updatePi(db, req.user, params(req).id, changes, confirmed); return { ok: true }; });
+  app.post('/api/capacity/pis/:id/reset', piWrite(), async (req) => { await capacity.resetSprints(db, req.user, params(req).id, parse(s.piReset, req.body ?? {}).confirmed); return { ok: true }; });
+  app.post('/api/capacity/pis/:id/status', piWrite('manage-pi'), async (req) => { await capacity.setPiStatus(db, req.user, params(req).id, parse(s.piStatus, req.body).status); return { ok: true }; });
+  app.delete('/api/capacity/pis/:id', piWrite(), async (req) => { await capacity.deletePi(db, req.user, params(req).id); return { ok: true }; });
+  app.patch('/api/capacity/pis/:id/sprints/:sprint/people/:person', piWrite('override-capacity'), async (req) => { const { changes, reason } = parse(s.overrideChange, req.body); const { id, sprint, person } = params(req); await capacity.setOverride(db, req.user, id, sprint, person, changes, reason); return { ok: true }; });
+
+  // Organisation and capacity settings
+  const setupWrite = { config: { access: { page: 'capacity.setup' as const, level: 'write' as const } } };
+  page('/organisation', { page: 'capacity.setup', level: 'read' }, async (req) => organisationView(db, parse(s.organisationFilter, req.query), (await workspace()).today), sheets.organisationSheets);
+  app.post('/api/organisation/units', setupWrite, async (req) => ({ id: await people.createUnit(db, req.user, parse(s.newUnit, req.body)) }));
+  app.patch('/api/organisation/units/:id', setupWrite, async (req) => { await people.updateUnit(db, req.user, params(req).id, parse(s.unitChange, req.body).changes); return { ok: true }; });
+  app.delete('/api/organisation/units/:id', setupWrite, async (req) => { const { id } = params(req); await people.deleteUnit(db, req.user, id, async (tx) => (await plans.teamUsing(tx, id)) ?? capacity.closedPiUsing(tx, id)); return { ok: true }; });
+  app.post('/api/organisation/placements', setupWrite, async (req) => { await people.placePeople(db, req.user, parse(s.placement, req.body)); return { ok: true }; });
+  app.delete('/api/organisation/placements/:person/:date', setupWrite, async (req) => { await people.removePlacement(db, req.user, params(req).person, params(req).date); return { ok: true }; });
+  app.post('/api/organisation/included', setupWrite, async (req) => { const { personIds, included } = parse(s.inCapacity, req.body); await people.includePeople(db, req.user, personIds, included); return { ok: true }; });
+  page('/capacity/settings', { page: 'capacity.setup', level: 'read' }, () => capacity.getSettings(db), sheets.settingSheets);
+  app.patch('/api/capacity/settings', setupWrite, async (req) => { await capacity.saveSettings(db, req.user, parse(s.settingChange, req.body).changes); return { ok: true }; });
+  app.post('/api/capacity/holidays', setupWrite, (req) => capacity.addHolidays(db, req.user, parse(s.holidayLines, req.body).lines));
+  app.delete('/api/capacity/holidays/:date', setupWrite, async (req) => { await capacity.deleteHoliday(db, req.user, params(req).date); return { ok: true }; });
+  app.post('/api/capacity/leave-types', setupWrite, async (req) => ({ id: await capacity.createLeaveType(db, req.user, parse(s.leaveTypeFields, req.body)) }));
+  app.patch('/api/capacity/leave-types/:id', setupWrite, async (req) => { await capacity.updateLeaveType(db, req.user, params(req).id, parse(s.leaveTypeChange, req.body).changes); return { ok: true }; });
+  app.delete('/api/capacity/leave-types/:id', setupWrite, async (req) => { await capacity.deleteLeaveType(db, req.user, params(req).id); return { ok: true }; });
 
   // Versions and history
   page('/plans/:plan/history', { page: 'plan.audit', level: 'read' }, async (req, everything) => historyView(db, params(req).plan, parse(s.historyFilter, req.query), (await workspace()).timeZone, everything ? 100_000 : undefined), sheets.historySheets);

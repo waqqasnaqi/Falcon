@@ -2,7 +2,7 @@
 
 Plans, staffing and cost for delivery teams. The requirements are in `docs/falcon-rebuild-brief.md` and the design in `docs/falcon-architecture.md`.
 
-Built so far: sign-in and permissions, plans with saved versions and history, the project plan with monthly cost, milestones, resourcing and workload, delivery teams and rates, the shared people directory, Excel exports from every page, and backup and restore. Budgets, actuals, leave and capacity come next.
+Built so far: sign-in and permissions, plans with saved versions and history, the project plan with monthly cost, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, capacity by day, sprint, month or quarter, demand against capacity, Excel exports from every page, and backup and restore. Budgets and actuals come next.
 
 ## Run it
 
@@ -37,7 +37,7 @@ To fill an empty Falcon with sample plans and users:
 node scripts/sample.mjs http://127.0.0.1:4000 YOUR_SETUP_CODE
 ```
 
-It creates `admin`, `maya` (plan manager), `rana` (resource manager), `finance` and `viewer`, all with the password `sample password 1`. Never run it on a real system.
+It creates `admin`, `maya` (plan manager), `rana` (resource manager), `cara` (capacity manager), `omar` (team member), `finance` and `viewer`, all with the password `sample password 1`. Never run it on a real system.
 
 ## Your data
 
@@ -65,7 +65,7 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 
 | Folder | Contents |
 | --- | --- |
-| `packages/engine` | Cost and staffing calculations, with no data access |
+| `packages/engine` | Cost, staffing and capacity calculations, with no data access |
 | `packages/shared` | Permissions, validation and API types used by browser and server |
 | `apps/server` | API. `guard.ts` holds access checks and hidden fields |
 | `apps/web` | Interface |
@@ -78,5 +78,7 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 - Change a plan only through `changePlan`. It checks, audits and updates the revision together.
 - A new table that belongs to a plan must also be saved in versions and copies. See `modules/plan/snapshot.ts`.
 - A new table must also be added to `BACKED_UP` or `NOT_BACKED_UP` in `backup.ts`, and a new page to `exports.ts`. A test fails if a table is forgotten.
-- Never write contact details to the audit history: it cannot be edited or erased.
+- Never write contact details, or the type or note of someone's leave, to the audit history: it cannot be edited or erased.
+- Every capacity figure comes from `getCapacity`, day by day. Add up its days rather than working a figure out another way, or totals stop agreeing.
+- Data saved by a released version exists now. Change tables only with a new file in `db/migrations`.
 - Modules use each other only through their `index.ts`. A test enforces this.

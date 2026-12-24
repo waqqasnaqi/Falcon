@@ -3,6 +3,7 @@ import type { CatalogueView, ExplanationRow, HistoryFilter, HistoryView, LineFil
 import type { Db } from '../db.ts';
 import { planHistory } from '../modules/audit/index.ts';
 import { getExchange, getRates, loadCostModel, toCosts } from '../modules/cost/index.ts';
+import { getUnits } from '../modules/people/index.ts';
 import { countArchived, getCatalogue, getLineMilestones, getLines, getPlan, getWorkstreams, listVersions } from '../modules/plan/index.ts';
 
 function monthsBetween(from: string, to: string): string[] {
@@ -45,9 +46,11 @@ export async function explanation(db: Db, planId: string, lineId: string, filter
   };
 }
 
-export async function catalogueView(db: Db, planId: string): Promise<CatalogueView> {
+/** The links to organisation teams belong to Capacity, so they are shown only to people who can open it. */
+export async function catalogueView(db: Db, planId: string, organisation: boolean): Promise<CatalogueView> {
   const [plan, catalogue, rates, exchange] = await Promise.all([getPlan(db, planId), getCatalogue(db, planId), getRates(db, planId), getExchange(db, planId)]);
-  return { plan, ...catalogue, exchange, roles: catalogue.roles.map((r) => ({ ...r, rates: rates.get(r.id) ?? [] })) };
+  const organisationTeams = organisation ? (await getUnits(db)).filter((u) => u.kind === 'team').map(({ id, name }) => ({ id, name })) : [];
+  return { plan, ...catalogue, organisationTeams, teams: organisation ? catalogue.teams : catalogue.teams.map((t) => ({ ...t, organisationTeamId: null })), exchange, roles: catalogue.roles.map((r) => ({ ...r, rates: rates.get(r.id) ?? [] })) };
 }
 
 export async function historyView(db: Db, planId: string, filter: HistoryFilter, timeZone: string, limit?: number): Promise<HistoryView> {

@@ -5,17 +5,20 @@ import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
+import { getPlacements, getUnits, teamsOn } from './organisation.ts';
+
+export * from './organisation.ts';
 
 export const getWorkerTypes = (db: Db | Tx) => db.selectFrom('worker_type').select(['id', 'name']).orderBy('name').execute();
 export const getPersonNames = (db: Db | Tx): Promise<PersonName[]> => db.selectFrom('person').select(['id', 'name', 'active']).orderBy(sql`fold(name)`).execute();
 
-export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string }
+export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string; inCapacity: boolean }
 /** Never includes contact details. */
 export const getPeople = (db: Db | Tx): Promise<PersonDetails[]> => db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id')
-  .select(['person.id', 'person.name', 'active', 'start_date as startDate', 'end_date as endDate', 'type_id as typeId', 'worker_type.name as type', 'employer', 'location']).orderBy(sql`fold(person.name)`).execute();
+  .select(['person.id', 'person.name', 'active', 'start_date as startDate', 'end_date as endDate', 'type_id as typeId', 'worker_type.name as type', 'employer', 'location', 'in_capacity as inCapacity']).orderBy(sql`fold(person.name)`).execute();
 
 /** `withLogin` comes from the access module: this module does not know about accounts. */
-export async function listPeople(db: Db, filter: PersonFilter, withLogin: string[]): Promise<PeopleView> {
+export async function listPeople(db: Db, filter: PersonFilter, withLogin: string[], today: string): Promise<PeopleView> {
   let query = db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id').select([
     'person.id', 'person.name', 'type_id as typeId', 'worker_type.name as type', 'active', 'start_date as startDate', 'end_date as endDate',
     'employee_id as employeeId', 'employer', 'location', 'email', 'phone']);
@@ -28,13 +31,18 @@ export async function listPeople(db: Db, filter: PersonFilter, withLogin: string
   if (filter.to) query = query.where((eb) => eb.or([eb('start_date', 'is', null), eb('start_date', '<=', filter.to!)]));
   if (filter.login) query = query.where('person.id', filter.login === 'yes' ? 'in' : 'not in', withLogin);
   const distinct = async (column: 'employer' | 'location') => (await db.selectFrom('person').select(column).distinct().where(column, '!=', '').orderBy(column).execute()).map((r) => r[column]!);
-  const [rows, { total }, types, employers, locations] = await Promise.all([
+  const [rows, { total }, types, employers, locations, units, placements] = await Promise.all([
     query.orderBy(sql`fold(person.name)`).execute(),
     db.selectFrom('person').select(sql<number>`count(*)`.as('total')).executeTakeFirstOrThrow(),
-    getWorkerTypes(db), distinct('employer'), distinct('location'),
+    getWorkerTypes(db), distinct('employer'), distinct('location'), getUnits(db), getPlacements(db),
   ]);
   const logins = new Set(withLogin);
-  return { people: rows.map(({ email, phone, ...p }) => ({ ...p, hasLogin: logins.has(p.id), contact: { email, phone } })), total, types, employers, locations };
+  const teams = units.filter((u) => u.kind === 'team'), names = new Map(teams.map((t) => [t.id, t.name]));
+  const current = new Map(rows.map((p) => [p.id, teamsOn(placements.get(p.id), today)]));
+  return {
+    people: rows.filter((p) => !filter.team || current.get(p.id)!.some((t) => t.teamId === filter.team)).map(({ email, phone, ...p }) => ({ ...p, teams: current.get(p.id)!.flatMap((t) => (t.teamId ? [names.get(t.teamId)!] : [])).join(', '), hasLogin: logins.has(p.id), contact: { email, phone } })),
+    total, types, employers, locations, teams: teams.map(({ id, name }) => ({ id, name })),
+  };
 }
 
 const COLUMN: Record<PersonField, string> = { name: 'name', typeId: 'type_id', active: 'active', startDate: 'start_date', endDate: 'end_date', employeeId: 'employee_id', employer: 'employer', location: 'location', email: 'email', phone: 'phone' };

@@ -6,6 +6,7 @@
   --ground: #eef2f5; --surface: #ffffff; --raised: #f6f8fa; --line: #d5dde4; --ink: #15232d; --quiet: #51626f;
   --slate: #27465b; --slate-strong: #1b3445; --on-slate: #ffffff; --bar: #8fb0c6; --eye: #f2b705;
   --bad: #a92f23; --bad-soft: #fbe9e6; --good: #2c7a55; --warn: #a86400;
+  --have: #1f77a8; --leave: #d07a45; /* Available days, and days lost to leave. Checked for colour blindness together. */
   --shadow: 0 18px 50px -12px rgb(21 35 45 / .35);
   --person: 300px;
   --name: 296px; /* Width of the fixed first column in planning grids */
@@ -15,7 +16,7 @@
   :root {
     --ground: #101a21; --surface: #17242d; --raised: #1d2d38; --line: #2f424f; --ink: #e8eef2; --quiet: #a3b4c0;
     --slate: #9cc3dc; --slate-strong: #b9d7ea; --on-slate: #10202b; --bar: #4c7693; --eye: #f2b705;
-    --bad: #ff9d8f; --bad-soft: #42211d; --good: #7fcda6; --warn: #f0b45c; --shadow: 0 18px 50px -12px rgb(0 0 0 / .7);
+    --bad: #ff9d8f; --bad-soft: #42211d; --good: #7fcda6; --warn: #f0b45c; --have: #3f97c9; --leave: #cc7a45; --shadow: 0 18px 50px -12px rgb(0 0 0 / .7);
   }
 }
 @theme inline {
@@ -23,7 +24,7 @@
   --color-ground: var(--ground); --color-surface: var(--surface); --color-raised: var(--raised); --color-line: var(--line);
   --color-ink: var(--ink); --color-quiet: var(--quiet); --color-slate: var(--slate); --color-slate-strong: var(--slate-strong);
   --color-on-slate: var(--on-slate); --color-bar: var(--bar); --color-eye: var(--eye); --color-bad: var(--bad); --color-bad-soft: var(--bad-soft);
-  --color-good: var(--good); --color-warn: var(--warn); --shadow-panel: var(--shadow);
+  --color-have: var(--have); --color-leave: var(--leave); --color-good: var(--good); --color-warn: var(--warn); --shadow-panel: var(--shadow);
 }
 @layer base {
   html, body, #root { height: 100%; }

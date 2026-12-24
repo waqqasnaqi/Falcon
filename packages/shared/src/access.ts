@@ -7,7 +7,7 @@ export const PAGES = {
   'plan.plans': 'plan', 'plan.overview': 'plan', 'plan.project': 'plan', 'plan.milestones': 'plan', 'plan.teams': 'plan',
   'plan.rates': 'plan', 'plan.resourcing': 'plan', 'plan.cost': 'plan', 'plan.budget': 'plan', 'plan.configuration': 'plan', 'plan.audit': 'plan',
   'people.directory': 'people',
-  'capacity.leave': 'capacity', 'capacity.team': 'capacity', 'capacity.calendar': 'capacity', 'capacity.pi': 'capacity', 'capacity.allocation': 'capacity',
+  'capacity.leave': 'capacity', 'capacity.days': 'capacity', 'capacity.pi': 'capacity', 'capacity.setup': 'capacity',
 } as const satisfies Record<string, Capability>;
 export type Page = keyof typeof PAGES;
 

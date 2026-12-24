@@ -1,17 +1,17 @@
 import { periodsIn } from '@falcon/engine';
-import type { CatalogueView, HistoryView, MilestonesView, PeopleView, PeriodView, PlanSummary, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
+import type { CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, PeopleView, PeriodView, PlanSummary, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
 import type { Cell, Column, Sheet, Table, Value } from './excel.ts';
 
 /** Page data has already had hidden fields removed, so a sheet must cope with costs and contacts being absent. */
 export interface ExportContext { filters: Record<string, string | undefined>; timeZone: string; startMonth: number; now: Date; username: string }
 
-const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', from: 'From', to: 'To', roleType: 'Role type', show: 'Showing', hidden: 'Archived' };
+const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', from: 'From', to: 'To', roleType: 'Role type', leaveType: 'Leave type', on: 'Around', min: 'At least (days)', max: 'At most (days)', pi: 'PI', plan: 'Including plan', when: 'Dates', show: 'Showing', hidden: 'Archived' };
 const sentence = (s: string) => { const words = s.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`); return words.charAt(0).toUpperCase() + words.slice(1); };
 const text = (...headers: string[]): Column[] => headers.map((header) => ({ header }));
 const local = (iso: string | Date, timeZone: string) => new Date(iso).toLocaleString('sv-SE', { timeZone }).replace(' ', 'T').slice(0, 16);
 const monthName = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const periodName = (p: PeriodView) => (/^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : p.label.startsWith('Q') ? `${p.label} ${p.group}` : p.label) + (p.partial ? ' (part)' : '');
+const periodName = (p: PeriodView) => (/^\d{4}-\d\d-\d\d$/.test(p.label) ? day(p.label) : p.group && !/^\d{4}$/.test(p.group) && !p.label.startsWith('Q') ? `${p.label}, ${p.group}` : /^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : p.label.startsWith('Q') ? `${p.label} ${p.group}` : p.label) + (p.partial ? ' (part)' : '');
 const tally = (title: string, header: string, values: (string | null | undefined)[]): Table => ({
   title, columns: [{ header }, { header: 'Count', kind: 'whole', total: true }],
   rows: [...Map.groupBy(values, (v) => v || 'Not set')].map(([k, v]) => [k, v.length] as const).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, n]),
@@ -78,12 +78,13 @@ export function milestoneSheets(v: MilestonesView, c: ExportContext): Sheet[] {
 export function teamSheets(v: CatalogueView, c: ExportContext): Sheet[] {
   const roles = new Map(v.roles.map((r) => [r.id, r]));
   const rates = v.roles.some((r) => r.rates);
+  const organisation = new Map(v.organisationTeams.map((t) => [t.id, t.name])), linked = organisation.size > 0;
   return [
     summary(`${v.plan.name}: teams and rates`, v, c, [
       { title: 'Team size', columns: [{ header: 'Team' }, { header: 'Roles', kind: 'whole', total: true }, { header: 'Places', kind: 'number', total: true }], rows: v.teams.map((t) => [t.name, t.roles.length, t.roles.reduce((n, r) => n + Number(r.quantity), 0)]) },
       tally('Roles by type', 'Type', v.roles.map((r) => r.type)),
       !!v.exchange.length && { title: `Exchange rates to ${v.plan.currency}`, columns: [{ header: 'Currency' }, { header: 'Rate', kind: 'exact' }], rows: v.exchange.map((e) => [e.currency, e.value]) }]),
-    { name: 'Teams', tables: [{ columns: [...text('Team', 'Role'), { header: 'Grade', kind: 'whole' }, ...text('Type'), { header: 'Places', kind: 'number', total: true }], rows: v.teams.flatMap((t) => t.roles.map((r) => [t.name, r.roleName, roles.get(r.roleId)?.grade, roles.get(r.roleId)?.type, Number(r.quantity)])) }] },
+    { name: 'Teams', tables: [{ columns: [...text('Team', ...(linked ? ['Organisation team'] : []), 'Role'), { header: 'Grade', kind: 'whole' }, ...text('Type'), { header: 'Places', kind: 'number', total: true }], rows: v.teams.flatMap((t) => t.roles.map((r) => [t.name, ...(linked ? [organisation.get(t.organisationTeamId ?? '')] : []), r.roleName, roles.get(r.roleId)?.grade, roles.get(r.roleId)?.type, Number(r.quantity)])) }] },
     { name: 'Roles', tables: [{ columns: [...text('Role'), { header: 'Grade', kind: 'whole' }, ...text('Type')], rows: v.roles.map((r) => [r.name, r.grade, r.type]) }] },
     ...(rates ? [{ name: 'Rates', tables: [{ columns: [...text('Role'), { header: 'Grade', kind: 'whole' as const }, ...text('Type'), { header: 'From', kind: 'date' as const }, { header: 'Rate', kind: 'money' as const }, ...text('Currency', 'Per')], rows: v.roles.flatMap((r) => (r.rates ?? []).map((x) => [r.name, r.grade, r.type, x.startDate, Number(x.amount), x.currency, x.unit])) }] }] : []),
   ];
@@ -103,8 +104,8 @@ export function peopleSheets(v: PeopleView, c: ExportContext): Sheet[] {
   const contacts = v.people.some((p) => p.contact);
   return [
     summary('People', v, c, [facts('At a glance', [['People listed', v.people.length], ['Active', v.people.filter((p) => p.active).length], ['With a login', v.people.filter((p) => p.hasLogin).length]]), tally('By type', 'Type', v.people.map((p) => p.type)), tally('By employer', 'Employer', v.people.map((p) => p.employer)), tally('By location', 'Location', v.people.map((p) => p.location))]),
-    { name: 'People', tables: [{ columns: [...text('Name', 'Type', 'Active'), { header: 'Starts', kind: 'date' }, { header: 'Leaves', kind: 'date' }, { header: 'Employee ID', kind: 'exact' }, ...text('Employer', 'Location', 'Login'), ...(contacts ? [{ header: 'Email' }, { header: 'Phone', kind: 'exact' as const }] : [])],
-      rows: v.people.map((p) => [p.name, p.type, p.active ? 'Yes' : 'No', p.startDate, p.endDate, p.employeeId, p.employer, p.location, p.hasLogin ? 'Yes' : 'No', ...(contacts ? [p.contact?.email, p.contact?.phone] : [])]) }] },
+    { name: 'People', tables: [{ columns: [...text('Name', 'Type', 'Active'), { header: 'Starts', kind: 'date' }, { header: 'Leaves', kind: 'date' }, { header: 'Employee ID', kind: 'exact' }, ...text('Employer', 'Location', 'Team', 'Login'), ...(contacts ? [{ header: 'Email' }, { header: 'Phone', kind: 'exact' as const }] : [])],
+      rows: v.people.map((p) => [p.name, p.type, p.active ? 'Yes' : 'No', p.startDate, p.endDate, p.employeeId, p.employer, p.location, p.teams, p.hasLogin ? 'Yes' : 'No', ...(contacts ? [p.contact?.email, p.contact?.phone] : [])]) }] },
   ];
 }
 
@@ -128,7 +129,7 @@ export function resourcingSheets(v: ResourcingView, c: ExportContext): Sheet[] {
       !!v.overloads.length && { title: 'Over 100%', columns: [{ header: 'Person' }, { header: 'Highest', kind: 'percent' }, { header: 'From', kind: 'date' }, { header: 'To', kind: 'date' }, { header: 'Together with' }], rows: v.overloads.map((o) => [o.name, { value: o.total / 100, tone: 'bad' }, o.from, o.to, o.plans.join(', ')]) },
     ]),
     { name: 'Open places', tables: [{ columns: [...text('Team', 'Role'), { header: 'Grade', kind: 'whole' }, ...text('Type'), { header: 'Places', kind: 'number' }, { header: 'Open from', kind: 'date' }, { header: 'Open to', kind: 'date' }], rows: places.filter(({ p }) => p.openFrom).map(({ team, p }) => [team, p.name, p.grade, p.type, p.quantity, p.openFrom, p.openTo]) }] },
-    { name: 'Coverage', tables: [{ columns: [...text('Team', 'Role'), { header: 'Grade', kind: 'whole' }, ...text('Type', 'Figure'), ...v.periods.map((p) => ({ header: periodName(p), kind: 'number' as const, width: 13 }))], rows: [...v.teams.map((t): Cell[] => [t.name, 'Whole team', null, null, 'Load', ...t.load.map((n) => ({ value: n / 100, kind: 'percent' as const, ...(n > 100 && { tone: 'bad' as const }) }))]), ...measure('Needed', 'needed'), ...measure('Filled', 'filled'), ...measure('Open', 'open')] }] },
+    { name: 'Coverage', tables: [{ columns: [...text('Team', 'Role'), { header: 'Grade', kind: 'whole' }, ...text('Type', 'Figure'), ...v.periods.map((p) => ({ header: periodName(p), kind: 'number' as const, width: Math.max(13, periodName(p).length + 2) }))], rows: [...v.teams.map((t): Cell[] => [t.name, 'Whole team', null, null, 'Load', ...t.load.map((n) => ({ value: n / 100, kind: 'percent' as const, ...(n > 100 && { tone: 'bad' as const }) }))]), ...measure('Needed', 'needed'), ...measure('Filled', 'filled'), ...measure('Open', 'open')] }] },
     { name: 'Assignments', tables: [{ columns: [...text('Person', 'Team', 'Role'), { header: 'Starts', kind: 'date' }, { header: 'Ends', kind: 'date' }, { header: 'Time', kind: 'percent' }, { header: 'Highest total when over 100%', kind: 'percent', width: 18 }, ...text('Check')],
       rows: places.flatMap(({ p }) => p.people).map((a) => { const over = Math.max(0, ...a.over); return [a.personName, a.teamName, a.roleName, a.startDate, a.endDate, a.allocation / 100, over ? { value: over / 100, tone: 'bad' as const } : null, a.problem && { value: a.problem.replace(/\d{4}-\d\d-\d\d/, day), tone: 'bad' as const }]; }) }] },
   ];
@@ -141,5 +142,74 @@ export function workloadSheets(v: WorkloadView, c: ExportContext): Sheet[] {
       rows: v.periods.map((p, i) => { const l = at(i), over = l.filter((n) => n > 100).length; return [periodName(p), l.length, { value: over, ...(over && { tone: 'bad' as const }) }, l.filter((n) => n < 100).length, l.filter((n) => !n).length]; }) }]),
     { name: 'Workload', tables: [{ columns: [...text('Person', 'Type'), ...v.periods.map((p) => ({ header: periodName(p), kind: 'percent' as const, width: 13 }))], rows: v.people.map((p) => [p.name, p.type, ...p.load.map((n): Cell => (n === null ? null : { value: n / 100, ...(n > 100 ? { tone: 'bad' as const } : n === 0 ? { tone: 'quiet' as const } : {}) }))]) }] },
     { name: 'Assignments', tables: [{ columns: [...text('Person', 'Plan', 'Team', 'Role'), { header: 'Starts', kind: 'date' }, { header: 'Ends', kind: 'date' }, { header: 'Time', kind: 'percent' }], rows: v.people.flatMap((p) => p.assignments.map((a) => [a.personName, a.planName, a.teamName, a.roleName, a.startDate, a.endDate, a.allocation / 100])) }] },
+  ];
+}
+
+// Leave and capacity --------------------------------------------------------------
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export function leaveSheets(v: LeavePage, c: ExportContext): Sheet[] {
+  const all = v.people.flatMap((p) => p.leave.map((l) => ({ p, l })));
+  const detailed = all.some(({ l }) => l.detail);
+  const part = (l: (typeof all)[number]['l']) => (l.startDate === l.endDate ? (l.startHalf ? 'Afternoon' : l.endHalf ? 'Morning' : '') : [l.startHalf && 'starts at midday', l.endHalf && 'ends at midday'].filter(Boolean).join(', '));
+  return [
+    summary('Leave', v, c, [
+      facts('At a glance', [['From', { value: v.from, kind: 'date' }], ['To', { value: v.to, kind: 'date' }], ['Away today', v.awayToday], ['Away this week', v.awayThisWeek]]),
+      { title: 'By person', columns: [{ header: 'Person' }, { header: 'Bookings', kind: 'whole', total: true }, { header: 'Working days', kind: 'number', total: true }], rows: v.people.filter((p) => p.leave.length).map((p) => [p.name, p.leave.length, p.leave.reduce((n, l) => n + l.days, 0)]) },
+      v.canManage && { title: 'By type', columns: [{ header: 'Type' }, { header: 'Bookings', kind: 'whole', total: true }, { header: 'Working days', kind: 'number', total: true }], rows: [...Map.groupBy(all, ({ l }) => l.detail?.type ?? '')].map(([t, x]) => [t, x.length, x.reduce((n, { l }) => n + l.days, 0)]) },
+    ]),
+    { name: 'Leave', tables: [{ columns: [...text('Person', 'Team'), { header: 'From', kind: 'date' }, { header: 'To', kind: 'date' }, ...text('Half days'), { header: 'Working days', kind: 'number', total: true }, ...(detailed ? [{ header: 'Type' }, { header: 'Note', width: 40 }] : [])],
+      rows: all.map(({ p, l }) => [p.name, p.teams, l.startDate, l.endDate, part(l), l.days, ...(detailed ? [l.detail?.type, l.detail?.note] : [])]) }] },
+  ];
+}
+const flatten = (rows: CapacityRow[], path: string[] = []): { path: string[]; row: CapacityRow }[] => rows.flatMap((row) => [{ path, row }, ...flatten(row.children, [...path, row.name])]);
+const KIND: Record<CapacityRow['kind'], string> = { portfolio: 'Portfolio', area: 'Area', team: 'Team', person: 'Person', none: 'Not in a team' };
+export function capacitySheets(v: CapacityView, c: ExportContext): Sheet[] {
+  const all = flatten(v.rows);
+  const columns = v.periods.map((p) => ({ header: periodName(p), kind: 'number' as const, width: Math.max(13, periodName(p).length + 2) }));
+  return [
+    summary('Capacity', v, c, [
+      facts('At a glance', [['From', { value: v.from, kind: 'date' }], ['To', { value: v.to, kind: 'date' }], ['People', v.people], ['Available days', { value: v.total.available, kind: 'number' }], ['Days lost to leave', { value: v.total.leave, kind: 'number' }], ['Days lost to holidays', { value: v.total.holidays, kind: 'number' }], ...(v.shortened ? [['Note', v.shortened]] : [])]),
+      { title: 'By period', columns: [{ header: 'Period' }, { header: 'From', kind: 'date' }, { header: 'To', kind: 'date' }, { header: 'Available days', kind: 'number', total: true }, { header: 'Lost to leave', kind: 'number', total: true }], rows: v.periods.map((p, i) => [periodName(p), p.from, p.to, v.available[i], v.lost[i]]) },
+      { title: 'By team', columns: [{ header: 'Team' }, { header: 'People', kind: 'whole' }, { header: 'Available days', kind: 'number', total: true }], rows: all.filter(({ row }) => row.kind === 'team' || row.kind === 'none').map(({ row }) => [row.name, row.people, row.total]) },
+    ]),
+    { name: 'Teams', tables: [{ columns: [{ header: 'Name', width: 30 }, ...text('Level', 'Part of'), { header: 'People', kind: 'whole' }, { header: 'Total', kind: 'number' }, ...columns], rows: all.filter(({ row }) => row.kind !== 'person').map(({ path, row }) => [row.name, KIND[row.kind], path.join(', '), row.people, row.total, ...row.available]) }] },
+    { name: 'People', tables: [{ columns: [...text('Person', 'Team'), { header: 'Total', kind: 'number', total: true }, ...columns.map((x) => ({ ...x, total: true })), ...text('Changed for a sprint')], rows: all.filter(({ row }) => row.kind === 'person').map(({ path, row }) => [row.name, path.at(-1), row.total, ...row.available, v.periods.filter((_, i) => row.adjusted?.[i]).map((p) => p.label).join(', ')]) }] },
+  ];
+}
+export function demandSheets(v: DemandView, c: ExportContext): Sheet[] {
+  const gap = (have: number, need: number): Cell => { const n = Number((have - need).toFixed(4)); return { value: n, ...(n < -0.005 && { tone: 'bad' as const }) }; };
+  const columns = v.periods.map((p) => ({ header: periodName(p), kind: 'number' as const, width: Math.max(13, periodName(p).length + 2) }));
+  return [
+    summary('Demand against capacity', v, c, [
+      facts('At a glance', [['From', { value: v.from, kind: 'date' }], ['To', { value: v.to, kind: 'date' }], ['Plans counted', v.counted], ...(v.shortened ? [['Note', v.shortened]] : [])]),
+      { title: 'By team', columns: [{ header: 'Team' }, { header: 'Available days', kind: 'number', total: true }, { header: 'Needed days', kind: 'number', total: true }, { header: 'Spare or short', kind: 'number', total: true }], rows: v.teams.map((t) => [t.name, t.total.available, t.total.demand, gap(t.total.available, t.total.demand)]) },
+      { title: 'By period', columns: [{ header: 'Period' }, { header: 'Available days', kind: 'number', total: true }, { header: 'Needed days', kind: 'number', total: true }, { header: 'Spare or short', kind: 'number', total: true }], rows: v.periods.map((p, i) => [periodName(p), v.available[i], v.demand[i], gap(v.available[i]!, v.demand[i]!)]) },
+      !!v.unlinked.length && { title: 'Not counted: delivery teams without an organisation team', columns: [{ header: 'Delivery team' }, { header: 'Needed days', kind: 'number', total: true }, { header: 'Plan' }], rows: v.unlinked.map((u) => [u.team, u.days, u.plan]) },
+    ]),
+    { name: 'By period', tables: [{ columns: [...text('Team', 'Area', 'Figure'), ...columns], rows: v.teams.flatMap((t): Cell[][] => [[t.name, t.area, 'Available', ...t.available], [t.name, t.area, 'Needed', ...t.demand], [t.name, t.area, 'Spare or short', ...t.available.map((a, i) => gap(a, t.demand[i]!))]]) }] },
+    { name: 'Where demand comes from', tables: [{ columns: [...text('Team', 'Plan', 'Delivery team'), { header: 'Total', kind: 'number', total: true }, ...columns], rows: v.teams.flatMap((t) => t.sources.map((x) => [t.name, x.plan, x.team, x.total, ...x.demand])) }] },
+  ];
+}
+export function piSheets(v: PisView, c: ExportContext): Sheet[] {
+  return [
+    summary('PIs and sprints', v, c, [{ title: 'PIs', columns: [{ header: 'PI' }, { header: 'Status' }, { header: 'From', kind: 'date' }, { header: 'To', kind: 'date' }, { header: 'Sprints', kind: 'whole' }, { header: 'Active capacity', kind: 'percent' }], rows: v.pis.map((p) => [p.name, p.status, p.startDate, p.endDate, p.sprints.length, p.activeCapacity / 100]) }]),
+    { name: 'Sprints', tables: [{ columns: [...text('PI', 'Sprint'), { header: 'From', kind: 'date' }, { header: 'To', kind: 'date' }, { header: 'Working days', kind: 'whole' }, { header: 'Active capacity', kind: 'percent' }, { header: 'People changed', kind: 'whole' }], rows: v.pis.flatMap((p) => p.sprints.map((x) => [p.name, x.name, x.startDate, x.endDate, x.workingDays, (x.activeCapacity ?? p.activeCapacity) / 100, x.overrides])) }] },
+  ];
+}
+export function organisationSheets(v: OrganisationView, c: ExportContext): Sheet[] {
+  const names = new Map(v.units.map((u) => [u.id, u]));
+  const shares = (t: OrganisationView['people'][number]['current']) => t.map((x) => (x.share === 100 ? x.name : `${x.name} ${x.share}%`)).join(', ') || 'No team';
+  return [
+    summary('Organisation', v, c, [facts('At a glance', [['People', v.people.length], ['Not in a team', v.people.filter((p) => !p.current.length).length], ['Left out of capacity', v.people.filter((p) => !p.included).length]]),
+      { title: 'Teams', columns: [{ header: 'Team' }, { header: 'People', kind: 'whole' }, { header: 'Area' }, { header: 'Portfolio' }], rows: v.units.filter((u) => u.kind === 'team').map((u) => { const area = names.get(u.parentId ?? ''); return [u.name, u.people, area?.name, names.get(area?.parentId ?? '')?.name]; }) }]),
+    { name: 'People', tables: [{ columns: text('Person', 'Type', 'Teams today', 'Counted in capacity'), rows: v.people.map((p) => [p.name, p.type, shares(p.current), p.included ? 'Yes' : 'No']) }] },
+    { name: 'Team changes', tables: [{ columns: [...text('Person'), { header: 'From', kind: 'date' }, ...text('Teams')], rows: v.people.flatMap((p) => p.sets.map((s) => [p.name, s.startDate, shares(s.teams)])) }] },
+  ];
+}
+export function settingSheets(v: CapacitySettings, c: ExportContext): Sheet[] {
+  return [
+    summary('Capacity settings', v, c, [facts('Rules', [['Weekend', v.weekend.map((d) => WEEKDAYS[d - 1]).join(', ') || 'None'], ['Working days in a sprint', v.sprintDays], ['People can change leave that has started', v.pastLeaveOpen ? 'Yes' : 'No']]),
+      { title: 'Leave types', columns: [{ header: 'Type' }, { header: 'Longest (calendar days)', kind: 'whole' }], rows: v.types.map((t) => [t.name, t.maxDays]) }]),
+    { name: 'Holidays', tables: [{ columns: [{ header: 'Date', kind: 'date' }, { header: 'Holiday', width: 34 }], rows: v.holidays.map((h) => [h.date, h.name]) }] },
   ];
 }

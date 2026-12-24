@@ -6,7 +6,7 @@ import { getCatalogue, getLines, getPlan, getPlanCalendar, getPlanNames } from '
 import { countedPlans, findOverloads, getAssignments, presence, type Assignment } from '../modules/resourcing/index.ts';
 
 /** One consistent picture, even while others are saving. */
-const snapshot = <T>(db: Db, work: (tx: Tx) => Promise<T>) => db.transaction().execute(work);
+export const snapshot = <T>(db: Db, work: (tx: Tx) => Promise<T>) => db.transaction().execute(work);
 const later = (a: string, b?: string) => (b && b > a ? b : a);
 const earlier = (a: string, b?: string) => (b && b < a ? b : a);
 const round = (s: Staffing): Staffing => ({ needed: Number(s.needed.toFixed(4)), filled: Number(s.filled.toFixed(4)), open: Number(s.open.toFixed(4)) });
@@ -18,9 +18,9 @@ const loads = (spans: Span[], periods: Period[]) => {
 };
 /** The people a team's work calls for in one role. Work above 100% shows as team load: it cannot be met by filling places. */
 const needsOf = (load: Span[], quantity: number): Span[] => overlay(load).map((s) => ({ from: s.from, to: s.to, value: (Math.min(s.values[0]!, 100) / 100) * quantity }));
-const fiscalStart = async (db: Tx) => (await db.selectFrom('workspace_setting').select('fiscal_start_month').executeTakeFirstOrThrow()).fiscal_start_month;
+export const fiscalStart = async (db: Tx) => (await db.selectFrom('workspace_setting').select('fiscal_start_month').executeTakeFirstOrThrow()).fiscal_start_month;
 
-const facetsOf = async (tx: Tx, people: PersonDetails[], directory: boolean): Promise<PersonFacets> => {
+export const facetsOf = async (tx: Tx, people: PersonDetails[], directory: boolean): Promise<PersonFacets> => {
   const unique = (values: string[]) => (directory ? [...new Set(values.filter(Boolean))].sort() : []);
   return { types: await getWorkerTypes(tx), employers: unique(people.map((p) => p.employer)), locations: unique(people.map((p) => p.location)) };
 };

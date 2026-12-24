@@ -19,7 +19,8 @@ export function Teams() {
   const notify = useNotify();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { roles, teams, roleTypes, plan, exchange } = view.data;
+  const { roles, teams, roleTypes, plan, exchange, organisationTeams } = view.data;
+  const linked = organisationTeams.length > 0, organisation = new Map(organisationTeams.map((t) => [t.id, t.name]));
   const base = `/plans/${planId}`;
   const showRates = hasPermission(access, 'view-costs');
   const editRates = canAccess(access, 'plan.rates', 'write') && showRates;
@@ -57,8 +58,8 @@ export function Teams() {
         <div className="mb-3 flex items-center justify-between"><h2>Delivery teams</h2>{editTeams && roles.length > 0 && <Button variant={teams.length ? 'plain' : 'main'} onClick={() => setOpen({ kind: 'team' })}>Add team</Button>}</div>
         {teams.length ? (
           <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
-            <thead><tr><th>Team</th><th>Roles</th><th className="num">People</th>{editTeams && <th><span className="sr-only">Actions</span></th>}</tr></thead>
-            <tbody>{teams.map((t) => <tr key={t.id}><td className="font-medium">{t.name}</td><td>{t.roles.map((r) => `${number(r.quantity)} × ${r.roleName}`).join(', ')}</td><td className="num">{number(t.roles.reduce((n, r) => n + Number(r.quantity), 0).toFixed(2))}</td>
+            <thead><tr><th>Team</th><th>Roles</th>{linked && <th>Organisation team</th>}<th className="num">People</th>{editTeams && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+            <tbody>{teams.map((t) => <tr key={t.id}><td className="font-medium">{t.name}</td><td>{t.roles.map((r) => `${number(r.quantity)} × ${r.roleName}`).join(', ')}</td>{linked && <td>{organisation.get(t.organisationTeamId ?? '') ?? <span className="text-quiet">Not linked</span>}</td>}<td className="num">{number(t.roles.reduce((n, r) => n + Number(r.quantity), 0).toFixed(2))}</td>
               {editTeams && <td className="num py-1!"><RowMenu label={`Actions for ${t.name}`} items={[{ label: 'Edit team', run: () => setOpen({ kind: 'team', team: t }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${t.name}?`, note: 'The roles themselves stay.', path: `${base}/teams/${t.id}` }) }]} /></td>}</tr>)}</tbody></table></div>
         ) : <p className="text-quiet">{roles.length ? 'A delivery team is a set of roles, such as 2 developers and 1 tester.' : 'Add roles first, then combine them into teams.'}</p>}
       </section>}
@@ -90,12 +91,13 @@ export function Teams() {
           {open.rate && <Button variant="danger" className="justify-self-start" onClick={() => setOpen({ kind: 'delete', title: 'Delete this rate?', note: 'The rate before it will apply instead.', path: `${base}/rates/${open.rate!.id}` })}>Delete rate</Button>}
         </Form></Dialog>}
       {open?.kind === 'team' && <Dialog title={open.team ? `Edit ${open.team.name}` : 'Add delivery team'} description="Enter how many people the team needs in each role. Fractions are fine." onClose={close}>
-        <Form submit={open.team ? 'Save team' : 'Add team'} onCancel={close} action={async ({ name, ...quantities }) => {
+        <Form submit={open.team ? 'Save team' : 'Add team'} onCancel={close} action={async ({ name, organisationTeamId = '', ...quantities }) => {
           const wanted = Object.entries(quantities).filter(([, q]) => q.trim() && q.trim() !== '0').map(([roleId, quantity]) => ({ roleId, quantity }));
-          if (open.team) await saveChanges(`${base}/teams/${open.team.id}`, { name: open.team.name, roles: open.team.roles.map(({ roleId, quantity }) => ({ roleId, quantity })) }, { name, roles: wanted }); else await api('POST', `${base}/teams`, { name, roles: wanted });
+          if (open.team) await saveChanges(`${base}/teams/${open.team.id}`, { name: open.team.name, ...(linked && { organisationTeamId: open.team.organisationTeamId }), roles: open.team.roles.map(({ roleId, quantity }) => ({ roleId, quantity })) }, { name, ...(linked && { organisationTeamId }), roles: wanted }); else await api('POST', `${base}/teams`, { name, organisationTeamId, roles: wanted });
           await done(open.team ? 'Team saved' : `${name} added`);
         }}>
           <Field label="Name" name="name" defaultValue={open.team?.name} />
+          {linked && <Field label="Organisation team" name="organisationTeamId" defaultValue={open.team?.organisationTeamId ?? ''} hint="Whose capacity this work uses. Demand only counts linked teams."><option value="">Not linked</option>{organisationTeams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Field>}
           {roles.map((r) => { const q = open.team?.roles.find((x) => x.roleId === r.id)?.quantity; return <Field key={r.id} label={`${r.name}, grade ${r.grade}, ${r.type}`} name={r.id} inputMode="decimal" placeholder="0" defaultValue={q && number(q)} />; })}
         </Form></Dialog>}
       {open?.kind === 'exchange' && <Dialog title={open.currency ? `Change the ${open.currency} rate` : 'Add currency'} description="Changing a rate updates every cost in that currency." onClose={close}>

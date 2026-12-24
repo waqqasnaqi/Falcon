@@ -5,7 +5,9 @@ import { date, localToday, monthName } from '../format.ts';
 
 const time = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const DAY = 86_400_000;
-export const periodLabel = (p: PeriodView) => (/^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : p.label);
+const isDay = (p?: PeriodView) => !!p && p.label.length === 10 && p.label === p.from;
+export const periodLabel = (p: PeriodView) => (/^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : isDay(p) ? new Date(time(p.from)).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : p.label);
+const groupLabel = (p: PeriodView) => (isDay(p) ? `${monthName(p.group)} ${p.group.slice(0, 4)}` : p.group);
 export const VIEW_BY: FilterField = { key: 'by', label: 'View by', all: 'Month', view: true, options: [{ value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }] };
 
 /** Where a date falls across the period columns, counted in columns. */
@@ -20,8 +22,8 @@ function place(periods: PeriodView[], iso: string, end = false): number {
 }
 
 /** Names on the left, one column per period on the right. Rows are up to each page. */
-export function PeriodGrid({ label, first, periods, stale, children, foot }: { label: string; first: string; periods: PeriodView[]; stale: boolean; children: ReactNode; foot?: ReactNode }) {
-  const wide = periods.length && periods[0]!.label.startsWith('FY') ? 150 : periods[0]?.label.startsWith('Q') ? 112 : 88;
+export function PeriodGrid({ label, first, periods, stale, children, foot, total }: { label: string; first: string; /** Adds a last column for each row's total. */ total?: boolean; periods: PeriodView[]; stale: boolean; children: ReactNode; foot?: ReactNode }) {
+  const wide = periods.length && periods[0]!.label.startsWith('FY') ? 150 : periods[0]?.label.startsWith('Q') ? 112 : isDay(periods[0]) ? 68 : 88;
   const head = 'sticky top-0 z-20 border-b border-line bg-surface px-2 py-1.5 align-bottom font-medium text-quiet';
   return (
     <div tabIndex={0} role="region" aria-label={label} className={`relative min-h-0 flex-1 overflow-auto border-t border-line bg-surface max-sm:min-h-[70vh] ${stale ? 'opacity-60' : ''}`}>
@@ -30,7 +32,8 @@ export function PeriodGrid({ label, first, periods, stale, children, foot }: { l
         <thead><tr>
           <th className={`${head} left-0 z-30! w-(--person) pl-6! text-left`}>{first}</th>
           {periods.map((p, i) => <th key={p.key} className={`${head} border-l text-right`} style={{ minWidth: wide }} title={`${date(p.from)} to ${date(p.to)}`}>
-            <span className="block text-[12px] font-normal whitespace-nowrap">{p.group && p.group !== periods[i - 1]?.group ? p.group : '\u00a0'}</span>{periodLabel(p)}{p.partial && <span className="font-normal"> part</span>}</th>)}
+            <span className="block text-[12px] font-normal whitespace-nowrap">{p.group && p.group !== periods[i - 1]?.group ? groupLabel(p) : '\u00a0'}</span>{periodLabel(p)}{p.partial && <span className="font-normal"> part</span>}</th>)}
+          {total && <th className={`${head} border-l text-right`} style={{ minWidth: 88 }}>Total</th>}
         </tr></thead>
         <tbody>{children}</tbody>
         {foot && <tfoot>{foot}</tfoot>}

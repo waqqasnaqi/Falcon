@@ -1,15 +1,21 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams } from '@tanstack/react-router';
+import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams, useRouterState } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
-import { canAccess, historyFilter, lineFilter, milestoneFilter, personFilter, planFilter, resourcingFilter, workloadFilter, type PlanSummary, type Session } from '@falcon/shared';
+import { canAccess, capacityFilter, demandFilter, historyFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, personFilter, planFilter, resourcingFilter, workloadFilter, type PlanSummary, type Session } from '@falcon/shared';
 import type { z } from 'zod';
 import { api, get, queryClient } from './api.ts';
 import { Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
 import { Backup } from './pages/Backup.tsx';
 import { History } from './pages/History.tsx';
+import { Capacity } from './pages/Capacity.tsx';
+import { CapacitySettingsPage } from './pages/CapacitySettings.tsx';
+import { Demand } from './pages/Demand.tsx';
+import { Leave } from './pages/Leave.tsx';
 import { Milestones } from './pages/Milestones.tsx';
+import { Organisation } from './pages/Organisation.tsx';
+import { Pis } from './pages/Pis.tsx';
 import { People } from './pages/People.tsx';
 import { Plans } from './pages/Plans.tsx';
 import { Project } from './pages/Project.tsx';
@@ -18,7 +24,7 @@ import { SignIn } from './pages/SignIn.tsx';
 import { Teams } from './pages/Teams.tsx';
 import { Users } from './pages/Users.tsx';
 import { Workload } from './pages/Workload.tsx';
-import { SessionContext, useSession } from './session.ts';
+import { SessionContext, useSession, type SignedIn } from './session.ts';
 import './styles.css';
 
 function Shell() {
@@ -28,12 +34,25 @@ function Shell() {
   if (session.data.state !== 'signed-in') return <SignIn setup={session.data.state === 'setup'} />;
   return (
     <SessionContext value={session.data}>
-      <div className="flex h-full flex-col"><TopBar /><div className="flex min-h-0 flex-1 flex-col overflow-auto"><Outlet /></div></div>
+      <div className="flex h-full flex-col"><TopBar /><CapacityBar /><div className="flex min-h-0 flex-1 flex-col overflow-auto"><Outlet /></div></div>
     </SessionContext>
   );
 }
 
 const tab = 'flex h-12 items-center border-b-2 border-transparent px-1 text-quiet hover:text-ink [&.active]:border-slate [&.active]:font-medium [&.active]:text-ink';
+
+const CAPACITY = [
+  { to: '/capacity/days', label: 'Available days', page: 'capacity.days' }, { to: '/capacity/demand', label: 'Demand', page: 'capacity.days' },
+  { to: '/capacity/pis', label: 'PIs and sprints', page: 'capacity.pi' }, { to: '/capacity/teams', label: 'Teams', page: 'capacity.setup' }, { to: '/capacity/settings', label: 'Settings', page: 'capacity.setup' },
+] as const;
+const capacityPages = (access: SignedIn['access']) => CAPACITY.filter((p) => canAccess(access, p.page) && (p.to !== '/capacity/demand' || canAccess(access, 'plan.project')));
+function CapacityBar() {
+  const { access } = useSession();
+  const inside = useRouterState({ select: (s) => s.location.pathname.startsWith('/capacity') });
+  if (!inside) return null;
+  return <nav aria-label="Capacity" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4 py-1.5 whitespace-nowrap">
+    {capacityPages(access).map((p) => <Link key={p.to} to={p.to} className="rounded-[5px] px-2.5 py-1 text-quiet hover:text-ink [&.active]:bg-ground [&.active]:font-medium [&.active]:text-ink">{p.label}</Link>)}</nav>;
+}
 
 function TopBar() {
   const { username, access } = useSession();
@@ -61,6 +80,8 @@ function TopBar() {
             {canAccess(access, 'plan.plans') && <Link to="/plans" className={tab}>Plans</Link>}
             {canAccess(access, 'people.directory') && <Link to="/people" className={tab}>People</Link>}
             {canAccess(access, 'people.directory') && canAccess(access, 'plan.resourcing') && <Link to="/workload" className={tab}>Workload</Link>}
+            {canAccess(access, 'capacity.leave') && <Link to="/leave" className={tab}>Leave</Link>}
+            {capacityPages(access).length > 0 && <Link to="/capacity" className={tab}>Capacity</Link>}
             {access.superAdmin && <Link to="/users" className={tab}>Users</Link>}
             {access.superAdmin && <Link to="/backup" className={tab}>Backup</Link>}
           </>
@@ -90,8 +111,14 @@ function TopBar() {
 function Home() {
   const { access } = useSession();
   if (canAccess(access, 'plan.plans')) return <Plans />;
+  if (canAccess(access, 'capacity.leave')) return <Navigate to="/leave" />;
   if (canAccess(access, 'people.directory')) return <Navigate to="/people" />;
   return <main className="px-6"><Empty title="Nothing to show yet">Your account does not have access to any pages that are available. Ask an administrator to add you to a group.</Empty></main>;
+}
+
+function CapacityHome() {
+  const first = capacityPages(useSession().access)[0];
+  return <Navigate to={first?.to ?? '/plans'} replace />;
 }
 
 const root = createRootRoute({ component: Shell, notFoundComponent: () => <main className="px-6"><Empty title="This page does not exist"><Link to="/plans" className="text-slate underline">Go to plans</Link></Empty></main> });
@@ -111,6 +138,13 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/teams', component: Teams }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/resourcing', component: Resourcing, validateSearch: filters(resourcingFilter) }),
   createRoute({ getParentRoute: () => root, path: '/workload', component: Workload, validateSearch: filters(workloadFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/leave', component: Leave, validateSearch: filters(leaveFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/capacity', component: CapacityHome }),
+  createRoute({ getParentRoute: () => root, path: '/capacity/days', component: Capacity, validateSearch: filters(capacityFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/capacity/demand', component: Demand, validateSearch: filters(demandFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/capacity/pis', component: Pis }),
+  createRoute({ getParentRoute: () => root, path: '/capacity/teams', component: Organisation, validateSearch: filters(organisationFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/capacity/settings', component: CapacitySettingsPage }),
   createRoute({ getParentRoute: () => root, path: '/users', component: Users }),
   createRoute({ getParentRoute: () => root, path: '/backup', component: Backup }),
 ] as const;

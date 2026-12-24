@@ -65,10 +65,10 @@ falcon.db, plus dated safety copies
 | Module | Owns | May use |
 | --- | --- | --- |
 | Access | Logins, sessions, groups, access roles | People |
-| People | Directory, organisation structure | None |
+| People | Directory, organisation structure, who is in which team | None |
 | Plan | Plans, lines, milestones, delivery teams, roles, assignments, versions | People, Engine |
 | Cost | Rates, cost items, groups, currency, budget, actuals | Plan, Engine |
-| Capacity | Leave, PIs, sprints, allocations, overrides, demand comparison | People, Plan, Engine |
+| Capacity | Leave, holidays, PIs, sprints, overrides | People, Engine |
 | Transfer | Exports, backup, restore, migration | All |
 | Audit | Change history | None |
 
@@ -95,11 +95,11 @@ db/migrations     SQL
 
 | Area | Tables |
 | --- | --- |
-| Shared | `person`, `worker_type`, `organisation_unit` (portfolio, area, team), `calendar`, `holiday`, `workspace_setting` |
+| Shared | `person`, `worker_type`, `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
 | Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission` |
 | Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `plan_version` |
 | Cost | `rate` (start date only), `cost_item`, `cost_group`, `fx_rate`, `actual` |
-| Capacity | `team_allocation` (with start date), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_capacity_snapshot` |
+| Capacity | `holiday`, `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_record` (figures of a closed PI) |
 | Other | `audit_entry`, `saved_filter` |
 
 **Rules the database itself guarantees**
@@ -280,3 +280,30 @@ Decisions made while building it:
 | Employer and location | Shown in Resourcing only to people who can open the directory | They belong to the directory |
 
 Node 22 still labels its built-in SQLite experimental. The SQLite library itself is mature; only Node's wrapper is new. It is used in one file, `sqlite.ts`, so it can be swapped.
+
+## 17. Fourth stage: leave and capacity
+
+This covers R23 to R30. The new tables arrive as a second migration, which adds to saved data without changing it; Falcon keeps a copy of the file first.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| One source | Every figure is a sum of the same daily values, from one function | Day, sprint, month and quarter cannot disagree |
+| Time between sprints | Shown as a "No sprint" column | A sprint view that left it out would not match the month view |
+| Teams over time | Each change of team is a dated set that replaces the one before. The first set also covers earlier dates | A move next month must not rewrite last month |
+| Placement team | Dropped. Someone without a team counts at 100% under "Not in a team" | It was a second answer to "which team is this person in?" |
+| Less than 100% | The rest of the person's time is not counted | This is how part-time work is entered |
+| Private leave | Type and note are removed on the server. A type filter from someone who may not see types is ignored | Filtering by "Sick leave" would otherwise reveal it |
+| Leave in the history | Dates are recorded. The type and note are recorded only as changed | History cannot be erased |
+| Leave year | Dropped (D13) | Without allowances it affects nothing |
+| Closing a PI | Its daily figures and team shares are kept. Leave stays editable | Late corrections must not change what was reported (D10) |
+| Teams in a closed PI | Can be renamed but not deleted | The kept figures refer to them |
+| Changing a PI's dates | Standard sprints follow. Sprints with their own dates stay, and the change is refused if one would fall outside | Falcon should not undo someone's arrangement |
+| Deleting a PI | It is really deleted, not hidden, and only without overrides | History still records it |
+| Demand | Work on every working day in the plan's own calendar, not limited to 100% | A team asked for twice its time is what the page has to show |
+| Unlinked delivery teams | Listed above the grid, with their days | Missing demand looks like spare capacity |
+| Organisation links in a plan | Hidden from people who cannot open Capacity | They belong to Capacity |
+| Older backups | Still restore. The new tables are emptied, with a note first, and leave types stay | Nobody could book leave without types |
+
+**Limits to know about.** There is one holiday calendar and one weekend for everyone, so people in countries with different holidays are not told apart. Capacity holidays are separate from each plan's calendar, which drives cost; keep both up to date.
+
+Measured with 1,000 people in 50 teams and 3,000 bookings: capacity by sprint 0.08 s, 92 days by day 0.12 s, three years by month 0.21 s, demand 0.06 s, closing a PI 0.08 s.

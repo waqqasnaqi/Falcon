@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { copyFileSync, readdirSync } from 'node:fs';
 import { mkdtemp, open, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -105,4 +105,21 @@ it('keeps recent copies and one per day, and clears out the rest', async () => {
   for (const gone of [morning, old, ancient]) expect(names).not.toContain(gone);
   expect(names.filter((n) => n.endsWith('.part'))).toEqual([]);
   await db.destroy();
+});
+
+it('upgrades data saved before leave and capacity, keeping a copy of how it was', async () => {
+  const folder = await mkdtemp(`${tmpdir()}/falcon-upgrade-`), first = await mkdtemp(`${tmpdir()}/falcon-first-`);
+  copyFileSync(`${MIGRATIONS}/001_start.sql`, `${first}/001_start.sql`);
+  const old = connect(`${folder}/falcon.db`, first);
+  const { id } = await old.selectFrom('worker_type').select('id').executeTakeFirstOrThrow();
+  await sql`insert into person (name, type_id) values ('Lina', ${id})`.execute(old);
+  await sql`insert into plan (name, currency, start_date, end_date) values ('Payments', 'AED', '2027-01-01', '2027-12-31')`.execute(old);
+  await sql`insert into delivery_team (plan_id, name) select id, 'Squad' from plan where name = 'Payments'`.execute(old);
+  await old.destroy();
+  const now = connect(`${folder}/falcon.db`, MIGRATIONS);
+  expect(await now.selectFrom('person').select(['name', 'in_capacity']).execute()).toEqual([{ name: 'Lina', in_capacity: true }]);
+  expect(await now.selectFrom('delivery_team').select(['name', 'organisation_team_id']).execute()).toEqual([{ name: 'Squad', organisation_team_id: null }]);
+  expect(await now.selectFrom('leave_type').select('name').execute()).toHaveLength(4);
+  await now.destroy();
+  expect(readdirSync(folder, { recursive: true }).filter((f) => String(f).endsWith('.db')).length).toBeGreaterThan(1);
 });

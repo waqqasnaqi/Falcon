@@ -33,7 +33,7 @@ const accessible = async (page, name) => {
   assert.deepEqual(violations.map((v) => `${name}: ${v.id} ${v.nodes[0].target} ${v.nodes[0].failureSummary}`), []);
   if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
 };
-const signIn = async (username, options) => { const p = await open(options); await fill(p, { Username: username, Password: PW }); await press(p, 'Sign in'); await p.getByRole('heading', { name: 'Plans', exact: true }).waitFor(); return p; };
+const signIn = async (username, options, home = 'Plans') => { const p = await open(options); await fill(p, { Username: username, Password: PW }); await press(p, 'Sign in'); await p.getByRole('heading', { name: home, exact: true }).waitFor(); return p; };
 
 try {
   await ready();
@@ -50,7 +50,7 @@ try {
   });
   await step('add a plan manager and a viewer', async () => {
     await admin.getByRole('link', { name: 'Users' }).click();
-    for (const [name, group] of [['maya', 'Plan managers'], ['viewer', 'Plan viewers'], ['rana', 'Resource managers']]) {
+    for (const [name, group] of [['maya', 'Plan managers'], ['viewer', 'Plan viewers'], ['rana', 'Resource managers'], ['cara', 'Capacity managers'], ['sam', 'Team members']]) {
       await press(admin, 'Add user');
       await fill(admin, { Username: name, Password: PW });
       await admin.getByLabel(group).check();
@@ -186,6 +186,100 @@ try {
     await accessible(rana, 'workload');
     assert.deepEqual(rana.problems, []);
   });
+  await step('put people in teams, plan a PI and set demand against capacity', async () => {
+    const cara = await signIn('cara', {}, 'Leave');
+    const dialog = cara.getByRole('dialog'), send = (name) => dialog.getByRole('button', { name, exact: true }).click();
+    await cara.getByRole('link', { name: 'Capacity' }).click();
+    await cara.getByRole('heading', { name: 'Available days' }).waitFor();
+    await cara.getByRole('link', { name: 'Settings' }).click();
+    await press(cara, 'Add holidays');
+    await fill(cara, { Holidays: '5 Apr 2027, Spring holiday\n5/4/2027, Unclear' });
+    await send('Add holidays');
+    await cara.getByText('Write it as 2027-12-02').waitFor();
+    await accessible(cara, 'holidays');
+    await send('Done');
+    await accessible(cara, 'capacity-settings');
+    await cara.getByRole('link', { name: 'Teams', exact: true }).click();
+    await press(cara, 'Add team');
+    await fill(cara, { Name: 'Cards' });
+    await send('Add team');
+    await cara.getByLabel('Choose everyone shown').check();
+    await press(cara, 'Change teams');
+    await dialog.getByLabel('Team').selectOption({ label: 'Cards' });
+    await fill(cara, { From: '2027-01-01' });
+    await accessible(cara, 'change-teams');
+    await send('Change teams');
+    await cara.getByRole('cell', { name: 'Cards', exact: true }).first().waitFor();
+    await accessible(cara, 'organisation');
+    await cara.getByRole('link', { name: 'PIs and sprints' }).click();
+    await press(cara, 'Add PI');
+    await fill(cara, { Name: 'PI 2', 'Start date': '2027-04-01', 'End date': '2027-04-30', 'Active capacity (%)': '80' });
+    await send('Add PI');
+    await cara.getByRole('cell', { name: 'Firebreak' }).waitFor();
+    await press(cara, 'Activate');
+    await cara.getByRole('button', { name: 'Close PI' }).waitFor();
+    await accessible(cara, 'pis');
+    await cara.getByRole('link', { name: 'See capacity' }).click();
+    await press(cara, 'Cards');
+    // Ten weekdays, one of them a holiday, at 80%.
+    await cara.getByRole('button', { name: 'Sam Lee, Sprint 1: 7.2 days' }).first().click();
+    await cara.getByRole('heading', { name: 'Change Sam Lee for Sprint 1' }).waitFor();
+    await fill(cara, { 'Extra days': '1', Reason: 'Covering support' });
+    await cara.waitForTimeout(300); // The panel fades in.
+    await accessible(cara, 'explain');
+    await send('Save change');
+    await cara.getByText('Days added or taken away').waitFor();
+    await send('Close');
+    await cara.getByRole('button', { name: 'Sam Lee, Sprint 1: 8.2 days, changed for this sprint' }).waitFor();
+    await accessible(cara, 'capacity');
+
+    // The plan manager links the delivery team, and the shortage appears.
+    await maya.goto(projectUrl.replace(/\/project.*/, '/teams'));
+    await press(maya, 'Actions for Squad');
+    await maya.getByRole('menuitem', { name: 'Edit team' }).click();
+    await fill(maya, { 'Organisation team': 'Cards' });
+    await press(maya, 'Save team');
+    await maya.getByRole('cell', { name: 'Cards' }).waitFor();
+    await maya.goto(`${URL_}/capacity/demand`);
+    await maya.getByLabel('Try adding a plan').selectOption({ label: 'Payments 2027' });
+    await maya.getByRole('button', { name: /^Cards/ }).click();
+    await maya.getByRole('link', { name: 'Payments 2027' }).waitFor();
+    await accessible(maya, 'demand');
+    assert.deepEqual(cara.problems, []);
+  });
+  await step('book leave, and keep its type and note private', async () => {
+    await admin.goto(`${URL_}/users`);
+    await admin.getByRole('row', { name: /^sam/ }).getByRole('button').first().click();
+    await admin.getByLabel('Person in the directory').selectOption({ index: 1 });
+    await press(admin, 'Save access');
+    const sam = await signIn('sam', {}, 'Leave'), cara = await signIn('cara', {}, 'Leave');
+    await press(sam, 'Book leave');
+    await fill(sam, { 'First day': '2099-06-01', 'Last day': '2099-06-02', Note: 'Hospital visit', Type: 'Sick leave' });
+    await sam.getByLabel('Ends at midday').check();
+    await sam.getByText('1.5 working days').waitFor();
+    await accessible(sam, 'book-leave');
+    await sam.getByRole('dialog').getByRole('button', { name: 'Book leave' }).click();
+    await sam.getByText('Leave booked').waitFor();
+    await sam.goto(`${URL_}/leave?on=2099-06-01`);
+    await sam.getByRole('button', { name: /Sam Lee, Sick leave/ }).waitFor();
+    await accessible(sam, 'leave');
+    const seen = async (page) => { await page.goto(`${URL_}/leave?on=2099-06-01`); await page.getByRole('button', { name: /^Sam Lee, / }).waitFor(); return page.payloads.join(); };
+    assert(!(await seen(maya)).includes('Hospital'), 'Plan manager received a leave note');
+    assert((await seen(cara)).includes('Hospital'));
+    await press(cara, 'Calendar');
+    await cara.getByRole('button', { name: /1 away/ }).first().click();
+    await cara.getByRole('dialog').getByText('Sick leave').waitFor();
+    await accessible(cara, 'leave-day');
+    await press(cara, 'Close');
+    await press(cara, 'List');
+    await accessible(cara, 'leave-list');
+    await press(sam, 'Sam Lee, Sick leave, ' + await sam.evaluate(() => { const d = (x) => new Date(x + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); return `${d('2099-06-01')} to ${d('2099-06-02')}`; }) + ', until midday, 1.5 working days');
+    await press(sam, 'Cancel this leave');
+    await press(sam, 'Cancel leave');
+    await sam.getByText('Leave cancelled').waitFor();
+    await maya.goto(projectUrl);
+    assert.deepEqual([...sam.problems, ...cara.problems], []);
+  });
   await step('save a version, change the plan and restore it', async () => {
     await maya.getByRole('link', { name: 'History' }).click();
     await press(maya, 'Save version');
@@ -281,7 +375,7 @@ try {
   await step('no page scrolls sideways on a phone', async () => {
     const phone = await signIn('admin', { viewport: { width: 390, height: 844 } });
     const plan = projectUrl.replace(/\/project.*/, '');
-    for (const [name, url] of Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, project: `${plan}/project`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, backup: `${URL_}/backup`, teams: `${plan}/teams`, history: `${plan}/history` })) {
+    for (const [name, url] of Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, project: `${plan}/project`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, history: `${plan}/history` })) {
       await phone.goto(url);
       await phone.getByRole('heading', { level: 1 }).waitFor();
       assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${name} scrolls sideways`);

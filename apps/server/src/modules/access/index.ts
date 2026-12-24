@@ -7,7 +7,7 @@ import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 import { getPersonNames } from '../people/index.ts';
 
-export interface SignedInUser { id: string; username: string; access: Access }
+export interface SignedInUser { id: string; username: string; access: Access; personId: string | null }
 const SESSION_HOURS = 12;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 // Checked when a username is unknown, so response time does not reveal which names exist.
@@ -63,10 +63,10 @@ export const signOut = (db: Db, token: string) => db.deleteFrom('session').where
 /** Read on every request, so deactivation and permission changes apply to the next one. */
 export async function findSession(db: Db, token: string): Promise<SignedInUser | undefined> {
   const user = await db.selectFrom('session').innerJoin('user_account', 'user_account.id', 'session.user_id')
-    .select(['user_account.id', 'username', 'super_admin'])
+    .select(['user_account.id', 'username', 'super_admin', 'person_id'])
     .where('token_hash', '=', tokenHash(token)).where('expires_at', '>', new Date()).where('active', '=', true).executeTakeFirst();
   if (!user) return undefined;
-  return { id: user.id, username: user.username, access: resolveAccess(user.super_admin, user.super_admin ? [] : await rolesFor(db, user.id)) };
+  return { id: user.id, username: user.username, personId: user.person_id, access: resolveAccess(user.super_admin, user.super_admin ? [] : await rolesFor(db, user.id)) };
 }
 
 async function rolesFor(db: Db, userId: string): Promise<RoleGrant[]> {

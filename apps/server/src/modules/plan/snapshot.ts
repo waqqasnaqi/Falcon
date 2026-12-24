@@ -3,6 +3,7 @@ import type { VersionView } from '@falcon/shared';
 import type { Db, Tx } from '../../db.ts';
 import { notFound } from '../../errors.ts';
 import type { Actor } from '../audit/index.ts';
+import { getUnits } from '../people/index.ts';
 import { changePlan, insertAll } from './core.ts';
 
 type NewId = (old: string) => string;
@@ -32,7 +33,9 @@ export async function writeSnapshot(tx: Tx, planId: string, s: Snapshot, newId: 
   const own = (rows: Row[], ...ids: string[]) => rows.map((r) => ({ ...r, plan_id: planId, ...Object.fromEntries(ids.filter((k) => r[k]).map((k) => [k, newId(r[k] as string)])) }));
   await insertAll(tx, 'plan_holiday', own(s.holidays));
   await insertAll(tx, 'role', own(s.roles, 'id'));
-  await insertAll(tx, 'delivery_team', own(s.teams, 'id'));
+  // An organisation team may have been deleted since; the delivery team then simply has no link.
+  const units = new Set((await getUnits(tx)).map((u) => u.id));
+  await insertAll(tx, 'delivery_team', own(s.teams, 'id').map((t: Row) => ({ ...t, organisation_team_id: units.has(t.organisation_team_id as string) ? t.organisation_team_id : null })));
   await insertAll(tx, 'delivery_team_role', own(s.teamRoles, 'team_id', 'role_id'));
   await insertAll(tx, 'project_line', own(s.lines, 'id'));
   await insertAll(tx, 'line_team', own(s.lineTeams, 'id', 'line_id', 'team_id'));

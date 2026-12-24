@@ -81,11 +81,11 @@ export const CONTACT_FIELDS: readonly PersonField[] = ['email', 'phone'];
 export const newPerson = personFields.partial().required({ name: true, typeId: true }).extend({ confirmed: z.boolean().default(false) });
 export const personChange = changesTo(personFields.keyof());
 
-const pageOf = <T extends readonly [string, ...string[]]>(values: T) => z.enum(values).optional();
+const pageOf = <const T extends readonly [string, ...string[]]>(values: T) => z.enum(values).optional();
 const search = z.string().trim().max(100).optional();
 export const planFilter = z.object({ q: search, status: pageOf(PLAN_STATUSES), committed: pageOf(['yes', 'no']), department: search, currency: z.string().max(3).optional(), from: isoDate.optional(), to: isoDate.optional() });
 export const milestoneFilter = z.object({ q: search, status: pageOf(MILESTONE_STATUSES), owner: z.uuid().optional(), workstream: search, line: z.uuid().optional(), overdue: pageOf(['yes']), from: isoDate.optional(), to: isoDate.optional() });
-export const personFilter = z.object({ q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, login: pageOf(['yes', 'no']), from: isoDate.optional(), to: isoDate.optional() });
+export const personFilter = z.object({ q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, team: z.uuid().optional(), login: pageOf(['yes', 'no']), from: isoDate.optional(), to: isoDate.optional() });
 export const historyFilter = z.object({ user: search, record: search, from: isoDate.optional(), to: isoDate.optional() });
 const grouping = z.enum(['quarter', 'year']).optional();
 const personFacets = { q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, by: grouping, from: isoDate.optional(), to: isoDate.optional() };
@@ -123,9 +123,77 @@ export const newRole = roleFields.extend({ rate: newRate.optional() });
 export const roleChange = changesTo(roleFields.keyof());
 export const rateChange = changesTo(newRate.keyof());
 export const newTeam = z.object({
-  name: text(120, 'name'),
+  name: text(120, 'name'), organisationTeamId: reference.default(null),
   roles: z.array(z.object({ roleId: z.uuid('Choose a role'), quantity: positive('quantity', 1000) })).min(1, 'Add at least one role')
     .refine((r) => new Set(r.map((x) => x.roleId)).size === r.length, 'Use each role once'),
 });
-export const teamChange = changesTo(newTeam.keyof());
+
 export const exchangeRate = z.object({ currency, value: z.string().trim().regex(/^\d{1,9}(\.\d{1,8})?$/, 'Enter a number with up to eight decimals').refine((v) => Number(v) > 0, 'Enter a number above 0') });
+export const teamChange = changesTo(newTeam.keyof());
+
+// Leave and capacity
+const percent = (label: string, from = 0) => z.coerce.number({ error: `Enter a ${label}` }).min(from, `The ${label} must be at least ${from}`).max(100, `The ${label} can be at most 100`).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Use at most two decimals');
+/** An empty box means "not set", which is different from 0. */
+const orNothing = <T extends z.ZodType>(schema: T) => z.union([z.null(), z.literal('').transform(() => null), schema]);
+const wholeNumber = (label: string, from: number, to: number) => z.coerce.number({ error: `Enter a ${label}` }).int(`The ${label} must be a whole number`).min(from, `Use ${from} to ${to}`).max(to, `Use ${from} to ${to}`);
+
+export const UNIT_KINDS = ['portfolio', 'area', 'team'] as const;
+export type UnitKind = (typeof UNIT_KINDS)[number];
+export const unitFields = z.object({ name: text(120, 'name'), parentId: reference });
+export const newUnit = unitFields.extend({ kind: z.enum(UNIT_KINDS), parentId: reference.default(null) });
+export const unitChange = changesTo(unitFields.keyof());
+const shares = z.array(z.object({ teamId: z.uuid('Choose a team'), share: percent('share', 0.01) })).max(20)
+  .refine((r) => new Set(r.map((x) => x.teamId)).size === r.length, 'Choose each team once')
+  .refine((r) => r.reduce((n, x) => n + x.share, 0) <= 100 + 1e-6, 'The shares add up to more than 100%');
+const chosen = z.array(z.uuid()).min(1, 'Choose at least one person').max(2000);
+export const placement = z.object({ personIds: chosen, startDate: isoDate, teams: shares });
+export const inCapacity = z.object({ personIds: chosen, included: z.boolean() });
+
+export const settingFields = z.object({ weekend: z.array(z.number().int().min(1).max(7)).max(6, 'Leave at least one working day').transform((d) => [...new Set(d)].sort()), sprintDays: wholeNumber('sprint length', 1, 30), pastLeaveOpen: z.boolean() });
+export const settingChange = changesTo(settingFields.keyof());
+export const holidayLines = z.object({ lines: z.string().trim().min(1, 'Enter at least one holiday').max(20_000) });
+export const leaveTypeFields = z.object({ name: text(60, 'name'), maxDays: wholeNumber('maximum', 1, 1100) });
+export const leaveTypeChange = changesTo(leaveTypeFields.keyof());
+
+export const leaveFields = z.object({ personId: z.uuid('Choose a person'), typeId: z.uuid('Choose a type'), startDate: isoDate, endDate: isoDate, startHalf: z.boolean(), endHalf: z.boolean(), note: optional(200) });
+export const wholeLeave = leaveFields.refine(inOrder, orderError).refine((l) => l.startDate < l.endDate || !(l.startHalf && l.endHalf), { message: 'Choose the morning, the afternoon or the whole day', path: ['startHalf'] });
+export type LeaveField = keyof z.infer<typeof leaveFields>;
+/** Without a person, the leave is for whoever is signed in. */
+export const newLeave = leaveFields.extend({ personId: z.uuid().optional(), startHalf: z.boolean().default(false), endHalf: z.boolean().default(false), note: optional(200).default('') });
+export const leaveChange = changesTo(leaveFields.keyof());
+
+export const sprintFields = z.object({ id: z.uuid().nullable().default(null), name: text(80, 'name'), startDate: isoDate, endDate: isoDate, activeCapacity: orNothing(percent('active capacity')) }).refine(inOrder, orderError);
+export const piFields = z.object({
+  name: text(80, 'name'), description: optional(500), startDate: isoDate, endDate: isoDate, activeCapacity: percent('active capacity'),
+  sprints: z.array(sprintFields).max(60, 'A PI can have at most 60 sprints').refine((s) => new Set(s.map((x) => x.name.toLowerCase())).size === s.length, 'Give each sprint a different name'),
+});
+export const wholePi = piFields.refine(inOrder, orderError).refine((p) => Date.parse(p.endDate) - Date.parse(p.startDate) < 400 * 86_400_000, { message: 'A PI can last at most 400 days', path: ['endDate'] });
+export type PiField = keyof z.infer<typeof piFields>;
+export const newPi = piFields.omit({ sprints: true }).extend({ description: optional(500).default(''), activeCapacity: percent('active capacity').default(100) });
+export const piChange = changesTo(piFields.keyof()).extend({ confirmed });
+export const piReset = z.object({ confirmed });
+export const PI_STATUSES = ['Draft', 'Active', 'Closed'] as const;
+export const piStatus = z.object({ status: z.enum(['Active', 'Closed']) });
+export const overrideFields = z.object({
+  allocation: orNothing(percent('allocation')),
+  adjustment: orNothing(z.coerce.number({ error: 'Enter a number of days' }).min(-60, 'Use -60 to 60 days').max(60, 'Use -60 to 60 days').refine((v) => Number.isInteger(v * 2), 'Use whole or half days')),
+});
+export const overrideChange = changesTo(overrideFields.keyof()).extend({ reason: text(200, 'reason') });
+
+const unitFacets = { team: z.uuid().optional(), area: z.uuid().optional(), portfolio: z.uuid().optional() };
+export const leaveFilter = z.object({
+  view: pageOf(['calendar', 'list']), span: pageOf(['quarter', 'year']), on: isoDate.optional(), q: search, ...unitFacets, location: search, leaveType: z.uuid().optional(),
+  show: pageOf(['away', 'mine']), when: pageOf(['past', 'all']), from: isoDate.optional(), to: isoDate.optional(),
+});
+const capacityFacets = { by: pageOf(['day', 'sprint', 'month', 'quarter']), pi: z.uuid().optional(), from: isoDate.optional(), to: isoDate.optional(), ...unitFacets };
+/** The page address turns a plain 5 into a number, so both are accepted. */
+const amount = z.coerce.string().trim().regex(/^\d{1,6}(\.\d{1,2})?$/).optional().catch(undefined);
+export const capacityFilter = z.object({ ...capacityFacets, q: search, type: z.uuid().optional(), location: search, show: pageOf(['away', 'adjusted']), min: amount, max: amount });
+export const capacityQuestion = capacityFilter.extend({ from: isoDate, to: isoDate, person: z.uuid().optional(), unit: z.union([z.uuid(), z.literal('none')]).optional() });
+export const demandFilter = z.object({ ...capacityFacets, plan: z.uuid().optional(), show: pageOf(['short']) });
+export const organisationFilter = z.object({ q: search, team: z.union([z.uuid(), z.literal('none')]).optional(), type: z.uuid().optional() });
+export type LeaveFilter = z.infer<typeof leaveFilter>;
+export type CapacityFilter = z.infer<typeof capacityFilter>;
+export type CapacityQuestion = z.infer<typeof capacityQuestion>;
+export type DemandFilter = z.infer<typeof demandFilter>;
+export type OrganisationFilter = z.infer<typeof organisationFilter>;
