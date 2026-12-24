@@ -71,6 +71,10 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 | `apps/web` | Interface |
 | `db/migrations` | Changes to the data file, applied at start, applied in name order. Never edit one that has been released |
 
+## Designing with Claude Code
+
+`.claude/settings.json` offers the [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model) plugin to anyone who opens this repository in Claude Code. Start with `/egm:egm` and describe the task: it drafts a design, then reviewers who have not seen the conversation check it. It is third-party, so it is fixed to one reviewed commit. Read what changed before moving `ref` to a newer one.
+
 ## Rules worth knowing
 
 - Every API route must declare who may use it, or the server will not start.
