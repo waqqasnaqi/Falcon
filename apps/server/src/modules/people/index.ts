@@ -7,25 +7,30 @@ import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 
 export const getWorkerTypes = (db: Db | Tx) => db.selectFrom('worker_type').select(['id', 'name']).orderBy('name').execute();
-export const getPersonNames = (db: Db | Tx): Promise<PersonName[]> => db.selectFrom('person').select(['id', 'name', 'active']).orderBy(sql`lower(name)`).execute();
+export const getPersonNames = (db: Db | Tx): Promise<PersonName[]> => db.selectFrom('person').select(['id', 'name', 'active']).orderBy(sql`fold(name)`).execute();
+
+export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string }
+/** Never includes contact details. */
+export const getPeople = (db: Db | Tx): Promise<PersonDetails[]> => db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id')
+  .select(['person.id', 'person.name', 'active', 'start_date as startDate', 'end_date as endDate', 'type_id as typeId', 'worker_type.name as type', 'employer', 'location']).orderBy(sql`fold(person.name)`).execute();
 
 /** `withLogin` comes from the access module: this module does not know about accounts. */
 export async function listPeople(db: Db, filter: PersonFilter, withLogin: string[]): Promise<PeopleView> {
   let query = db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id').select([
     'person.id', 'person.name', 'type_id as typeId', 'worker_type.name as type', 'active', 'start_date as startDate', 'end_date as endDate',
     'employee_id as employeeId', 'employer', 'location', 'email', 'phone']);
-  if (filter.q) query = query.where(sql<boolean>`strpos(lower(person.name || ' ' || coalesce(employee_id, '')), lower(${filter.q})) > 0`);
+  if (filter.q) query = query.where(sql<boolean>`instr(fold(person.name || ' ' || coalesce(employee_id, '')), fold(${filter.q})) > 0`);
   if (filter.type) query = query.where('type_id', '=', filter.type);
   if (filter.status) query = query.where('active', '=', filter.status === 'active');
   if (filter.employer) query = query.where('employer', '=', filter.employer);
   if (filter.location) query = query.where('location', '=', filter.location);
   if (filter.from) query = query.where((eb) => eb.or([eb('end_date', 'is', null), eb('end_date', '>=', filter.from!)]));
   if (filter.to) query = query.where((eb) => eb.or([eb('start_date', 'is', null), eb('start_date', '<=', filter.to!)]));
-  if (filter.login) query = query.where(sql<boolean>`(person.id = any(${withLogin}::uuid[])) = ${filter.login === 'yes'}`);
+  if (filter.login) query = query.where('person.id', filter.login === 'yes' ? 'in' : 'not in', withLogin);
   const distinct = async (column: 'employer' | 'location') => (await db.selectFrom('person').select(column).distinct().where(column, '!=', '').orderBy(column).execute()).map((r) => r[column]!);
   const [rows, { total }, types, employers, locations] = await Promise.all([
-    query.orderBy(sql`lower(person.name)`).execute(),
-    db.selectFrom('person').select(sql<number>`count(*)::int`.as('total')).executeTakeFirstOrThrow(),
+    query.orderBy(sql`fold(person.name)`).execute(),
+    db.selectFrom('person').select(sql<number>`count(*)`.as('total')).executeTakeFirstOrThrow(),
     getWorkerTypes(db), distinct('employer'), distinct('location'),
   ]);
   const logins = new Set(withLogin);
@@ -36,14 +41,16 @@ const COLUMN: Record<PersonField, string> = { name: 'name', typeId: 'type_id', a
 /** History cannot be edited, so contact details would outlive a request to erase them. It records only that they changed. */
 const withoutContacts = (changes: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(changes).map(([f, v]) => [f, (CONTACT_FIELDS as readonly string[]).includes(f) && v ? 'changed' : v]));
-function datesInOrder(p: { startDate?: string | null; endDate?: string | null }) {
+function datesInOrder(p: { startDate?: string | null; endDate?: string | null; active?: boolean }) {
+  // Without an end date their places would look filled for ever.
+  if (p.active === false && !p.endDate) throw invalid('Enter the date they left, so their places show as open from then', { endDate: 'Needed for someone inactive' });
   if (p.startDate && p.endDate && p.endDate < p.startDate) throw invalid('The end date must be on or after the start date', { endDate: 'Before the start date' });
 }
 
 export const createPerson = (db: Db, actor: Actor, { confirmed, ...input }: z.output<typeof newPerson>) => db.transaction().execute(async (tx) => {
   datesInOrder(input);
   // The directory exists to hold each person once, so a matching name needs a second look.
-  const twin = await tx.selectFrom('person').select(['employer', 'location']).where(sql`lower(name)`, '=', input.name.toLowerCase()).executeTakeFirst();
+  const twin = await tx.selectFrom('person').select(['employer', 'location']).where(sql`fold(name)`, '=', input.name.toLowerCase()).executeTakeFirst();
   if (twin && !confirmed) {
     const detail = [twin.employer, twin.location].filter(Boolean).join(', ');
     throw new AppError(409, { code: 'similar', message: `${input.name} is already in the directory${detail ? ` (${detail})` : ''}. Add another person with the same name?` });
@@ -57,7 +64,7 @@ export const createPerson = (db: Db, actor: Actor, { confirmed, ...input }: z.ou
 });
 
 export const updatePerson = (db: Db, actor: Actor, id: string, changes: Changes<PersonField>) => db.transaction().execute(async (tx) => {
-  const row = await tx.selectFrom('person').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
+  const row = await tx.selectFrom('person').selectAll().where('id', '=', id).executeTakeFirst();
   if (!row) throw notFound('person');
   const saved = Object.fromEntries(Object.entries(COLUMN).map(([f, c]) => [f, row[c as keyof typeof row]]));
   const { next, changed, log } = applyChanges(personFields, saved, changes);

@@ -1,8 +1,7 @@
-import { Kysely, PostgresDialect, type ColumnType, type Generated, type Transaction } from 'kysely';
-import pg from 'pg';
+import { Kysely, SqliteDialect, type ColumnType, type Generated, type Transaction } from 'kysely';
+import { openDatabase } from './sqlite.ts';
 
-// Business dates stay as plain 'YYYY-MM-DD' text; a JavaScript Date would add a time zone.
-pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
+// Business dates are plain 'YYYY-MM-DD' text; a JavaScript Date would add a time zone.
 
 type Id = Generated<string>;
 type Timestamp = ColumnType<Date, Date | undefined, Date>;
@@ -24,6 +23,7 @@ export interface Schema {
   worker_type: { id: Id; name: string };
   person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp };
   milestone: { id: Id; plan_id: string; name: string; target_date: string; status: Generated<string>; owner_id: string | null; notes: Generated<string>; line_id: string | null };
+  resource_assignment: { id: Id; plan_id: string; person_id: string; team_id: string; role_id: string; start_date: string; end_date: string; allocation: ColumnType<string, string | number, string | number> };
   plan_version: { id: Id; plan_id: string; name: string; created_at: Timestamp; created_by: string; revision: number; line_count: number; snapshot: ColumnType<unknown, string, never> };
   role: { id: Id; plan_id: string; name: string; grade: number; type_id: string };
   delivery_team: { id: Id; plan_id: string; name: string };
@@ -32,10 +32,10 @@ export interface Schema {
   line_team: { id: Id; plan_id: string; line_id: string; team_id: string; allocation: Numeric; cost_excluded: Generated<boolean> };
   fx_rate: { plan_id: string; currency: string; value: Numeric };
   rate: { id: Id; plan_id: string; role_id: string; start_date: string; amount: Numeric; currency: string; unit: string };
-  audit_entry: { id: Generated<string>; at: Timestamp; user_id: string | null; username: string; plan_id: string | null; record: string; record_id: string | null; action: string; label: Generated<string>; changes: ColumnType<Record<string, unknown>, string, never> };
+  audit_entry: { id: Generated<number>; at: Timestamp; user_id: string | null; username: string; plan_id: string | null; record: string; record_id: string | null; action: string; label: Generated<string>; changes: ColumnType<Record<string, unknown>, string, never> };
 }
 export type Db = Kysely<Schema>;
 export type Tx = Transaction<Schema>;
 
-export const connect = (connectionString: string): Db =>
-  new Kysely<Schema>({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max: 20 }) }) });
+/** There is one connection, and Kysely gives it to one transaction at a time. Saves therefore never overlap, and need no locks. */
+export const connect = (file: string, migrations: string): Db => new Kysely<Schema>({ dialect: new SqliteDialect({ database: async () => openDatabase(file, migrations) }) });

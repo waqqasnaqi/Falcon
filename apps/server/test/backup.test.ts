@@ -1,0 +1,134 @@
+import { sql } from 'kysely';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { BACKED_UP, NOT_BACKED_UP } from '../src/backup.ts';
+import { readExcel, writeExcel, type Sheet } from '../src/excel.ts';
+import { PASSWORD, referencePlan, start, type Client } from './helpers.ts';
+
+type Server = Awaited<ReturnType<typeof start>>;
+let s: Server, manager: Client, p: Awaited<ReturnType<typeof referencePlan>>, person: string;
+const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const TABLES = Object.keys(BACKED_UP);
+const cookie = async (x: Server, username = 'Admin') => String((await x.app.inject({ method: 'POST', url: '/api/sign-in', payload: { username, password: PASSWORD } })).headers['set-cookie']).split(';')[0]!;
+const download = async (x: Server, url: string, username?: string) => { const r = await x.app.inject({ url, headers: { cookie: await cookie(x, username) } }); expect(r.body.startsWith('PK') ? '' : r.body).toBe(''); return r.rawPayload; };
+const upload = async (x: Server, action: 'check' | 'restore', file: Uint8Array, username?: string) => { const r = await x.app.inject({ method: 'POST', url: `/api/backup/${action}`, payload: Buffer.from(file), headers: { cookie: await cookie(x, username), 'content-type': TYPE } }); return { status: r.statusCode, body: r.json() }; };
+/** Everything stored, except the history entries that using a backup adds. */
+const contents = async (x: Server) => Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, (await sql<any>`select * from ${sql.table(t)}`.execute(x.db)).rows.filter((r) => r.record !== 'backup').map(({ id, ...r }) => JSON.stringify(t === 'audit_entry' ? r : { id, ...r })).sort()])));
+const edit = (file: Uint8Array, change: (book: Map<string, string[][]>) => void) => {
+  const book = readExcel(file); change(book);
+  return writeExcel([...book].map(([name, rows]): Sheet => ({ name, tables: [{ data: true, columns: Array.from({ length: Math.max(1, ...rows.map((r) => r.length)) }, (_, i) => ({ header: rows[0]?.[i] ?? '', kind: 'exact' as const })), rows: rows.slice(1) }] })));
+};
+const at = (rows: string[][], column: string) => rows[0]!.indexOf(column);
+
+beforeAll(async () => {
+  s = await start();
+  manager = await s.member('Plan managers');
+  const resource = await s.member('Resource managers');
+  p = await referencePlan(manager);
+  const typeId = (await resource('GET', '/api/people')).body.types[0].id;
+  person = (await resource('POST', '/api/people', { name: 'Lina Aziz', typeId, employeeId: '00042', email: 'lina@example.com', phone: '+971 50 000 0000' })).body.id;
+  await resource('POST', `/api/plans/${p.plan}/resourcing`, { personId: person, teamId: p.team, roleId: p.dev, startDate: '2027-04-01', endDate: '2027-04-30', allocation: 33.33 });
+  await manager('POST', `/api/plans/${p.plan}/milestones`, { name: '=HYPERLINK("x") <Go live>', targetDate: '2027-04-30', lineId: p.line, ownerId: person, notes: 'One\nTwo 😀' });
+  await manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', value: '3.6725' });
+  // Long enough that the saved version cannot fit in one Excel cell.
+  for (let i = 0; i < 25; i++) await manager('POST', `/api/plans/${p.plan}/lines`, { name: `Line ${i}`, workstream: 'Long', startDate: '2027-05-01', endDate: '2027-05-31', description: '😀'.repeat(900) });
+  await manager('POST', `/api/plans/${p.plan}/versions`, { name: 'Baseline' });
+  const { users } = (await s.admin('GET', '/api/users')).body;
+  await s.admin('PATCH', `/api/users/${users.find((u: any) => u.username === 'user1').id}`, { personId: person });
+});
+afterAll(() => s.close());
+
+it('decides for every table whether it belongs in a backup', async () => {
+  const { rows } = await sql<{ name: string }>`select name from sqlite_schema where type = 'table' and name not like 'sqlite_%'`.execute(s.db);
+  expect(rows.map((r) => r.name).sort()).toEqual([...TABLES, ...NOT_BACKED_UP].sort());
+});
+it('brings everything back exactly, into the same Falcon and into a new one', async () => {
+  const file = await download(s, '/api/backup/file');
+  const before = await contents(s);
+  expect(JSON.stringify([...readExcel(file)])).not.toMatch(/\$argon2/);
+  await manager('DELETE', `/api/plans/${p.plan}/lines/${p.line}`);
+  await manager('PATCH', `/api/plans/${p.plan}`, { changes: { name: { from: 'Payments', to: 'Broken' } } });
+  const check = await upload(s, 'check', file);
+  expect(check.body.message).toBeUndefined();
+  expect(check.body.tables.find((t: any) => t.name === 'Lines')).toEqual({ name: 'Lines', now: 25, then: 26 });
+  expect((await manager('GET', `/api/plans/${p.plan}`)).body.name).toBe('Broken'); // Checking changes nothing.
+  expect((await upload(s, 'restore', file)).status).toBe(200);
+  const after = await contents(s);
+  for (const t of TABLES) if (t !== 'audit_entry') expect(after[t], t).toEqual(before[t]);
+  // History keeps what happened since, and loses nothing.
+  expect(after.audit_entry).toEqual(expect.arrayContaining(before.audit_entry!));
+  expect(after.audit_entry!.length).toBe(before.audit_entry!.length + 2);
+  expect((await s.admin('GET', '/api/users')).body.users.find((u: any) => u.username === 'user1').personId).toBe(person);
+
+  const fresh = await start();
+  const report = (await upload(fresh, 'restore', file)).body;
+  expect(report.missingLogins).toEqual(['user1', 'user2']);
+  const there = await contents(fresh);
+  for (const t of TABLES) if (t !== 'audit_entry') expect(there[t], t).toEqual(before[t]);
+  expect(there.audit_entry).toEqual(expect.arrayContaining(before.audit_entry!));
+  expect((await fresh.admin('GET', `/api/plans/${p.plan}/project`)).body.costs.total).toBe((await manager('GET', `/api/plans/${p.plan}/project`)).body.costs.total);
+  // A second restore of the same file adds no history twice.
+  expect((await upload(fresh, 'restore', file)).body.historyAdded).toBe(0);
+  await fresh.close();
+});
+it('can go back to the copy made before a restore', async () => {
+  const file = await download(s, '/api/backup/file');
+  await manager('PATCH', `/api/plans/${p.plan}`, { changes: { sponsor: { from: '', to: 'Noor' } } });
+  await upload(s, 'restore', file);
+  expect((await manager('GET', `/api/plans/${p.plan}`)).body.sponsor).toBe('');
+  const { copies } = (await s.admin('GET', '/api/backup')).body;
+  expect(copies[0].reason).toBe('before-restore');
+  expect((await s.admin('POST', `/api/backup/copies/${copies[0].name}/restore`)).status).toBe(200);
+  expect((await manager('GET', `/api/plans/${p.plan}`)).body.sponsor).toBe('Noor');
+  expect((await s.admin('POST', '/api/backup/copies/..%2Ffalcon.db/restore')).status).toBe(404);
+});
+it('accepts edited values, and explains every problem without changing anything', async () => {
+  const file = await download(s, '/api/backup/file');
+  const good = edit(file, (b) => { const r = b.get('Milestones')!; r[1]![at(r, 'Name')] = 'Launch'; r[1]![at(r, 'Target date')] = '46480'; });
+  expect((await upload(s, 'restore', good)).body.message).toBeUndefined();
+  expect((await manager('GET', `/api/plans/${p.plan}/milestones`)).body.milestones[0]).toMatchObject({ name: 'Launch', targetDate: '2027-04-03' });
+  const before = await contents(s);
+  const broken = async (change: (b: Map<string, string[][]>) => void) => { const r = await upload(s, 'restore', edit(file, change)); expect(r.status, JSON.stringify(r.body)).toBe(422); return r.body.message; };
+  const set = (sheet: string, column: string, v: string, row = 1) => (b: Map<string, string[][]>) => { const r = b.get(sheet)!; r[row]![at(r, column)] = v; };
+  expect(await broken((b) => { set('Plans', 'Start date', '31/12/2027')(b); set('Plans', 'Committed', 'maybe')(b); })).toBe('Plans, row 2: "Start date" should be a date such as 2027-01-31, not "31/12/2027"\nPlans, row 2: "Committed" should be Yes or No, not "maybe"');
+  expect(await broken((b) => { b.delete('Lines'); })).toMatch(/The Lines sheet is missing/);
+  expect(await broken((b) => { b.get('Lines')![0]![1] = 'Titel'; })).toMatch(/Lines has a column Falcon does not know: "Titel"/);
+  expect(await broken((b) => { b.get('People')!.splice(1, 1); })).toMatch(/Milestones, row 2: refers to something that is not on the People sheet/);
+  expect(await broken(set('Lines', 'Status', 'Donee'))).toMatch(/Lines, row 2: has a value Falcon does not allow/);
+  expect(await broken((b) => { const r = b.get('People')!; r.push([...r[1]!]); })).toMatch(/People, row 3: repeats another row/);
+  expect(await broken(set('Lines', 'End date', '2029-01-01'))).toMatch(/"Card rails" is outside the plan dates/);
+  expect(await broken(set('Team roles', 'Quantity', '0.1'))).toMatch(/Payments: Squad has 0.1 places for Developer/);
+  expect(await broken((b) => { b.get('Long text')!.splice(2, 1); })).toMatch(/Versions, row 2: part of "Snapshot" is missing/);
+  expect(await broken((b) => { b.get('About')![0]![0] = 'My sheet'; })).toMatch(/not a Falcon backup/);
+  expect((await upload(s, 'check', Buffer.from('nonsense'))).body.message).toMatch(/not an Excel file/);
+  expect(await contents(s)).toEqual(before);
+  const notes = (await upload(s, 'check', edit(file, (b) => { b.get('Lines')!.pop(); }))).body.notes;
+  expect(notes[0]).toMatch(/Lines had 26 rows when the backup was made and has 25 now/);
+});
+it('is for SuperAdmins only', async () => {
+  for (const url of ['/api/backup', '/api/backup/file', '/api/excel/users']) expect((await manager('GET', url)).status).toBe(403);
+  expect((await upload(s, 'restore', Buffer.from(''), 'user1')).status).toBe(403);
+});
+
+it('exports each page with its filters, and hides what the page hides', async () => {
+  const viewer = await s.member('Plan viewers');
+  const name = (await s.admin('GET', '/api/users')).body.users.at(-1).username;
+  const book = async (path: string, user?: string) => readExcel(await download(s, `/api/excel${path}`, user));
+  const [full, limited] = [await book(`/plans/${p.plan}/project`), await book(`/plans/${p.plan}/project`, name)];
+  const cell = (rows: string[][], header: string, i = 1) => { const h = rows.findIndex((r) => r.includes(header)); return rows[h + i]![rows[h]!.indexOf(header)]; };
+  const shown = (await manager('GET', `/api/plans/${p.plan}/project`)).body;
+  expect(Number(cell(full.get('Project plan')!, 'Total (AED)', shown.lines.length + 1))).toBe(Number(shown.costs.total));
+  expect(JSON.stringify([...full])).toContain('Cost by quarter');
+  expect(JSON.stringify([...limited])).not.toMatch(/Cost by|\(AED\)|Rate/);
+  const filtered = await book(`/plans/${p.plan}/project?workstream=Build`);
+  expect(filtered.get('Summary')!.flat()).toContain('Filters: Workstream: Build');
+  expect(filtered.get('Project plan')!).toHaveLength(3);
+  expect(JSON.stringify([...await book('/people')])).toContain('lina@example.com');
+  expect(JSON.stringify([...await book(`/plans/${p.plan}/history`, name)])).not.toMatch(/3\.6725|lina@/);
+  expect((await book(`/plans/${p.plan}/resourcing?team=${p.team}`)).get('Summary')!.flat()).toContain('Filters: Team: Squad');
+  expect((await viewer('GET', '/api/excel/people')).status).toBe(403);
+  for (const path of ['/plans', '/people', '/users', '/workload', ...['project', 'milestones', 'catalogue', 'resourcing', 'history'].map((x) => `/plans/${p.plan}/${x}`)]) {
+    const b = await book(path);
+    expect([...b.keys()][0], path).toBe('Summary');
+    expect(b.size, path).toBeGreaterThan(1);
+  }
+});

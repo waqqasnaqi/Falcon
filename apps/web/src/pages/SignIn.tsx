@@ -12,6 +12,7 @@ export function SignIn({ setup }: { setup: boolean }) {
           <h1>{setup ? 'Set up Falcon' : 'Sign in to Falcon'}</h1>
         </div>
         <div className="rounded-[8px] border border-line bg-surface p-6">
+          {setup && <p className="mb-4 text-quiet">Falcon found no saved data. If you have used it before, stop here and check that its data folder is connected.</p>}
           {setup ? (
             <Form submit="Create SuperAdmin" action={(v) => api('POST', '/setup', v).then(refresh)}>
               <Field label="Setup code" name="code" hint="Shown in the server log, or set by whoever installed Falcon" autoComplete="off" />

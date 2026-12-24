@@ -32,7 +32,7 @@ export const updateRole = (db: Db, actor: Actor, planId: string, id: string, cha
 });
 export const deleteRole = (db: Db, actor: Actor, planId: string, id: string) => changePlan(db, actor, planId, async (tx) => {
   const role = await findRole(tx, planId, id);
-  const teams = await tx.selectFrom('delivery_team_role as tr').innerJoin('delivery_team as t', 't.id', 'tr.team_id').select('t.name').where('tr.role_id', '=', id).orderBy('t.name').execute();
+  const teams = await tx.selectFrom('delivery_team_role as tr').innerJoin('delivery_team as t', 't.id', 'tr.team_id').select('t.name').where('tr.role_id', '=', id).orderBy('t.name', (o) => o.collate('nocase').asc()).execute();
   if (teams.length) throw invalid(`${role.name} is used by ${teams.map((t) => t.name).join(', ')}. Remove it from there first.`);
   await tx.deleteFrom('role').where('id', '=', id).execute();
   return { entries: [{ record: 'role', recordId: id, label: role.name, action: 'delete' }], result: undefined };
@@ -69,7 +69,7 @@ export const updateTeam = (db: Db, actor: Actor, planId: string, id: string, cha
     ...(changed.includes('name') && { name: { from: team.name, to: next.name } }), ...(changed.includes('roles') && { roles: { from: inWords(roles), to: inWords(next.roles) } }) } }], result: undefined };
 });
 export const deleteTeam = (db: Db, actor: Actor, planId: string, id: string) => changePlan(db, actor, planId, async (tx) => {
-  const lines = await tx.selectFrom('line_team as lt').innerJoin('project_line as l', 'l.id', 'lt.line_id').select(['l.name', 'l.archived']).where('lt.plan_id', '=', planId).where('lt.team_id', '=', id).orderBy('l.name').execute();
+  const lines = await tx.selectFrom('line_team as lt').innerJoin('project_line as l', 'l.id', 'lt.line_id').select(['l.name', 'l.archived']).where('lt.plan_id', '=', planId).where('lt.team_id', '=', id).orderBy('l.name', (o) => o.collate('nocase').asc()).execute();
   if (lines.length) {
     const names = lines.slice(0, 3).map((l) => l.name + (l.archived ? ' (archived)' : '')).join(', ');
     throw invalid(`This team is assigned to ${names}${lines.length > 3 ? ` and ${lines.length - 3} more` : ''}. Remove it from there first.`);
@@ -82,9 +82,9 @@ export const deleteTeam = (db: Db, actor: Actor, planId: string, id: string) => 
 export async function getCatalogue(db: Db | Tx, planId: string): Promise<Omit<CatalogueView, 'plan' | 'exchange'>> {
   const [roleTypes, roles, teams, members] = await Promise.all([
     getWorkerTypes(db),
-    db.selectFrom('role').select(['id', 'name', 'grade', 'type_id as typeId']).where('plan_id', '=', planId).orderBy('name').orderBy('grade').execute(),
-    db.selectFrom('delivery_team').select(['id', 'name']).where('plan_id', '=', planId).orderBy('name').execute(),
-    db.selectFrom('delivery_team_role as tr').innerJoin('role', 'role.id', 'tr.role_id').select(['team_id', 'role_id as roleId', 'role.name as roleName', 'quantity']).where('tr.plan_id', '=', planId).orderBy('role.name').execute(),
+    db.selectFrom('role').select(['id', 'name', 'grade', 'type_id as typeId']).where('plan_id', '=', planId).orderBy('name', (o) => o.collate('nocase').asc()).orderBy('grade').execute(),
+    db.selectFrom('delivery_team').select(['id', 'name']).where('plan_id', '=', planId).orderBy('name', (o) => o.collate('nocase').asc()).execute(),
+    db.selectFrom('delivery_team_role as tr').innerJoin('role', 'role.id', 'tr.role_id').select(['team_id', 'role_id as roleId', 'role.name as roleName', 'quantity']).where('tr.plan_id', '=', planId).orderBy('role.name', (o) => o.collate('nocase').asc()).execute(),
   ]);
   const types = new Map(roleTypes.map((t) => [t.id, t.name]));
   return { roleTypes, roles: roles.map((r) => ({ ...r, type: types.get(r.typeId)! })), teams: teams.map((t) => ({ ...t, roles: members.filter((r) => r.team_id === t.id).map(({ team_id: _, ...r }) => r) })) };

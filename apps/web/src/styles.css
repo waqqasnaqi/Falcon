@@ -7,9 +7,10 @@
   --slate: #27465b; --slate-strong: #1b3445; --on-slate: #ffffff; --bar: #8fb0c6; --eye: #f2b705;
   --bad: #a92f23; --bad-soft: #fbe9e6; --good: #2c7a55; --warn: #a86400;
   --shadow: 0 18px 50px -12px rgb(21 35 45 / .35);
+  --person: 300px;
   --name: 296px; /* Width of the fixed first column in planning grids */
 }
-@media (max-width: 640px) { :root { --name: 168px; } }
+@media (max-width: 640px) { :root { --name: 168px; --person: 176px; } }
 @media (prefers-color-scheme: dark) {
   :root {
     --ground: #101a21; --surface: #17242d; --raised: #1d2d38; --line: #2f424f; --ink: #e8eef2; --quiet: #a3b4c0;

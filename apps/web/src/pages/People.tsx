@@ -4,7 +4,7 @@ import { useSearch } from '@tanstack/react-router';
 import { canAccess, hasPermission, type PeopleView, type PersonView } from '@falcon/shared';
 import { ApiFailure, api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
-import { Button, Dialog, Empty, Failed, Field, Form, Loading, saveChanges, useNotify } from '../components/ui.tsx';
+import { Button, Dialog, Empty, Failed, Field, Form, Loading, saveChanges, useNotify, ExportButton } from '../components/ui.tsx';
 import { date } from '../format.ts';
 import { useAccess } from '../session.ts';
 
@@ -24,7 +24,7 @@ export function People() {
     <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
       <div className="mb-4 flex items-center justify-between gap-4">
         <div><h1>People</h1><p className="text-quiet">{people.length === total ? `${total} in the directory` : `${people.length} of ${total}`}</p></div>
-        {canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add person</Button>}
+        <div className="flex gap-2"><ExportButton path={`/people?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add person</Button>}</div>
       </div>
       {total > 0 && <div className="mb-5"><FilterBar filter={filter} fields={[
             { key: 'q', label: 'Name or employee ID', type: 'search' }, { key: 'type', label: 'Type', options: types.map((t) => ({ value: t.id, label: t.name })) }, { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] },

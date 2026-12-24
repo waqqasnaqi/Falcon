@@ -70,6 +70,7 @@ export const duplicateLine = (db: Db, actor: Actor, planId: string, lineId: stri
 
 export const deleteLine = (db: Db, actor: Actor, planId: string, lineId: string) => changePlan(db, actor, planId, async (tx) => {
   const row = await findLine(tx, planId, lineId);
+  await tx.updateTable('milestone').set({ line_id: null }).where('plan_id', '=', planId).where('line_id', '=', lineId).execute();
   await tx.deleteFrom('project_line').where('id', '=', lineId).execute();
   return { entries: [{ record: 'project line', recordId: lineId, label: row.name, action: 'delete' }], result: undefined };
 });
@@ -105,15 +106,15 @@ export async function getLines(db: Db | Tx, planId: string, filter: LineFilter =
   if (filter.status) query = query.where('status', '=', filter.status);
   if (filter.from) query = query.where('end_date', '>=', filter.from);
   if (filter.to) query = query.where('start_date', '<=', filter.to);
-  if (filter.q) query = query.where(sql<boolean>`strpos(lower(name || ' ' || workstream || ' ' || description), lower(${filter.q})) > 0`);
+  if (filter.q) query = query.where(sql<boolean>`instr(fold(name || ' ' || workstream || ' ' || description), fold(${filter.q})) > 0`);
   const [lines, teams] = await Promise.all([
-    query.orderBy('workstream').orderBy('start_date').orderBy('name').execute(),
-    db.selectFrom('line_team as lt').innerJoin('delivery_team as t', 't.id', 'lt.team_id').select(['lt.id', 'line_id', 'team_id as teamId', 't.name as teamName', 'allocation', 'cost_excluded as costExcluded']).where('lt.plan_id', '=', planId).orderBy('t.name').execute(),
+    query.orderBy('workstream', (o) => o.collate('nocase').asc()).orderBy('start_date').orderBy('name', (o) => o.collate('nocase').asc()).execute(),
+    db.selectFrom('line_team as lt').innerJoin('delivery_team as t', 't.id', 'lt.team_id').select(['lt.id', 'line_id', 'team_id as teamId', 't.name as teamName', 'allocation', 'cost_excluded as costExcluded']).where('lt.plan_id', '=', planId).orderBy('t.name', (o) => o.collate('nocase').asc()).execute(),
   ]);
   const byLine = Map.groupBy(teams, (t) => t.line_id);
   return lines.map((l) => ({ ...l, teams: (byLine.get(l.id) ?? []).map(({ line_id: _, ...t }) => t) }));
 }
 export const getWorkstreams = async (db: Db | Tx, planId: string) =>
-  (await db.selectFrom('project_line').select('workstream').distinct().where('plan_id', '=', planId).orderBy('workstream').execute()).map((r) => r.workstream);
+  (await db.selectFrom('project_line').select('workstream').distinct().where('plan_id', '=', planId).orderBy('workstream', (o) => o.collate('nocase').asc()).execute()).map((r) => r.workstream);
 export const countArchived = async (db: Db | Tx, planId: string) =>
-  (await db.selectFrom('project_line').select(sql<number>`count(*)::int`.as('n')).where('plan_id', '=', planId).where('archived', '=', true).executeTakeFirstOrThrow()).n;
+  (await db.selectFrom('project_line').select(sql<number>`count(*)`.as('n')).where('plan_id', '=', planId).where('archived', '=', true).executeTakeFirstOrThrow()).n;

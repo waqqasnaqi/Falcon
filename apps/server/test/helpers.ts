@@ -1,35 +1,22 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.ts';
+import { Copies } from '../src/copies.ts';
 import { connect, type Db } from '../src/db.ts';
-import { migrate } from '../src/migrate.ts';
 
-const HOST = process.env.TEST_PG ?? 'postgres://postgres@127.0.0.1:5544';
-/** One database per worker, so test files can run side by side. */
-const NAME = `${process.env.TEST_DB ?? 'falcon_test'}_${process.env.VITEST_POOL_ID ?? 1}`;
 export const PASSWORD = 'correct horse battery';
-export const ownerUrl = `${HOST}/${NAME}`;
-/** The application's restricted account, so tests prove its limits too. */
-const appUrl = ownerUrl.replace('postgres@', 'falcon_app@');
+export const MIGRATIONS = resolve(import.meta.dirname, '../../../db/migrations');
+
 
 export type Reply = { status: number; body: any; headers: Record<string, any> };
 export type Client = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: object, headers?: Record<string, string>) => Promise<Reply>;
 
-export async function emptyDatabase(): Promise<void> {
-  const server = new pg.Client({ connectionString: `${HOST}/postgres` });
-  await server.connect();
-  // Test files start side by side, so another one may create the account first.
-  await server.query(`do $$ begin create role falcon_app login; exception when duplicate_object or unique_violation then null; end $$`);
-  await server.query(`drop database if exists ${NAME} with (force)`);
-  await server.query(`create database ${NAME}`);
-  await server.end();
-}
 export async function start(signInLimit = 10_000): Promise<{ app: FastifyInstance; db: Db; admin: Client; anonymous: Client; as: (username: string) => Promise<Client>; member: (group: string) => Promise<Client>; close: () => Promise<void> }> {
-  await emptyDatabase();
-  await migrate(ownerUrl, resolve(import.meta.dirname, '../../../db/migrations'), 'falcon_app');
-  const db = connect(appUrl);
-  const app = await buildApp({ db, setupCode: 'let-me-in', secureCookies: false, signInLimit });
+  const db = connect(':memory:', MIGRATIONS);
+  const copies = new Copies(db, await mkdtemp(`${tmpdir()}/falcon-copies-`));
+  const app = await buildApp({ db, copies, setupCode: 'let-me-in', secureCookies: false, signInLimit });
   await app.ready();
 
   const client = (cookie?: string): Client => async (method, url, body, headers = {}) => {

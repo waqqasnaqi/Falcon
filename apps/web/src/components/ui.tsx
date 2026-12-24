@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useId, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { Dialog as D, DropdownMenu as M } from 'radix-ui';
-import { ApiFailure, api, messageOf, queryClient } from '../api.ts';
+import { ApiFailure, api, download, messageOf, queryClient } from '../api.ts';
 
 const VARIANTS = {
   main: 'bg-slate text-on-slate hover:bg-slate-strong',
@@ -11,6 +11,15 @@ const VARIANTS = {
 export function Button({ variant = 'plain', className = '', ...props }: ComponentProps<'button'> & { variant?: keyof typeof VARIANTS }) {
   return <button type="button" {...props} className={`inline-flex h-9 items-center justify-center rounded-[5px] px-3.5 font-medium whitespace-nowrap disabled:opacity-60 ${VARIANTS[variant]} ${className}`} />;
 }
+
+/** The page as it is shown now, filters included, as an Excel file. */
+export function ExportButton({ path }: { path: string }) {
+  const [busy, setBusy] = useState(false);
+  const notify = useNotify();
+  const run = async () => { setBusy(true); try { await download(`/excel${path}`); notify({ message: 'Excel file downloaded' }); } catch (e) { notify({ message: messageOf(e), bad: true }); } finally { setBusy(false); } };
+  return <Button disabled={busy} onClick={run}>{busy ? 'Exporting…' : 'Export to Excel'}</Button>;
+}
+const needsConfirming = (e: unknown) => e instanceof ApiFailure && e.body.code === 'over-allocated';
 
 /* Forms: fields find their own error by name, whichever side of the network raised it. */
 const Errors = createContext<Record<string, string>>({});
@@ -42,17 +51,20 @@ export async function saveChanges(path: string, before: Record<string, unknown>,
 }
 
 export type Values = Record<string, string>;
-export function Form({ action, submit, children, onCancel }: { action: (values: Values, data: FormData) => Promise<unknown>; submit: string; children: ReactNode; onCancel?: () => void }) {
+/** `anyway` labels the button after the server asks for confirmation. Changing anything asks again. */
+export function Form({ action, submit, anyway, children, onCancel }: { action: (values: Values, data: FormData, confirmed: boolean) => Promise<unknown>; submit: string; anyway?: string; children: ReactNode; onCancel?: () => void }) {
   const [failure, setFailure] = useState<{ message: string; fields: Record<string, string> }>();
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     setBusy(true);
     setFailure(undefined);
     try {
-      await action(Object.fromEntries([...data].map(([k, v]) => [k, String(v)])), data);
+      await action(Object.fromEntries([...data].map(([k, v]) => [k, String(v)])), data, asked);
     } catch (error) {
+      setAsked(!!anyway && needsConfirming(error));
       const conflicts = error instanceof ApiFailure ? error.body.conflicts : undefined;
       if (conflicts) {
         void queryClient.invalidateQueries();
@@ -66,12 +78,12 @@ export function Form({ action, submit, children, onCancel }: { action: (values: 
   };
   return (
     <Errors value={failure?.fields ?? {}}>
-      <form onSubmit={onSubmit} noValidate className="grid gap-4">
+      <form onSubmit={onSubmit} onChange={() => setAsked(false)} noValidate className="grid gap-4">
         {children}
-        {failure && <p role="alert" className="rounded-[5px] bg-bad-soft px-3 py-2 text-bad">{failure.message}</p>}
+        {failure && <p role="alert" className="rounded-[5px] bg-bad-soft px-3 py-2 whitespace-pre-line text-bad">{failure.message}</p>}
         <div className="flex justify-end gap-2">
           {onCancel && <Button onClick={onCancel}>Cancel</Button>}
-          <Button type="submit" variant="main" disabled={busy}>{submit}</Button>
+          <Button type="submit" variant="main" disabled={busy}>{asked ? anyway : submit}</Button>
         </div>
       </form>
     </Errors>
@@ -114,15 +126,16 @@ export function RowMenu({ label, items }: { label: string; items: (MenuItem | fa
   );
 }
 
-export function Confirm({ title, children, action, danger, run, onClose }: { title: string; children: ReactNode; action: string; danger?: boolean; run: () => Promise<unknown>; onClose: () => void }) {
+export function Confirm({ title, children, action, anyway, danger, run, onClose }: { title: string; children: ReactNode; action: string; anyway?: string; danger?: boolean; run: (confirmed: boolean) => Promise<unknown>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const go = async () => { setBusy(true); setError(undefined); try { await run(); onClose(); } catch (e) { setError(messageOf(e)); setBusy(false); } };
+  const [asked, setAsked] = useState(false);
+  const go = async () => { setBusy(true); setError(undefined); try { await run(asked); onClose(); } catch (e) { setAsked(!!anyway && needsConfirming(e)); setError(messageOf(e)); setBusy(false); } };
   return (
     <Dialog title={title} onClose={onClose}>
       <div className="text-quiet">{children}</div>
-      {error && <p role="alert" className="mt-4 rounded-[5px] bg-bad-soft px-3 py-2 text-bad">{error}</p>}
-      <div className="mt-5 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'main'} className={danger ? 'border border-current' : ''} disabled={busy} onClick={go}>{action}</Button></div>
+      {error && <p role="alert" className="mt-4 rounded-[5px] bg-bad-soft px-3 py-2 whitespace-pre-line text-bad">{error}</p>}
+      <div className="mt-5 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'main'} className={danger ? 'border border-current' : ''} disabled={busy} onClick={go}>{asked ? anyway : action}</Button></div>
     </Dialog>
   );
 }

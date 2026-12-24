@@ -4,7 +4,7 @@ import { useParams, useSearch } from '@tanstack/react-router';
 import { canAccess, hasPermission, type HistoryEntry, type HistoryView, type VersionView } from '@falcon/shared';
 import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
-import { Button, Confirm, Dialog, Failed, Field, Form, Loading, useNotify } from '../components/ui.tsx';
+import { Button, Confirm, Dialog, Failed, Field, Form, Loading, useNotify, ExportButton } from '../components/ui.tsx';
 import { date, dateTime, moneyExact } from '../format.ts';
 import { useAccess } from '../session.ts';
 
@@ -38,7 +38,7 @@ export function History() {
   const canRestore = canWrite && hasPermission(access, 'delete-plan');
   return (
     <main className="mx-auto grid w-full max-w-[1180px] gap-10 px-6 py-8">
-      <h1>History</h1>
+      <div className="flex items-center justify-between gap-4"><h1>History</h1><ExportButton path={`/plans/${planId}/history?${query}`} /></div>
       <section>
         <div className="mb-3 flex items-center justify-between"><h2>Saved versions</h2>{canWrite && <Button onClick={() => setSaving(true)}>Save version</Button>}</div>
         {versions.length ? <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
@@ -58,8 +58,8 @@ export function History() {
       </section>
       {saving && <Dialog title="Save version" description="Keeps the whole plan as it is now." onClose={() => setSaving(false)}>
         <Form submit="Save version" onCancel={() => setSaving(false)} action={async (v) => { await api('POST', `/plans/${planId}/versions`, v); await refresh(); setSaving(false); notify({ message: 'Version saved' }); }}><Field label="Name" name="name" placeholder="Approved by steering group" /></Form></Dialog>}
-      {restoring && <Confirm title={`Restore ${restoring.name}?`} action="Restore version" onClose={() => setRestoring(undefined)} run={async () => { await api('POST', `/plans/${planId}/versions/${restoring.id}/restore`); await refresh(); notify({ message: `${restoring.name} restored` }); }}>
-        The plan's work, teams, rates and milestones go back to how they were on {dateTime(restoring.createdAt)}. What you have now is saved as a version first, so you can undo this.</Confirm>}
+      {restoring && <Confirm title={`Restore ${restoring.name}?`} action="Restore version" anyway="Restore anyway" onClose={() => setRestoring(undefined)} run={async (confirmed) => { await api('POST', `/plans/${planId}/versions/${restoring.id}/restore`, { confirmed }); await refresh(); notify({ message: `${restoring.name} restored` }); }}>
+        The plan's work, teams, people assignments, rates and milestones go back to how they were on {dateTime(restoring.createdAt)}. What you have now is saved as a version first, so you can undo this.</Confirm>}
     </main>
   );
 }

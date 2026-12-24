@@ -220,8 +220,8 @@ In the sprint formula, "working days" must exclude weekends only. Holidays are s
 
 | Original | Treatment | Why |
 | --- | --- | --- |
-| Single-process write lock (DATA-09) | Dropped | A file-storage workaround; a database handles this |
-| Prior-file and five-backup retention (part of DATA-07) | Replaced by database backups | Same reason |
+| Single-process write lock (DATA-09) | Replaced: Falcon keeps one data file, and saves run one at a time | You chose file storage |
+| Prior-file and five-backup retention (part of DATA-07) | Replaced by dated safety copies and Excel backups | Kept for longer, and restorable from the app |
 | Sequential restore with no rollback (part of DATA-06) | Replaced: a restore fully succeeds or changes nothing | A half-restored workspace is unsafe |
 | Local bind address (NFR-01) | Moved to deployment configuration | Not a product requirement |
 | HTTP Basic sign-in (NFR-02) | Replaced by secure sessions over HTTPS | Basic has no proper sign-out and resends the password on every request |

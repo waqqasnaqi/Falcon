@@ -52,7 +52,10 @@ export const wholePlan = planFields.refine(inOrder, orderError).refine(atMostTen
 export type PlanField = keyof z.infer<typeof planFields>;
 export const planChange = changesTo(planFields.keyof());
 export const duplicatePlan = z.object({ name: text(120, 'name') });
-export const commitPlan = z.object({ committed: z.boolean() });
+/** Set once the user has seen who would go above 100%. */
+const confirmed = z.boolean().default(false);
+export const commitPlan = z.object({ committed: z.boolean(), confirmed });
+export const restorePlan = z.object({ confirmed });
 export const archiveLine = z.object({ archived: z.boolean() });
 export const newVersion = z.object({ name: text(120, 'name') });
 
@@ -84,6 +87,15 @@ export const planFilter = z.object({ q: search, status: pageOf(PLAN_STATUSES), c
 export const milestoneFilter = z.object({ q: search, status: pageOf(MILESTONE_STATUSES), owner: z.uuid().optional(), workstream: search, line: z.uuid().optional(), overdue: pageOf(['yes']), from: isoDate.optional(), to: isoDate.optional() });
 export const personFilter = z.object({ q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, login: pageOf(['yes', 'no']), from: isoDate.optional(), to: isoDate.optional() });
 export const historyFilter = z.object({ user: search, record: search, from: isoDate.optional(), to: isoDate.optional() });
+const grouping = z.enum(['quarter', 'year']).optional();
+const personFacets = { q: search, type: z.uuid().optional(), status: pageOf(['active', 'inactive']), employer: search, location: search, by: grouping, from: isoDate.optional(), to: isoDate.optional() };
+export const resourcingFilter = z.object({
+  ...personFacets, team: z.uuid().optional(), role: z.uuid().optional(), roleType: z.uuid().optional(), grade: z.coerce.string().max(2).optional(),
+  show: pageOf(['open', 'filled', 'over']), year: z.string().max(9).optional(),
+});
+export const workloadFilter = z.object({ ...personFacets, show: pageOf(['over', 'free', 'unassigned']), plans: pageOf(['all']) });
+export type ResourcingFilter = z.infer<typeof resourcingFilter>;
+export type WorkloadFilter = z.infer<typeof workloadFilter>;
 export type PlanFilter = z.infer<typeof planFilter>;
 export type MilestoneFilter = z.infer<typeof milestoneFilter>;
 export type PersonFilter = z.infer<typeof personFilter>;
@@ -97,6 +109,14 @@ export type LineFilter = z.infer<typeof lineFilter>;
 
 export const newLineTeam = z.object({ teamId: z.uuid('Choose a delivery team'), allocation: positive('allocation', 1000) });
 export const lineTeamChange = z.object({ allocation: positive('allocation', 1000), costExcluded: z.boolean() }).partial();
+const share = positive('allocation', 100).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Use at most two decimals');
+export const personAssignmentFields = z.object({ startDate: isoDate, endDate: isoDate, allocation: share });
+export const wholePersonAssignment = personAssignmentFields.refine(inOrder, orderError);
+export type PersonAssignmentField = keyof z.infer<typeof personAssignmentFields>;
+export const newPersonAssignment = personAssignmentFields.extend({ personId: z.uuid('Choose a person'), teamId: z.uuid(), roleId: z.uuid(), confirmed }).refine(inOrder, orderError);
+export const personAssignmentChange = changesTo(personAssignmentFields.keyof()).extend({ confirmed });
+export const transfer = z.object({ place: z.string().regex(/^[0-9a-f-]{36} [0-9a-f-]{36}$/, 'Choose a team and role').transform((v) => { const [teamId, roleId] = v.split(' ') as [string, string]; return { teamId, roleId }; }), startDate: isoDate, allocation: share, confirmed });
+export const candidateQuery = z.object({ from: isoDate, to: isoDate, except: z.uuid().optional() });
 export const newRate = z.object({ startDate: isoDate, amount: money, currency, unit: z.enum(RATE_UNITS) });
 export const roleFields = z.object({ name: text(120, 'name'), grade: z.coerce.number().int().min(5, 'Grades run from 5 to 12').max(12, 'Grades run from 5 to 12'), typeId: z.uuid('Choose a type') });
 export const newRole = roleFields.extend({ rate: newRate.optional() });

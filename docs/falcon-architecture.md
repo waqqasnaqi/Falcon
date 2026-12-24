@@ -12,29 +12,29 @@ You have not given scale, hosting or technology limits, so this design assumes:
 | --- | --- | --- |
 | Organisation | One organisation per installation | Several customers in one system changes the data model; decide now |
 | Scale | 300 users, 50 at once; 1,000 people; 50 plans of up to 500 lines | Ten times more needs stored totals, not a redesign |
-| Hosting | Any cloud that runs containers and managed PostgreSQL, in a region you choose | On-premises also works; you would run the database yourselves |
+| Hosting | One server that you run, with its own disk and no database product. It may be stopped, for example at weekends | Running two servers at once needs a database server; see section 16 |
 | Team skills | TypeScript | See section 2 for what would change |
 
 ## 2. Recommendation
 
-**One TypeScript application with one PostgreSQL database**, divided internally into clear modules. No microservices, message queue or separate cache.
+**One TypeScript application that keeps its data in one file (SQLite)**, divided internally into clear modules. No microservices, message queue or separate cache.
 
 ```
 Browser (React)
    |  HTTPS, JSON, session cookie
    v
-Falcon server (one container; run two for availability)
+Falcon server (exactly one per data folder)
    |- API: sign-in > permission check > validation > handler
    |- Modules: access | people | plan | cost | capacity | audit | transfer
-   |- Engine: pure calculation library, no database access
+   |- Engine: pure calculation library, no data access
    v
-PostgreSQL (managed, with point-in-time recovery)
+falcon.db, plus dated safety copies
 ```
 
 **Why this shape**
 
 - Plan and Team Capacity now share people, teams and demand comparisons. Separate services would turn simple queries into network calls.
-- Saves often touch several records and the audit log. One database lets them succeed or fail together.
+- Saves often touch several records and the audit log. One data file lets them succeed or fail together.
 - The load is modest: calculation takes well under a second (section 5).
 
 **Technology**
@@ -47,15 +47,17 @@ PostgreSQL (managed, with point-in-time recovery)
 | Charts | ECharts | Copes with dense timelines; each chart also gets a table view |
 | Server | Node.js (current long-term release), Fastify | Small and mature; one place to enforce permissions |
 | Validation | Zod, shared by browser and server | Each rule is written once |
-| Database access | Kysely, with plain SQL migrations | Falcon relies on database constraints that many ORMs hide |
-| Exact numbers | PostgreSQL `numeric`, decimal.js | Avoids rounding errors in money |
+| Database access | Kysely and Node's built-in SQLite, with plain SQL migrations | Falcon relies on database constraints that many ORMs hide |
+| Exact numbers | Decimals stored as text, decimal.js | Avoids rounding errors in money |
 
 **Alternatives considered**
 
 | Option | Why not |
 | --- | --- |
 | Next.js | Good, but its main strengths are public pages and server rendering. A single API is a clearer place to enforce permissions |
-| Supabase with direct browser access | Quick to start, but hiding costs by field, merging edits and running calculations all need a server. Supabase works well purely as the hosted PostgreSQL |
+| Supabase with direct browser access | Quick to start, but hiding costs by field, merging edits and running calculations all need a server. It is also a hosted database, which you do not want to run |
+| JSON files | Every save rewrites a whole file, a crash can leave half of one, and links between records are not checked. Backups are Excel instead, which people can read |
+| PostgreSQL inside the app (PGlite) | Tested and rejected: it runs with disk syncing off, so a power cut could undo saves, and it let two servers open one folder |
 | .NET or Java | Equally capable. Choose one if your team is stronger there; everything except the library names still applies |
 
 ## 3. Modules
@@ -104,14 +106,14 @@ db/migrations     SQL
 
 | Rule | Method |
 | --- | --- |
-| No overlapping leave for one person | Exclusion constraint on person and date range |
-| No overlapping PIs, or sprints within a PI | Exclusion constraints on date ranges |
+| No overlapping leave for one person | Checked inside the save; saves run one at a time |
+| No overlapping PIs, or sprints within a PI | Checked inside the save |
 | One rate per role and start date | Unique constraint |
-| Unique usernames regardless of case | Unique index on lower-case name |
+| Unique usernames regardless of case | Unique index on the name in lower case |
 | Referenced records cannot be deleted | Foreign keys |
-| Audit cannot be edited | The application's database account can only add and read entries |
+| Audit cannot be edited | Triggers refuse changes and deletions |
 
-Rules spanning several rows are checked inside the save, with the plan or person locked briefly. These include cost-group cycles, overlapping actuals, 100% team allocation and the last active SuperAdmin.
+Rules spanning several rows are checked inside the save, and saves run one at a time, so two people cannot pass the same check together. These include cost-group cycles, overlapping actuals, 100% team allocation and the last active SuperAdmin.
 
 ## 5. Calculation engine
 
@@ -177,10 +179,10 @@ Each view has one filter definition listing its fields, types and required permi
 
 ## 10. Exports, backup and migration
 
-- **Excel:** ExcelJS is the usual choice, but its last stable release was in October 2023. Keep it behind one small internal interface so it can be replaced.
+- **Excel:** a small reader and writer in `excel.ts`, on `fflate`. ExcelJS is the usual choice, but it is unmaintained and depends on packages with known security flaws. Every page exports what it shows, with its filters and a summary, through the same permission check.
 - **Slide deck:** a self-contained HTML file built on the server.
-- **Workspace backup:** a ZIP of versioned JSON. Restore checks everything first, then applies it in one transaction. Logins keep their link to people by ID; any that no longer match are reported.
-- **Database backup:** managed point-in-time recovery, with a restore rehearsal before launch and then every quarter.
+- **Workspace backup:** one Excel workbook, one sheet per table. Restore checks everything first, then applies it in one transaction. Logins and permissions are never in the file, so a spreadsheet cannot grant access; logins missing here are listed.
+- **Safety copies:** complete copies of the data file, made at start, at stop, daily, and before every restore or upgrade. They can be restored from the Backup page. Keep them on another disk, and rehearse a restore before launch and then every quarter.
 
 **Migration from current Falcon**
 
@@ -199,8 +201,8 @@ Costs should match, except possibly for yearly rates (D13). Sprint capacity will
 | Speed (95% of requests) | Pages and filters under 1 second; saves under 0.5 seconds; exports under 10 seconds |
 | Accessibility | WCAG 2.2 level AA |
 | Browsers | Latest two versions of Chrome, Edge, Safari and Firefox |
-| Availability | 99.5% a month |
-| Recovery | Lose at most 15 minutes of data; restore service within 4 hours |
+| Availability | 99.5% of the hours you choose to run it. There is no second server to take over |
+| Recovery | Stopping, a crash or a power cut loses no confirmed save. If the disk itself is lost, up to a day, or less if safety copies on another disk are more recent; restore service within 4 hours |
 | Security | OWASP ASVS level 2; external penetration test before launch |
 
 **Testing**
@@ -208,7 +210,7 @@ Costs should match, except possibly for yearly rates (D13). Sprint capacity will
 | Level | Covers |
 | --- | --- |
 | Engine | Every reference test in the brief, plus generated cases proving that days add up to sprints, months and quarters |
-| API with a real database | Constraints, concurrent edits, all-or-nothing saves |
+| API with real storage | Constraints, concurrent edits, all-or-nothing saves, and killing the server in the middle of saving |
 | Permissions | Every route against every starting role, including hidden fields |
 | Browser | The core journeys, with automated accessibility checks |
 
@@ -258,4 +260,23 @@ Decisions made while building it:
 | Contact details | Never written to the audit history, only that they changed | History cannot be edited, so the details could not be erased on request |
 | Directory access | Plan managers read; resource and capacity managers write; others none | The agreed starting roles did not cover the directory. A SuperAdmin role change needs a migration until role editing is built |
 
-**Waiting on resourcing:** the over-allocation warning when committing a plan (R16) and when restoring a committed one (A4). Neither can be calculated until people are assigned to plans.
+## 16. Third stage: file storage, resourcing, Excel and backup
+
+**Storage.** You asked for no database server. Falcon had not been used with real data, so its schema was started again as one SQLite file rather than converted. What that costs: one server only, no automatic takeover if it fails, and no network share for the data folder. At the assumed scale it is faster than before, because nothing crosses a network. If two servers are ever needed, Kysely and the SQL migrations keep the way back to PostgreSQL open.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Confirmed saves | Each waits for the disk (`synchronous = full`) | The server is switched off at weekends, not always cleanly |
+| Missing disk | A `DATA_DIR` that does not exist stops Falcon from starting, and an empty one is announced on the setup page | Otherwise a disk that is not connected looks like lost data |
+| Password checks | The attempt is counted first and the slow check runs outside the save | One slow sign-in must not hold up everyone's saves |
+| What a restore replaces | All plans and people. History only gains entries. Logins and permissions stay | History is evidence, and a spreadsheet must not grant access |
+| Checking a backup | The whole restore is carried out and then undone | Problems are found for real, with the sheet and row |
+| Excel exports | Same request as the page, so the same permission, filters and hidden fields | A separate route could leak costs |
+| Open places | Need is limited to the team's places; work above 100% shows as team load | "5 open" in a team of 3 cannot be acted on |
+| Over 100% | Checked day by day, across this plan and every Committed plan. An edit asks only if it makes a day worse | A monthly average hides a clash |
+| Copied setup | People move with the plan's dates, by whole months where possible; those assigned to the end stay to the end | 1 April should stay 1 April |
+| People who leave | Their place opens the day after they leave. Making someone inactive needs an end date | The vacancy would otherwise have no date |
+| People filters | They choose who is listed and never change the figures | Hiding someone must not invent a vacancy |
+| Employer and location | Shown in Resourcing only to people who can open the directory | They belong to the directory |
+
+Node 22 still labels its built-in SQLite experimental. The SQLite library itself is mature; only Node's wrapper is new. It is used in one file, `sqlite.ts`, so it can be swapped.

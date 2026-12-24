@@ -16,7 +16,7 @@ function monthsBetween(from: string, to: string): string[] {
 
 /** One consistent picture of the plan, even while others are saving. */
 export const projectView = (db: Db, planId: string, filter: LineFilter, withCosts: boolean): Promise<ProjectView> =>
-  db.transaction().setIsolationLevel('repeatable read').execute(async (tx) => {
+  db.transaction().execute(async (tx) => {
     const plan = await getPlan(tx, planId);
     const [lines, workstreams, archivedCount, milestones] = await Promise.all([getLines(tx, planId, filter), getWorkstreams(tx, planId), countArchived(tx, planId), getLineMilestones(tx, planId)]);
     const byLine = Map.groupBy(milestones, (m) => m.lineId);
@@ -50,7 +50,7 @@ export async function catalogueView(db: Db, planId: string): Promise<CatalogueVi
   return { plan, ...catalogue, exchange, roles: catalogue.roles.map((r) => ({ ...r, rates: rates.get(r.id) ?? [] })) };
 }
 
-export async function historyView(db: Db, planId: string, filter: HistoryFilter, timeZone: string): Promise<HistoryView> {
-  const [plan, versions, history] = await Promise.all([getPlan(db, planId), listVersions(db, planId), planHistory(db, planId, filter, timeZone)]);
+export async function historyView(db: Db, planId: string, filter: HistoryFilter, timeZone: string, limit?: number): Promise<HistoryView> {
+  const [plan, versions, history] = await Promise.all([getPlan(db, planId), listVersions(db, planId), planHistory(db, planId, filter, timeZone, limit)]);
   return { plan, versions, ...history };
 }

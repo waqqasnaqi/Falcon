@@ -4,7 +4,7 @@ import { useParams, useSearch } from '@tanstack/react-router';
 import { MILESTONE_STATUSES, canAccess, type MilestoneView, type MilestonesView, type PersonName } from '@falcon/shared';
 import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
-import { Button, Confirm, Dialog, Empty, Failed, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from '../components/ui.tsx';
+import { Button, Confirm, Dialog, Empty, ExportButton, Failed, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from '../components/ui.tsx';
 import { date } from '../format.ts';
 import { useAccess } from '../session.ts';
 
@@ -25,7 +25,7 @@ export function Milestones() {
     <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h1>Milestones</h1>
-        {canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add milestone</Button>}
+        <div className="flex gap-2"><ExportButton path={`/plans/${planId}/milestones?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add milestone</Button>}</div>
       </div>
       {total > 0 && <div className="mb-5"><FilterBar filter={filter} fields={[
             { key: 'q', label: 'Search', type: 'search' }, { key: 'status', label: 'Status', options: MILESTONE_STATUSES }, { key: 'overdue', label: 'Due', options: [{ value: 'yes', label: 'Overdue only' }] },

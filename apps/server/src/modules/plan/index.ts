@@ -1,4 +1,4 @@
-export { beforePlanSave, changePlan, getPlan, type PlanRow } from './core.ts';
+export { beforePlanSave, changePlan, runChecks, getPlan, getPlanNames, type PlanRow, type Saving } from './core.ts';
 export * from './plans.ts';
 export * from './lines.ts';
 export * from './catalogue.ts';

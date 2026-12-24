@@ -4,3 +4,5 @@ dist
 *.log
 test-results
 *.zip
+data
+*.xlsx

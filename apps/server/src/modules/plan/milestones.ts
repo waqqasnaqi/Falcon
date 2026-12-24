@@ -52,7 +52,7 @@ export async function listMilestones(db: Db, planId: string, filter: MilestoneFi
   let query = db.selectFrom('milestone as m').leftJoin('project_line as l', 'l.id', 'm.line_id')
     .select(['m.id', 'm.name', 'target_date as targetDate', 'm.status', 'owner_id as ownerId', 'line_id as lineId', 'l.name as lineName', 'l.workstream', 'notes']).where('m.plan_id', '=', planId);
   const unfinished = sql<boolean>`(m.status in ('Planned', 'At Risk') and target_date < ${today})`;
-  if (filter.q) query = query.where(sql<boolean>`strpos(lower(m.name || ' ' || notes || ' ' || coalesce(l.name, '')), lower(${filter.q})) > 0`);
+  if (filter.q) query = query.where(sql<boolean>`instr(fold(m.name || ' ' || notes || ' ' || coalesce(l.name, '')), fold(${filter.q})) > 0`);
   if (filter.status) query = query.where('m.status', '=', filter.status);
   if (filter.owner) query = query.where('owner_id', '=', filter.owner);
   if (filter.workstream) query = query.where('l.workstream', '=', filter.workstream);
@@ -61,11 +61,11 @@ export async function listMilestones(db: Db, planId: string, filter: MilestoneFi
   if (filter.from) query = query.where('target_date', '>=', filter.from);
   if (filter.to) query = query.where('target_date', '<=', filter.to);
   const [plan, rows, everyone, lines, owned] = await Promise.all([
-    getPlan(db, planId), query.select(unfinished.as('overdue')).orderBy('target_date').orderBy('m.name').execute(), getPersonNames(db),
-    db.selectFrom('project_line').select(['id', 'name', 'workstream']).where('plan_id', '=', planId).where('archived', '=', false).orderBy('workstream').orderBy('name').execute(),
+    getPlan(db, planId), query.select(unfinished.as('overdue')).orderBy('target_date').orderBy('m.name', (o) => o.collate('nocase').asc()).execute(), getPersonNames(db),
+    db.selectFrom('project_line').select(['id', 'name', 'workstream']).where('plan_id', '=', planId).where('archived', '=', false).orderBy('workstream', (o) => o.collate('nocase').asc()).orderBy('name', (o) => o.collate('nocase').asc()).execute(),
     db.selectFrom('milestone').select('owner_id').where('plan_id', '=', planId).execute(),
   ]);
   const names = new Map(everyone.map((p) => [p.id, p.name]));
   const owners = new Set(owned.map((o) => o.owner_id));
-  return { plan, total: owned.length, lines, owners: everyone.filter((p) => owners.has(p.id)).map(({ id, name }) => ({ id, name })), milestones: rows.map((m) => ({ ...m, ownerName: names.get(m.ownerId ?? '') ?? null })) };
+  return { plan, total: owned.length, lines, owners: everyone.filter((p) => owners.has(p.id)).map(({ id, name }) => ({ id, name })), milestones: rows.map((m) => ({ ...m, overdue: Boolean(m.overdue), ownerName: names.get(m.ownerId ?? '') ?? null })) };
 }

@@ -21,7 +21,6 @@ export async function setUp(db: Db, expectedCode: string, input: { code: string;
   }
   const password_hash = await hash(input.password);
   await db.transaction().execute(async (tx) => {
-    await sql`select pg_advisory_xact_lock(727002)`.execute(tx);
     if (!(await needsSetup(tx))) throw new AppError(409, { code: 'already-set-up', message: 'Falcon is already set up. Sign in instead.' });
     const user = await tx.insertInto('user_account').values({ username: input.username, password_hash, super_admin: true }).returning('id').executeTakeFirstOrThrow();
     await audit(tx, { id: user.id, username: input.username }, { record: 'user', recordId: user.id, action: 'set up workspace' });
@@ -31,35 +30,32 @@ export async function setUp(db: Db, expectedCode: string, input: { code: string;
 
 export async function signIn(db: Db, username: string, password: string): Promise<{ token: string; expires: Date }> {
   const key = username.toLowerCase();
-  const outcome = await db.transaction().execute(async (tx) => {
-    // One attempt at a time per username, so parallel guesses cannot slip past the limit.
-    await sql`select pg_advisory_xact_lock(727003, hashtext(${key}))`.execute(tx);
+  // The attempt is counted before the password is checked, so parallel guesses cannot slip past the limit,
+  // and the slow check runs outside the transaction, so it does not hold up anyone else.
+  const attempt = await db.transaction().execute(async (tx) => {
     const throttle = await tx.selectFrom('sign_in_throttle').selectAll().where('username', '=', key).executeTakeFirst();
     const wait = throttle?.locked_until ? Math.ceil((throttle.locked_until.getTime() - Date.now()) / 1000) : 0;
     if (wait > 0) return { wait };
-
-    const user = await tx.selectFrom('user_account').selectAll().where(sql`lower(username)`, '=', key).executeTakeFirst();
-    const matches = await verify(user?.password_hash ?? (await decoy), password);
-    if (!user || !matches || !user.active) {
-      const failures = (throttle?.failures ?? 0) + 1;
-      const locked_until = failures >= 5 ? new Date(Date.now() + Math.min(900, 30 * 2 ** Math.min(failures - 5, 10)) * 1000) : null;
-      await tx.insertInto('sign_in_throttle').values({ username: key, failures, locked_until })
-        .onConflict((c) => c.column('username').doUpdateSet({ failures, locked_until })).execute();
-      return { refused: true };
-    }
+    const failures = (throttle?.failures ?? 0) + 1;
+    const locked_until = failures >= 5 ? new Date(Date.now() + Math.min(900, 30 * 2 ** Math.min(failures - 5, 10)) * 1000) : null;
+    await tx.insertInto('sign_in_throttle').values({ username: key, failures, locked_until }).onConflict((c) => c.column('username').doUpdateSet({ failures, locked_until })).execute();
+    return { user: await tx.selectFrom('user_account').select(['id', 'password_hash', 'active']).where(sql`fold(username)`, '=', key).executeTakeFirst() };
+  });
+  if (attempt.wait) {
+    const minutes = Math.ceil(attempt.wait / 60);
+    throw new AppError(429, { code: 'throttled', message: `Too many attempts. Try again in ${attempt.wait < 60 ? `${attempt.wait} seconds` : `${minutes} minute${minutes > 1 ? 's' : ''}`}.` }, { 'retry-after': String(attempt.wait) });
+  }
+  const { user } = attempt;
+  const matches = await verify(user?.password_hash ?? (await decoy), password);
+  if (!user || !matches || !user.active) throw new AppError(401, { code: 'refused', message: 'The username or password is not correct' });
+  const token = randomBytes(32).toString('base64url');
+  const expires = new Date(Date.now() + SESSION_HOURS * 3_600_000);
+  await db.transaction().execute(async (tx) => {
     await tx.deleteFrom('sign_in_throttle').where('username', '=', key).execute();
     await tx.deleteFrom('session').where('expires_at', '<', new Date()).execute();
-    const token = randomBytes(32).toString('base64url');
-    const expires = new Date(Date.now() + SESSION_HOURS * 3_600_000);
     await tx.insertInto('session').values({ token_hash: tokenHash(token), user_id: user.id, expires_at: expires }).execute();
-    return { token, expires };
   });
-  if ('wait' in outcome) {
-    const minutes = Math.ceil(outcome.wait! / 60);
-    throw new AppError(429, { code: 'throttled', message: `Too many attempts. Try again in ${outcome.wait! < 60 ? `${outcome.wait} seconds` : `${minutes} minute${minutes > 1 ? 's' : ''}`}.` }, { 'retry-after': String(outcome.wait) });
-  }
-  if ('refused' in outcome) throw new AppError(401, { code: 'refused', message: 'The username or password is not correct' });
-  return outcome;
+  return { token, expires };
 }
 
 export const signOut = (db: Db, token: string) => db.deleteFrom('session').where('token_hash', '=', tokenHash(token)).execute();
@@ -74,16 +70,16 @@ export async function findSession(db: Db, token: string): Promise<SignedInUser |
 }
 
 async function rolesFor(db: Db, userId: string): Promise<RoleGrant[]> {
-  const rows = await sql<{ capabilities: Record<string, Level> | null; pages: Record<string, Level> | null; permissions: string[] | null }>`
-    select (select jsonb_object_agg(capability, level) from role_capability_level where role_id = r.id) as capabilities,
-           (select jsonb_object_agg(page, level) from role_page_level where role_id = r.id) as pages,
-           (select array_agg(permission) from role_permission where role_id = r.id) as permissions
+  const rows = await sql<{ capabilities: string; pages: string; permissions: string }>`
+    select (select json_group_object(capability, level) from role_capability_level where role_id = r.id) as capabilities,
+           (select json_group_object(page, level) from role_page_level where role_id = r.id) as pages,
+           (select json_group_array(permission) from role_permission where role_id = r.id) as permissions
     from access_role r
     where r.id in (select gr.role_id from group_role gr join group_member gm using (group_id) where gm.user_id = ${userId})`.execute(db);
   return rows.rows.map((r) => ({
-    capabilities: (r.capabilities ?? {}) as Partial<Record<Capability, Level>>,
-    pages: (r.pages ?? {}) as Partial<Record<Page, Level>>,
-    permissions: (r.permissions ?? []) as Permission[],
+    capabilities: JSON.parse(r.capabilities) as Partial<Record<Capability, Level>>,
+    pages: JSON.parse(r.pages) as Partial<Record<Page, Level>>,
+    permissions: JSON.parse(r.permissions) as Permission[],
   }));
 }
 
@@ -100,16 +96,16 @@ export async function changePassword(db: Db, user: SignedInUser, token: string, 
 
 export async function listUsers(db: Db): Promise<UsersView> {
   const [users, members, groups, people] = await Promise.all([
-    db.selectFrom('user_account').select(['id', 'username', 'active', 'super_admin', 'person_id']).orderBy(sql`lower(username)`).execute(),
+    db.selectFrom('user_account').select(['id', 'username', 'active', 'super_admin', 'person_id']).orderBy(sql`fold(username)`).execute(),
     db.selectFrom('group_member').selectAll().execute(),
     db.selectFrom('access_group as g').leftJoin('group_role as gr', 'gr.group_id', 'g.id').leftJoin('access_role as r', 'r.id', 'gr.role_id')
-      .select(['g.id', 'g.name', sql<string[]>`coalesce(array_agg(r.name) filter (where r.name is not null), '{}')`.as('roles')]).groupBy(['g.id', 'g.name']).orderBy('g.name').execute(),
+      .select(['g.id', 'g.name', sql<string>`json_group_array(r.name) filter (where r.name is not null)`.as('roles')]).groupBy(['g.id', 'g.name']).orderBy('g.name').execute(),
     getPersonNames(db),
   ]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   return {
     users: users.map((u) => ({ id: u.id, username: u.username, active: u.active, superAdmin: u.super_admin, groupIds: members.filter((m) => m.user_id === u.id).map((m) => m.group_id), personId: u.person_id, personName: names.get(u.person_id ?? '') ?? null })),
-    groups,
+    groups: groups.map((g) => ({ ...g, roles: JSON.parse(g.roles) as string[] })),
   };
 }
 
@@ -125,7 +121,6 @@ export async function createUser(db: Db, actor: Actor, input: { username: string
 
 export async function changeUser(db: Db, actor: Actor, id: string, change: { active?: boolean; superAdmin?: boolean; groupIds?: string[]; personId?: string | null }): Promise<void> {
   await db.transaction().execute(async (tx) => {
-    await sql`select pg_advisory_xact_lock(727004)`.execute(tx);
     const user = await tx.selectFrom('user_account').selectAll().where('id', '=', id).executeTakeFirst();
     if (!user) throw notFound('user');
     const next = { active: change.active ?? user.active, super_admin: change.superAdmin ?? user.super_admin, person_id: change.personId === undefined ? user.person_id : change.personId };

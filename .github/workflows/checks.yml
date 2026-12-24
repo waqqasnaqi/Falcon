@@ -12,13 +12,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ['5544:5432']
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -42,12 +35,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker build -t falcon .
-      - name: Start the image against an empty database
+      - name: Set up, stop and start again on the same volume
         run: |
-          docker network create falcon
-          docker run -d --name db --network falcon -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
-          for i in $(seq 30); do docker exec db pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
-          docker run --rm --network falcon -e DATABASE_URL=postgres://postgres@db/postgres falcon node apps/server/dist/migrate.js
-          docker run -d --name app --network falcon -p 4000:4000 -e DATABASE_URL=postgres://postgres@db/postgres -e SETUP_CODE=check falcon
-          for i in $(seq 30); do curl -fsS http://127.0.0.1:4000/healthz && exit 0; sleep 1; done
-          docker logs app; exit 1
+          run() { docker run -d --name "$1" -p 4000:4000 -v falcon-data:/data -e SETUP_CODE=check -e INSECURE_COOKIES=true falcon; for i in $(seq 30); do curl -fsS http://127.0.0.1:4000/healthz && return 0; sleep 1; done; docker logs "$1"; return 1; }
+          run first
+          curl -fsS -H 'content-type: application/json' -d '{"code":"check","username":"admin","password":"only for this check"}' http://127.0.0.1:4000/api/setup
+          docker stop first
+          docker run --rm -v falcon-data:/data falcon ls /data/copies | grep stop
+          run second
+          curl -fsS -H 'content-type: application/json' -d '{"username":"admin","password":"only for this check"}' http://127.0.0.1:4000/api/sign-in

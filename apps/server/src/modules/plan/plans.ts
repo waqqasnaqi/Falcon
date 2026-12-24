@@ -38,7 +38,6 @@ export const createPlan = (db: Db, actor: Actor, input: z.output<typeof newPlan>
 
 /** Copies setup, work, costs and milestones. The copy starts as an uncommitted draft with its own history. */
 export const duplicatePlan = (db: Db, actor: Actor, planId: string, name: string) => db.transaction().execute(async (tx) => {
-  await tx.selectFrom('plan').select('id').where('id', '=', planId).forShare().execute();
   const snapshot = await takeSnapshot(tx, planId);
   const { id } = await tx.insertInto('plan').values({ ...snapshot.settings, name } as never).returning('id').executeTakeFirstOrThrow() as { id: string };
   await writeSnapshot(tx, id, snapshot, freshIds());
@@ -54,7 +53,7 @@ export const updatePlan = (db: Db, actor: Actor, planId: string, changes: Change
   const { next, changed, log } = applyChanges(wholePlan, saved, changes);
   if (!changed.length) return { entries: [], result: undefined };
   if (changed.includes('startDate') || changed.includes('endDate')) {
-    const count = sql<number>`count(*)::int`.as('n');
+    const count = sql<number>`count(*)`.as('n');
     const lines = await tx.selectFrom('project_line').select(count).where('plan_id', '=', planId).where((eb) => eb.or([eb('start_date', '<', next.startDate), eb('end_date', '>', next.endDate)])).executeTakeFirstOrThrow();
     const milestones = await tx.selectFrom('milestone').select(count).where('plan_id', '=', planId).where((eb) => eb.or([eb('target_date', '<', next.startDate), eb('target_date', '>', next.endDate)])).executeTakeFirstOrThrow();
     const outside = [lines.n && `${lines.n} ${lines.n === 1 ? 'line' : 'lines'}`, milestones.n && `${milestones.n} ${milestones.n === 1 ? 'milestone' : 'milestones'}`].filter(Boolean);
@@ -64,14 +63,13 @@ export const updatePlan = (db: Db, actor: Actor, planId: string, changes: Change
   return { entries: [{ record: 'plan', recordId: planId, label: next.name, action: 'change', changes: log }], result: undefined };
 });
 
-export const setCommitted = (db: Db, actor: Actor, planId: string, committed: boolean) => changePlan(db, actor, planId, async (tx, plan) => {
+export const setCommitted = (db: Db, actor: Actor, planId: string, committed: boolean, confirmed: boolean) => changePlan(db, actor, planId, async (tx, plan) => {
   const row = await tx.updateTable('plan').set({ committed }).where('id', '=', planId).where('committed', '!=', committed).returning('id').executeTakeFirst();
   return { entries: row ? [{ record: 'plan', recordId: planId, label: plan.name, action: committed ? 'commit' : 'uncommit' }] : [], result: undefined };
-});
+}, confirmed);
 
 export const deletePlan = (db: Db, actor: Actor, planId: string) => db.transaction().execute(async (tx) => {
-  await sql`select pg_advisory_xact_lock(727005)`.execute(tx);
-  const plans = await tx.selectFrom('plan').select(['id', 'name']).forUpdate().execute();
+  const plans = await tx.selectFrom('plan').select(['id', 'name']).execute();
   const plan = plans.find((p) => p.id === planId);
   if (!plan) throw notFound('plan');
   if (plans.length === 1) throw invalid('This is the only plan, so it cannot be deleted. Create another one first.');

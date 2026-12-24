@@ -17,16 +17,17 @@ export function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<
 
 /** Turns a database constraint failure into something a person can act on. */
 export function fromDatabase(error: unknown): AppError | undefined {
-  const { code, constraint = '' } = error as { code?: string; constraint?: string };
-  if (code === '23505') {
-    if (constraint === 'user_account_username') return invalid('That username is already taken', { username: 'Already taken' });
-    if (constraint === 'user_account_person') return invalid('That person already has a login', { personId: 'Already has a login' });
-    if (constraint === 'person_employee_id') return invalid('Someone in the directory already has that employee ID', { employeeId: 'Already in use' });
-    if (constraint === 'person_email') return invalid('Someone in the directory already has that email address', { email: 'Already in use' });
-    if (constraint.startsWith('rate_')) return invalid('This role already has a rate starting on that date', { startDate: 'Already has a rate' });
+  const { errcode, message = '' } = error as { errcode?: number; message?: string };
+  // SQLite names the index or the columns, for example: UNIQUE constraint failed: rate.role_id, rate.start_date
+  const about = (what: string) => message.includes(what);
+  if (errcode === 2067 || errcode === 1555) {
+    if (about('user_account_username')) return invalid('That username is already taken', { username: 'Already taken' });
+    if (about('user_account.person_id')) return invalid('That person already has a login', { personId: 'Already has a login' });
+    if (about('person_employee_id')) return invalid('Someone in the directory already has that employee ID', { employeeId: 'Already in use' });
+    if (about('person_email')) return invalid('Someone in the directory already has that email address', { email: 'Already in use' });
+    if (about('rate.role_id')) return invalid('This role already has a rate starting on that date', { startDate: 'Already has a rate' });
     return invalid('That name is already in use', { name: 'Already in use' });
   }
-  if (code === '23503') return invalid('This refers to something that no longer exists, or is still in use elsewhere');
-  if (code === '22P02') return new AppError(404, { code: 'not-found', message: 'Not found' });
+  if (errcode === 787) return invalid('This refers to something that no longer exists, or is still in use elsewhere');
   return undefined;
 }

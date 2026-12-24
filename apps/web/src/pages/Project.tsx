@@ -7,7 +7,7 @@ import { ApiFailure, api, get, messageOf, queryClient, toQuery } from '../api.ts
 import { EditCell } from '../components/EditCell.tsx';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { LinePanel } from '../components/LinePanel.tsx';
-import { Button, Dialog, Empty, Failed, Field, Form, Loading, StatusDot, statusColour, useNotify } from '../components/ui.tsx';
+import { Button, Dialog, Empty, Failed, Field, Form, Loading, StatusDot, statusColour, useNotify, ExportButton } from '../components/ui.tsx';
 import { date, daysIn, localToday, money, moneyExact, monthName } from '../format.ts';
 import { useAccess } from '../session.ts';
 
@@ -67,6 +67,7 @@ export function Project() {
             { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' },
             ...(data.archivedCount || archived ? [{ key: 'archived', label: 'Show', all: 'Current', options: [{ value: 'yes', label: `Archived (${data.archivedCount})` }] }] : []),
           ]} />
+          <ExportButton path={`/plans/${planId}/project?${query}`} />
           {canWrite && <Button variant="main" onClick={() => setAdding(true)}>Add line</Button>}
         </div>
       </div>

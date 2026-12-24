@@ -4,25 +4,34 @@ import rateLimit from '@fastify/rate-limit';
 import files from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import * as s from '@falcon/shared';
-import { hasPermission, type Session } from '@falcon/shared';
+import { canAccess, hasPermission, type Session } from '@falcon/shared';
+import * as backup from './backup.ts';
+import type { Copies } from './copies.ts';
 import type { Db } from './db.ts';
-import { AppError, fromDatabase, parse } from './errors.ts';
-import { COOKIE, forbidden, guard } from './guard.ts';
+import { AppError, fromDatabase, invalid, notFound, parse } from './errors.ts';
+import { writeExcel, type Sheet } from './excel.ts';
+import * as sheets from './exports.ts';
+import { COOKIE, forbidden, guard, withoutProtectedFields, type Requirement } from './guard.ts';
 import * as access from './modules/access/index.ts';
 import * as cost from './modules/cost/index.ts';
 import * as people from './modules/people/index.ts';
 import * as plans from './modules/plan/index.ts';
+import * as resourcing from './modules/resourcing/index.ts';
 import { catalogueView, explanation, historyView, projectView } from './views/project.ts';
+import { candidates, resourcingView, workloadView } from './views/resourcing.ts';
 
-export interface Options { db: Db; setupCode: string; secureCookies: boolean; webRoot?: string; trustProxy?: boolean; logger?: boolean; signInLimit?: number }
+export interface Options { db: Db; copies: Copies; setupCode: string; secureCookies: boolean; webRoot?: string; trustProxy?: boolean; logger?: boolean; signInLimit?: number }
 
-export async function buildApp({ db, setupCode, secureCookies, webRoot, trustProxy = false, logger = false, signInLimit = 30 }: Options) {
+const EXCEL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, trustProxy = false, logger = false, signInLimit = 30 }: Options) {
   const options: FastifyServerOptions = {
     trustProxy, bodyLimit: 256 * 1024,
     logger: logger && { redact: ['req.headers.cookie', 'req.headers.authorization'], serializers: { req: (r) => ({ method: r.method, url: r.url?.split('?')[0] }) } },
   };
   const app = Fastify(options);
   cost.registerCosts();
+  resourcing.registerResourcing();
 
   await app.register(helmet, { contentSecurityPolicy: { directives: { styleSrc: ["'self'", "'unsafe-inline'"], upgradeInsecureRequests: secureCookies ? [] : null } }, hsts: secureCookies });
   await app.register(cookie);
@@ -34,6 +43,7 @@ export async function buildApp({ db, setupCode, secureCookies, webRoot, trustPro
     if (known) return reply.status(known.status).headers(known.headers).send(known.body);
     const status = (error as { statusCode?: number }).statusCode ?? 500;
     if (status === 429) return reply.status(429).send({ code: 'throttled', message: 'Too many attempts. Wait a minute and try again.' });
+    if (status === 413) return reply.status(413).send({ code: 'too-large', message: 'This file is too large' });
     if (status < 500) return reply.status(status).send({ code: 'bad-request', message: 'That request could not be read' });
     req.log.error(error);
     return reply.status(500).send({ code: 'failed', message: 'Something went wrong and nothing was saved. Try again.' });
@@ -47,10 +57,23 @@ export async function buildApp({ db, setupCode, secureCookies, webRoot, trustPro
   const limited = { rateLimit: { max: signInLimit, timeWindow: '1 minute' } };
   /** The workspace's own date, which decides what is overdue. */
   const workspace = async () => {
-    const { time_zone: timeZone } = await db.selectFrom('workspace_setting').select('time_zone').executeTakeFirstOrThrow();
-    return { timeZone, today: new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) };
+    const { time_zone: timeZone, fiscal_start_month: startMonth } = await db.selectFrom('workspace_setting').select(['time_zone', 'fiscal_start_month']).executeTakeFirstOrThrow();
+    return { timeZone, startMonth, today: new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) };
   };
-  const params = (req: FastifyRequest) => req.params as Record<'plan' | 'line' | 'id' | 'role' | 'currency', string>;
+  const params = (req: FastifyRequest) => req.params as Record<'plan' | 'line' | 'id' | 'role' | 'currency' | 'name', string>;
+
+  const sendExcel = (reply: FastifyReply, name: string, file: Uint8Array) => reply.header('content-type', EXCEL).header('cache-control', 'no-store')
+    .header('content-disposition', `attachment; filename="${name.replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100)}.xlsx"`).send(Buffer.from(file));
+  /** A page and its Excel export: one permission, one set of filters, and the same hidden fields. */
+  const page = <T>(path: string, access: Requirement, view: (req: FastifyRequest, everything: boolean) => Promise<T>, build: (data: T, context: sheets.ExportContext) => Sheet[]) => {
+    app.get(`/api${path}`, { config: { access } }, (req) => view(req, false));
+    app.get(`/api/excel${path}`, { config: { access } }, async (req, reply) => {
+      const data = withoutProtectedFields(await view(req, true), req.user.access) as T;
+      const { timeZone, startMonth, today } = await workspace();
+      const [first, ...rest] = build(data, { filters: req.query as Record<string, string>, timeZone, startMonth, now: new Date(), username: req.user.username });
+      return sendExcel(reply, `Falcon ${first!.title!.replace(':', '')} ${today}`, writeExcel([first!, ...rest]));
+    });
+  };
 
   // Session
   app.get('/healthz', async () => { await db.selectFrom('workspace_setting').select('only_row').execute(); return { ok: true }; });
@@ -82,7 +105,7 @@ export async function buildApp({ db, setupCode, secureCookies, webRoot, trustPro
   });
 
   // Users
-  app.get('/api/users', { config: { access: { superAdmin: true } } }, () => access.listUsers(db));
+  page('/users', { superAdmin: true }, () => access.listUsers(db), sheets.userSheets);
   app.post('/api/users', { config: { access: { superAdmin: true } } }, async (req) => ({ id: await access.createUser(db, req.user, parse(s.newUser, req.body)) }));
   app.patch('/api/users/:id', { config: { access: { superAdmin: true } } }, async (req) => { await access.changeUser(db, req.user, params(req).id, parse(s.userChange, req.body)); return { ok: true }; });
 
@@ -90,25 +113,25 @@ export async function buildApp({ db, setupCode, secureCookies, webRoot, trustPro
   const mayUseContacts = (req: FastifyRequest, fields: object) => {
     if (s.CONTACT_FIELDS.some((f) => f in fields) && !hasPermission(req.user.access, 'view-contacts')) throw forbidden();
   };
-  app.get('/api/people', { config: { access: { page: 'people.directory', level: 'read' } } }, async (req) => people.listPeople(db, parse(s.personFilter, req.query), await access.peopleWithLogin(db)));
+  page('/people', { page: 'people.directory', level: 'read' }, async (req) => people.listPeople(db, parse(s.personFilter, req.query), await access.peopleWithLogin(db)), sheets.peopleSheets);
   app.get('/api/people/names', { config: { access: { page: ['people.directory', 'plan.milestones'], level: 'write' } } }, () => people.getPersonNames(db));
   app.post('/api/people', { config: { access: { page: 'people.directory', level: 'write' } } }, async (req) => { const input = parse(s.newPerson, req.body); mayUseContacts(req, input); return { id: await people.createPerson(db, req.user, input) }; });
   app.patch('/api/people/:id', { config: { access: { page: 'people.directory', level: 'write' } } }, async (req) => { const { changes } = parse(s.personChange, req.body); mayUseContacts(req, changes); await people.updatePerson(db, req.user, params(req).id, changes); return { ok: true }; });
 
   // Plans
   const planPage = (level: 'read' | 'write', permission?: s.Permission) => ({ config: { access: { page: 'plan.plans' as const, level, ...(permission && { permission }) } } });
-  app.get('/api/plans', planPage('read'), (req) => plans.listPlans(db, parse(s.planFilter, req.query)));
+  page('/plans', { page: 'plan.plans', level: 'read' }, (req) => plans.listPlans(db, parse(s.planFilter, req.query)), ({ plans: list }, c) => sheets.plansSheets(list, c));
   app.post('/api/plans', planPage('write'), async (req) => ({ id: await plans.createPlan(db, req.user, parse(s.newPlan, req.body), cost.prepareCosts) }));
   app.get('/api/plans/:plan', { config: { access: { page: ['plan.plans', 'plan.project', 'plan.milestones', 'plan.teams', 'plan.rates', 'plan.audit'], level: 'read' } } }, (req) => plans.getPlan(db, params(req).plan));
   app.patch('/api/plans/:plan', planPage('write'), async (req) => { await plans.updatePlan(db, req.user, params(req).plan, parse(s.planChange, req.body).changes); return { ok: true }; });
   app.post('/api/plans/:plan/duplicate', planPage('write'), async (req) => ({ id: await plans.duplicatePlan(db, req.user, params(req).plan, parse(s.duplicatePlan, req.body).name) }));
-  app.post('/api/plans/:plan/committed', planPage('write', 'commit-plan'), async (req) => { await plans.setCommitted(db, req.user, params(req).plan, parse(s.commitPlan, req.body).committed); return { ok: true }; });
+  app.post('/api/plans/:plan/committed', planPage('write', 'commit-plan'), async (req) => { const { committed, confirmed } = parse(s.commitPlan, req.body); await plans.setCommitted(db, req.user, params(req).plan, committed, confirmed); return { ok: true }; });
   app.delete('/api/plans/:plan', planPage('write', 'delete-plan'), async (req) => { await plans.deletePlan(db, req.user, params(req).plan); return { ok: true }; });
 
   // Project plan
   const projectWrite = { config: { access: { page: 'plan.project' as const, level: 'write' as const } } };
-  app.get('/api/plans/:plan/project', { config: { access: { page: 'plan.project', level: 'read' } } }, (req) =>
-    projectView(db, params(req).plan, parse(s.lineFilter, req.query), hasPermission(req.user.access, 'view-costs')));
+  page('/plans/:plan/project', { page: 'plan.project', level: 'read' }, (req) =>
+    projectView(db, params(req).plan, parse(s.lineFilter, req.query), hasPermission(req.user.access, 'view-costs')), sheets.projectSheets);
   app.get('/api/plans/:plan/lines/:line/costs', { config: { access: { page: 'plan.project', level: 'read', permission: 'view-costs' } } }, (req) =>
     explanation(db, params(req).plan, params(req).line, parse(s.lineFilter, req.query)));
   app.post('/api/plans/:plan/lines', projectWrite, async (req) => ({ id: await plans.createLine(db, req.user, params(req).plan, parse(s.newLine, req.body)) }));
@@ -123,7 +146,7 @@ export async function buildApp({ db, setupCode, secureCookies, webRoot, trustPro
 
   // Milestones
   const milestoneWrite = { config: { access: { page: 'plan.milestones' as const, level: 'write' as const } } };
-  app.get('/api/plans/:plan/milestones', { config: { access: { page: 'plan.milestones', level: 'read' } } }, async (req) => plans.listMilestones(db, params(req).plan, parse(s.milestoneFilter, req.query), (await workspace()).today));
+  page('/plans/:plan/milestones', { page: 'plan.milestones', level: 'read' }, async (req) => plans.listMilestones(db, params(req).plan, parse(s.milestoneFilter, req.query), (await workspace()).today), sheets.milestoneSheets);
   app.post('/api/plans/:plan/milestones', milestoneWrite, async (req) => ({ id: await plans.createMilestone(db, req.user, params(req).plan, parse(s.newMilestone, req.body)) }));
   app.patch('/api/plans/:plan/milestones/:id', milestoneWrite, async (req) => { await plans.updateMilestone(db, req.user, params(req).plan, params(req).id, parse(s.milestoneChange, req.body).changes); return { ok: true }; });
   app.delete('/api/plans/:plan/milestones/:id', milestoneWrite, async (req) => { await plans.deleteMilestone(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
@@ -132,7 +155,7 @@ export async function buildApp({ db, setupCode, secureCookies, webRoot, trustPro
   const roleWrite = { config: { access: { page: 'plan.rates' as const, level: 'write' as const } } };
   const rateWrite = { config: { access: { page: 'plan.rates' as const, level: 'write' as const, permission: 'view-costs' as const } } };
   const teamWrite = { config: { access: { page: 'plan.teams' as const, level: 'write' as const } } };
-  app.get('/api/plans/:plan/catalogue', { config: { access: { page: ['plan.teams', 'plan.rates', 'plan.project'], level: 'read' } } }, (req) => catalogueView(db, params(req).plan));
+  page('/plans/:plan/catalogue', { page: ['plan.teams', 'plan.rates', 'plan.project'], level: 'read' }, (req) => catalogueView(db, params(req).plan), sheets.teamSheets);
   app.post('/api/plans/:plan/roles', roleWrite, async (req) => {
     const input = parse(s.newRole, req.body);
     if (input.rate && !hasPermission(req.user.access, 'view-costs')) throw forbidden();
@@ -149,10 +172,38 @@ export async function buildApp({ db, setupCode, secureCookies, webRoot, trustPro
   app.patch('/api/plans/:plan/teams/:id', teamWrite, async (req) => { await plans.updateTeam(db, req.user, params(req).plan, params(req).id, parse(s.teamChange, req.body).changes); return { ok: true }; });
   app.delete('/api/plans/:plan/teams/:id', teamWrite, async (req) => { await plans.deleteTeam(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
 
+  // Resourcing
+  const staffWrite = { config: { access: { page: 'plan.resourcing' as const, level: 'write' as const } } };
+  /** Employer and location belong to the directory, so only its readers may see or filter by them. */
+  const seesDirectory = (req: FastifyRequest) => canAccess(req.user.access, 'people.directory');
+  page('/plans/:plan/resourcing', { page: 'plan.resourcing', level: 'read' }, (req) => resourcingView(db, params(req).plan, parse(s.resourcingFilter, req.query), seesDirectory(req)), sheets.resourcingSheets);
+  app.get('/api/plans/:plan/resourcing/candidates', staffWrite, (req) => candidates(db, params(req).plan, parse(s.candidateQuery, req.query)));
+  app.post('/api/plans/:plan/resourcing', staffWrite, async (req) => ({ id: await resourcing.assignPerson(db, req.user, params(req).plan, parse(s.newPersonAssignment, req.body)) }));
+  app.patch('/api/plans/:plan/resourcing/:id', staffWrite, async (req) => { const { changes, confirmed } = parse(s.personAssignmentChange, req.body); await resourcing.updatePersonAssignment(db, req.user, params(req).plan, params(req).id, changes, confirmed); return { ok: true }; });
+  app.post('/api/plans/:plan/resourcing/:id/transfer', staffWrite, async (req) => ({ id: await resourcing.transferPerson(db, req.user, params(req).plan, params(req).id, parse(s.transfer, req.body)) }));
+  app.delete('/api/plans/:plan/resourcing/:id', staffWrite, async (req) => { await resourcing.unassignPerson(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
+  page('/workload', { page: 'people.directory', level: 'read' }, async (req) => {
+    if (!canAccess(req.user.access, 'plan.resourcing')) throw forbidden();
+    return workloadView(db, parse(s.workloadFilter, req.query), (await workspace()).today);
+  }, sheets.workloadSheets);
+
   // Versions and history
-  app.get('/api/plans/:plan/history', { config: { access: { page: 'plan.audit', level: 'read' } } }, async (req) => historyView(db, params(req).plan, parse(s.historyFilter, req.query), (await workspace()).timeZone));
+  page('/plans/:plan/history', { page: 'plan.audit', level: 'read' }, async (req, everything) => historyView(db, params(req).plan, parse(s.historyFilter, req.query), (await workspace()).timeZone, everything ? 100_000 : undefined), sheets.historySheets);
   app.post('/api/plans/:plan/versions', { config: { access: { page: 'plan.audit', level: 'write' } } }, async (req) => ({ id: await plans.saveVersion(db, req.user, params(req).plan, parse(s.newVersion, req.body).name) }));
-  app.post('/api/plans/:plan/versions/:id/restore', { config: { access: { page: 'plan.audit', level: 'write', permission: 'delete-plan' } } }, async (req) => { await plans.restoreVersion(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
+  app.post('/api/plans/:plan/versions/:id/restore', { config: { access: { page: 'plan.audit', level: 'write', permission: 'delete-plan' } } }, async (req) => { await plans.restoreVersion(db, req.user, params(req).plan, params(req).id, parse(s.restorePlan, req.body ?? {}).confirmed); return { ok: true }; });
+
+  // Backup
+  const superAdmin = { config: { access: { superAdmin: true as const } } };
+  app.addContentTypeParser(EXCEL, { parseAs: 'buffer', bodyLimit: 60 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  const upload = (req: FastifyRequest) => { if (!Buffer.isBuffer(req.body)) throw invalid('Choose an Excel file (.xlsx)'); return backup.fromExcel(db, req.body); };
+  const copy = (req: FastifyRequest) => { const path = copies.find(params(req).name); if (!path) throw notFound('copy'); return backup.fromCopy(path, copies.list().find((c) => c.name === params(req).name)!.at); };
+  app.get('/api/backup', superAdmin, async (): Promise<s.BackupView> => ({ copies: copies.list(), folder: copies.folder }));
+  app.get('/api/backup/file', superAdmin, async (req, reply) => sendExcel(reply, `Falcon backup ${new Date().toISOString().slice(0, 16).replace(':', '-')}`, await backup.backupFile(db, req.user)));
+  app.post('/api/backup/copies', superAdmin, async () => { await copies.save('manual'); return { ok: true }; });
+  app.post('/api/backup/check', { ...superAdmin, bodyLimit: 60 * 1024 * 1024 }, async (req) => backup.rehearse(db, req.user, await upload(req)));
+  app.post('/api/backup/restore', { ...superAdmin, bodyLimit: 60 * 1024 * 1024 }, async (req) => backup.restore(db, req.user, copies, await upload(req)));
+  app.post('/api/backup/copies/:name/check', superAdmin, async (req) => backup.rehearse(db, req.user, copy(req)));
+  app.post('/api/backup/copies/:name/restore', superAdmin, async (req) => backup.restore(db, req.user, copies, copy(req)));
 
   if (webRoot) await app.register(files, { root: webRoot, wildcard: false, maxAge: '1h' });
   app.setNotFoundHandler((req, reply) => webRoot && req.method === 'GET' && !req.url.startsWith('/api')

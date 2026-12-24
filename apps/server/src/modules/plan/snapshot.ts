@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'kysely';
 import type { VersionView } from '@falcon/shared';
 import type { Db, Tx } from '../../db.ts';
 import { notFound } from '../../errors.ts';
@@ -8,7 +7,7 @@ import { changePlan, insertAll } from './core.ts';
 
 type NewId = (old: string) => string;
 /** Lets another module keep its share of a plan in versions and copies. Runs after roles, teams and lines exist. */
-export interface PlanPart { key: string; read: (tx: Tx, planId: string) => Promise<unknown>; write: (tx: Tx, planId: string, data: never, newId: NewId) => Promise<void> }
+export interface PlanPart { key: string; clear?: (tx: Tx, planId: string) => Promise<unknown>; read: (tx: Tx, planId: string) => Promise<unknown>; write: (tx: Tx, planId: string, data: never, newId: NewId) => Promise<void> }
 const parts = new Map<string, PlanPart>();
 export const registerPlanPart = (part: PlanPart) => { parts.set(part.key, part); };
 
@@ -53,7 +52,7 @@ async function insertVersion(tx: Tx, actor: Actor, planId: string, name: string)
   const snapshot = await takeSnapshot(tx, planId);
   const { revision } = await tx.selectFrom('plan').select('revision').where('id', '=', planId).executeTakeFirstOrThrow();
   const { id } = await tx.insertInto('plan_version').values({
-    plan_id: planId, name, created_by: actor.username, revision, line_count: snapshot.lines.filter((l) => !l.archived).length, snapshot: JSON.stringify(snapshot), created_at: sql`clock_timestamp()` as never,
+    plan_id: planId, name, created_by: actor.username, revision, line_count: snapshot.lines.filter((l) => !l.archived).length, snapshot: JSON.stringify(snapshot), created_at: new Date(),
   }).returning('id').executeTakeFirstOrThrow();
   return id;
 }
@@ -63,13 +62,15 @@ export const saveVersion = (db: Db, actor: Actor, planId: string, name: string) 
 });
 
 /** Status and Committed stay as they are now. The current state is saved first, so a restore can be undone. */
-export const restoreVersion = (db: Db, actor: Actor, planId: string, versionId: string) => changePlan(db, actor, planId, async (tx) => {
+export const restoreVersion = (db: Db, actor: Actor, planId: string, versionId: string, confirmed: boolean) => changePlan(db, actor, planId, async (tx) => {
   const version = await tx.selectFrom('plan_version').select(['name', 'snapshot']).where('plan_id', '=', planId).where('id', '=', versionId).executeTakeFirst();
   if (!version) throw notFound('version');
   await insertVersion(tx, actor, planId, `Before restoring ${version.name}`.slice(0, 140));
+  // Parts are cleared even if the version is older than they are, so nothing from the present is left behind.
+  for (const part of parts.values()) await part.clear?.(tx, planId);
   for (const table of ['milestone', 'line_team', 'project_line', 'delivery_team_role', 'delivery_team', 'role', 'plan_holiday'] as const) await tx.deleteFrom(table).where('plan_id', '=', planId).execute();
   const snapshot = version.snapshot as Snapshot;
   await tx.updateTable('plan').set(snapshot.settings).where('id', '=', planId).execute();
   await writeSnapshot(tx, planId, snapshot, (id) => id);
   return { entries: [{ record: 'version', recordId: versionId, label: version.name, action: 'restore' }], result: undefined };
-});
+}, confirmed);

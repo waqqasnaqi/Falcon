@@ -28,4 +28,30 @@ export interface HistoryView { plan: PlanSummary; versions: VersionView[]; entri
 export interface ExplanationRow { month: string; from: string; to: string; team: string; role: string; workingDays: number; dailyRate: string; quantity: string; allocation: string; fx: string; amount: string }
 export interface UserView { id: string; username: string; active: boolean; superAdmin: boolean; groupIds: string[]; personId: string | null; personName: string | null }
 export interface UsersView { users: UserView[]; groups: { id: string; name: string; roles: string[] }[] }
+export interface SafetyCopy { name: string; at: string; reason: string; size: number }
+export interface BackupView { copies: SafetyCopy[]; folder: string }
+export interface RestoreReport { from: string; notes: string[]; tables: { name: string; now: number; then: number }[]; historyAdded: number; missingLogins: string[] }
 export interface ApiError { code: string; message: string; fields?: Record<string, string>; conflicts?: { field: string; yours: unknown; saved: unknown }[] }
+
+export interface PeriodView { key: string; from: string; to: string; label: string; group: string; partial: boolean }
+export interface StaffingFigures { needed: number; filled: number; open: number }
+/** Values in arrays line up with the view's periods. */
+export interface AssignedPerson {
+  id: string; planId: string; planName: string; teamId: string; teamName: string; roleId: string; roleName: string;
+  personId: string; personName: string; startDate: string; endDate: string; allocation: number;
+  /** The person's highest total in each period, when it is above 100%; otherwise 0. */
+  over: number[];
+  /** Something that stops this assignment filling its place, such as the person leaving. */
+  problem: string | null;
+}
+export interface PlaceView { roleId: string; name: string; grade: number; type: string; quantity: number; figures: StaffingFigures[]; openFrom: string | null; openTo: string | null; openNow: number; people: AssignedPerson[] }
+export interface Overload { personId: string; name: string; from: string; to: string; total: number; plans: string[] }
+export interface PersonFacets { types: { id: string; name: string }[]; employers: string[]; locations: string[] }
+export interface ResourcingView {
+  plan: PlanSummary; periods: PeriodView[]; years: string[]; facets: PersonFacets;
+  teams: { id: string; name: string; load: number[]; places: PlaceView[] }[];
+  catalogue: { id: string; name: string; roles: { id: string; name: string; grade: number; type: string }[] }[];
+  totals: StaffingFigures[]; overall: StaffingFigures; assigned: number; overloads: Overload[];
+}
+export interface Candidate { id: string; name: string; typeId: string; type: string; free: number; problem: string | null }
+export interface WorkloadView { periods: PeriodView[]; facets: PersonFacets; total: number; people: { id: string; name: string; type: string; /** Null while the person does not work here. */ load: (number | null)[]; assignments: AssignedPerson[] }[] }

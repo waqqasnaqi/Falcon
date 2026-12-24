@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { PLAN_STATUSES, canAccess, hasPermission, type PlanSummary } from '@falcon/shared';
 import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
-import { Button, Confirm, Dialog, Empty, Failed, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from '../components/ui.tsx';
+import { Button, Confirm, ExportButton, Dialog, Empty, Failed, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from '../components/ui.tsx';
 import { date } from '../format.ts';
 import { useAccess } from '../session.ts';
 
@@ -29,7 +29,7 @@ export function Plans() {
     <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h1>Plans</h1>
-        {canWrite && <Button variant="main" onClick={() => setOpen({ kind: 'new' })}>Create plan</Button>}
+        <div className="flex gap-2"><ExportButton path={`/plans?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen({ kind: 'new' })}>Create plan</Button>}</div>
       </div>
       <div className="mb-5">
           <FilterBar filter={filter} fields={[
@@ -64,12 +64,12 @@ export function Plans() {
       {open?.kind === 'duplicate' && <Dialog title={`Duplicate ${open.plan.name}`} description="Copies its setup, work, costs and milestones. The copy is an uncommitted draft." onClose={close}>
         <Form submit="Duplicate plan" onCancel={close} action={async (v) => { await api('POST', `/plans/${open.plan.id}/duplicate`, v); await done(`${v.name} created`); }}><Field label="Name of the copy" name="name" defaultValue={`${open.plan.name} copy`} /></Form>
       </Dialog>}
-      {open?.kind === 'commit' && <Confirm title={open.plan.committed ? `Uncommit ${open.plan.name}?` : `Commit ${open.plan.name}?`} action={open.plan.committed ? 'Uncommit plan' : 'Commit plan'} onClose={close}
-        run={async () => { await api('POST', `/plans/${open.plan.id}/committed`, { committed: !open.plan.committed }); await done(open.plan.committed ? 'Plan uncommitted' : 'Plan committed'); }}>
+      {open?.kind === 'commit' && <Confirm title={open.plan.committed ? `Uncommit ${open.plan.name}?` : `Commit ${open.plan.name}?`} action={open.plan.committed ? 'Uncommit plan' : 'Commit plan'} anyway="Commit anyway" onClose={close}
+        run={async (confirmed) => { await api('POST', `/plans/${open.plan.id}/committed`, { committed: !open.plan.committed, confirmed }); await done(open.plan.committed ? 'Plan uncommitted' : 'Plan committed'); }}>
         {open.plan.committed ? 'It will no longer count towards people\'s total allocation.' : 'It will count towards people\'s total allocation across plans. Keep drafts and what-if copies uncommitted.'}
       </Confirm>}
       {open?.kind === 'delete' && <Confirm title={`Delete ${open.plan.name}?`} action="Delete plan" danger onClose={close} run={async () => { await api('DELETE', `/plans/${open.plan.id}`); await done(`${open.plan.name} deleted`); }}>
-        This removes its {open.plan.lineCount} {open.plan.lineCount === 1 ? 'line' : 'lines'}, teams, rates, milestones and saved versions. It cannot be undone.
+        This removes its {open.plan.lineCount} {open.plan.lineCount === 1 ? 'line' : 'lines'}, teams, people assignments, rates, milestones and saved versions. It cannot be undone.
       </Confirm>}
     </main>
   );
@@ -90,7 +90,7 @@ function NewPlan({ plans, onClose }: { plans: PlanSummary[]; onClose: () => void
           <Field label="Start date" name="startDate" type="date" defaultValue={`${year}-01-01`} />
           <Field label="End date" name="endDate" type="date" defaultValue={`${year}-12-31`} />
         </div>
-        <Field label="Copy setup from" name="copySetupFrom" defaultValue="" hint="Brings its roles, rates, teams, calendar and exchange rates, but no work"><option value="">Nothing, start empty</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Field>
+        <Field label="Copy setup from" name="copySetupFrom" defaultValue="" hint="Brings its roles, rates, teams and their people, calendar and exchange rates, but no work"><option value="">Nothing, start empty</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Field>
         <Field label="Currency" name="currency" defaultValue="AED" maxLength={3} hint="Three-letter code. All costs are shown in it." />
       </Form>
     </Dialog>

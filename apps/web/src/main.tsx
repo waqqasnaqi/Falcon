@@ -3,18 +3,21 @@ import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
-import { canAccess, historyFilter, lineFilter, milestoneFilter, personFilter, planFilter, type PlanSummary, type Session } from '@falcon/shared';
+import { canAccess, historyFilter, lineFilter, milestoneFilter, personFilter, planFilter, resourcingFilter, workloadFilter, type PlanSummary, type Session } from '@falcon/shared';
 import type { z } from 'zod';
 import { api, get, queryClient } from './api.ts';
 import { Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
+import { Backup } from './pages/Backup.tsx';
 import { History } from './pages/History.tsx';
 import { Milestones } from './pages/Milestones.tsx';
 import { People } from './pages/People.tsx';
 import { Plans } from './pages/Plans.tsx';
 import { Project } from './pages/Project.tsx';
+import { Resourcing } from './pages/Resourcing.tsx';
 import { SignIn } from './pages/SignIn.tsx';
 import { Teams } from './pages/Teams.tsx';
 import { Users } from './pages/Users.tsx';
+import { Workload } from './pages/Workload.tsx';
 import { SessionContext, useSession } from './session.ts';
 import './styles.css';
 
@@ -49,6 +52,7 @@ function TopBar() {
             <span className="max-w-[28ch] shrink-0 truncate border-l border-line pl-5 font-medium">{plan.data?.name}</span>
             {canAccess(access, 'plan.project') && <Link to="/plans/$plan/project" params={{ plan: planId }} className={tab}>Project plan</Link>}
             {canAccess(access, 'plan.milestones') && <Link to="/plans/$plan/milestones" params={{ plan: planId }} className={tab}>Milestones</Link>}
+            {canAccess(access, 'plan.resourcing') && <Link to="/plans/$plan/resourcing" params={{ plan: planId }} className={tab}>Resourcing</Link>}
             {(canAccess(access, 'plan.teams') || canAccess(access, 'plan.rates')) && <Link to="/plans/$plan/teams" params={{ plan: planId }} className={tab}>Teams and rates</Link>}
             {canAccess(access, 'plan.audit') && <Link to="/plans/$plan/history" params={{ plan: planId }} className={tab}>History</Link>}
           </>
@@ -56,7 +60,9 @@ function TopBar() {
           <>
             {canAccess(access, 'plan.plans') && <Link to="/plans" className={tab}>Plans</Link>}
             {canAccess(access, 'people.directory') && <Link to="/people" className={tab}>People</Link>}
+            {canAccess(access, 'people.directory') && canAccess(access, 'plan.resourcing') && <Link to="/workload" className={tab}>Workload</Link>}
             {access.superAdmin && <Link to="/users" className={tab}>Users</Link>}
+            {access.superAdmin && <Link to="/backup" className={tab}>Backup</Link>}
           </>
         )}
       </nav>
@@ -103,7 +109,10 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/milestones', component: Milestones, validateSearch: filters(milestoneFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/history', component: History, validateSearch: filters(historyFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/teams', component: Teams }),
+  createRoute({ getParentRoute: () => root, path: '/plans/$plan/resourcing', component: Resourcing, validateSearch: filters(resourcingFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/workload', component: Workload, validateSearch: filters(workloadFilter) }),
   createRoute({ getParentRoute: () => root, path: '/users', component: Users }),
+  createRoute({ getParentRoute: () => root, path: '/backup', component: Backup }),
 ] as const;
 const router = createRouter({ routeTree: root.addChildren(routes) });
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }

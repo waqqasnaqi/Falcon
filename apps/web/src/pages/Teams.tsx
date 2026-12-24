@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { RATE_UNITS, canAccess, hasPermission, type CatalogueView, type RateView, type RoleView } from '@falcon/shared';
 import { api, get, refresh } from '../api.ts';
-import { Button, Confirm, Dialog, Failed, Field, Form, Loading, RowMenu, saveChanges, useNotify } from '../components/ui.tsx';
+import { Button, Confirm, Dialog, Failed, Field, Form, Loading, RowMenu, saveChanges, useNotify, ExportButton } from '../components/ui.tsx';
 import { date, moneyExact, number } from '../format.ts';
 import { useAccess } from '../session.ts';
 
@@ -38,7 +38,7 @@ export function Teams() {
 
   return (
     <main className="mx-auto grid w-full max-w-[1180px] gap-10 px-6 py-8">
-      <h1>Teams and rates</h1>
+      <div className="flex items-center justify-between gap-4"><h1>Teams and rates</h1><ExportButton path={`/plans/${planId}/catalogue`} /></div>
       {canAccess(access, 'plan.rates') && <section>
         <div className="mb-3 flex items-center justify-between"><h2>{showRates ? 'Roles and rates' : 'Roles'}</h2>{editRates && <Button variant={roles.length ? 'plain' : 'main'} onClick={() => setOpen({ kind: 'role' })}>Add role</Button>}</div>
         {roles.length ? (

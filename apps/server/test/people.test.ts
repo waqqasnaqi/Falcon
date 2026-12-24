@@ -1,11 +1,6 @@
-import { resolve } from 'node:path';
-import { cp, mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { sql } from 'kysely';
-import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { emptyDatabase, ownerUrl, start, type Client } from './helpers.ts';
-import { migrate } from '../src/migrate.ts';
+import { start, type Client } from './helpers.ts';
 
 describe('directory', () => {
   let s: Awaited<ReturnType<typeof start>>;
@@ -56,20 +51,4 @@ describe('directory', () => {
     expect(await find('login=yes')).toEqual(['Lina']);
     expect((await s.admin('PATCH', `/api/users/${users[1].id}`, { personId: lina.id })).body.message).toMatch(/already has a login/);
   });
-});
-
-it('upgrades a milestone 1 database without losing role types', async () => {
-  const all = resolve(import.meta.dirname, '../../../db/migrations');
-  const first = await mkdtemp(`${tmpdir()}/falcon-migrations-`);
-  for (const f of ['001_foundation.sql', '002_starting_roles.sql']) await cp(`${all}/${f}`, `${first}/${f}`);
-  await emptyDatabase();
-  await migrate(ownerUrl, first);
-  const db = new pg.Client({ connectionString: ownerUrl });
-  await db.connect();
-  await db.query(`with p as (insert into plan (name, currency, start_date, end_date) values ('A','AED','2027-01-01','2027-12-31'), ('B','AED','2027-01-01','2027-12-31') returning id),
-    t as (insert into role_type (plan_id, name) select id, unnest(array['FTE','Intern']) from p returning *) insert into role (plan_id, name, grade, type_id) select plan_id, 'Dev ' || name, 8, id from t`);
-  expect(await migrate(ownerUrl, all, 'falcon_app')).toEqual(['003_plans_milestones_people.sql']);
-  const { rows } = await db.query('select r.name, w.name as type from role r join worker_type w on w.id = r.type_id order by 1');
-  expect(rows).toEqual([{ name: 'Dev FTE', type: 'FTE' }, { name: 'Dev FTE', type: 'FTE' }, { name: 'Dev Intern', type: 'Intern' }, { name: 'Dev Intern', type: 'Intern' }]);
-  await db.end();
 });

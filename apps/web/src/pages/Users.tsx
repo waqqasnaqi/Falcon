@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { PersonName, UserView, UsersView } from '@falcon/shared';
 import { api, get, queryClient } from '../api.ts';
-import { Button, Dialog, Failed, Field, Form, Loading, useNotify } from '../components/ui.tsx';
+import { Button, Dialog, Failed, Field, Form, Loading, useNotify, ExportButton } from '../components/ui.tsx';
 
 const Groups = ({ groups, chosen }: { groups: UsersView['groups']; chosen: string[] }) => (
   <fieldset><legend className="mb-1 font-medium">Groups</legend>
@@ -29,7 +29,7 @@ export function Users() {
   const done = async (message: string) => { await queryClient.invalidateQueries({ queryKey: ['users'] }); close(); notify({ message }); };
   return (
     <main className="mx-auto w-full max-w-[1080px] px-6 py-8">
-      <div className="mb-5 flex items-center justify-between"><h1>Users</h1><Button variant="main" onClick={() => setOpen('new')}>Add user</Button></div>
+      <div className="mb-5 flex items-center justify-between"><h1>Users</h1><div className="flex gap-2"><ExportButton path="/users" /><Button variant="main" onClick={() => setOpen('new')}>Add user</Button></div></div>
       <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
         <thead><tr><th>Username</th><th>Person</th><th>Groups</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{users.map((u) => (
