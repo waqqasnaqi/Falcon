@@ -9,7 +9,7 @@ type Timestamp = ColumnType<Date, Date | undefined, Date>;
 type Numeric = ColumnType<string, string | number, string | number>;
 export interface Schema {
   workspace_setting: { only_row: Generated<boolean>; time_zone: Generated<string>; fiscal_start_month: Generated<number> };
-  user_account: { id: Id; username: string; password_hash: string; super_admin: Generated<boolean>; active: Generated<boolean>; created_at: Timestamp };
+  user_account: { id: Id; username: string; password_hash: string; super_admin: Generated<boolean>; active: Generated<boolean>; created_at: Timestamp; person_id: string | null };
   session: { token_hash: string; user_id: string; expires_at: Date };
   sign_in_throttle: { username: string; failures: Generated<number>; locked_until: Date | null };
   access_role: { id: Id; name: string };
@@ -19,9 +19,12 @@ export interface Schema {
   access_group: { id: Id; name: string };
   group_role: { group_id: string; role_id: string };
   group_member: { group_id: string; user_id: string };
-  plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp };
+  plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp; sponsor: Generated<string>; manager: Generated<string>; department: Generated<string>; notes: Generated<string> };
   plan_holiday: { plan_id: string; date: string; name: string };
-  role_type: { id: Id; plan_id: string; name: string };
+  worker_type: { id: Id; name: string };
+  person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp };
+  milestone: { id: Id; plan_id: string; name: string; target_date: string; status: Generated<string>; owner_id: string | null; notes: Generated<string>; line_id: string | null };
+  plan_version: { id: Id; plan_id: string; name: string; created_at: Timestamp; created_by: string; revision: number; line_count: number; snapshot: ColumnType<unknown, string, never> };
   role: { id: Id; plan_id: string; name: string; grade: number; type_id: string };
   delivery_team: { id: Id; plan_id: string; name: string };
   delivery_team_role: { plan_id: string; team_id: string; role_id: string; quantity: Numeric };
@@ -29,7 +32,7 @@ export interface Schema {
   line_team: { id: Id; plan_id: string; line_id: string; team_id: string; allocation: Numeric; cost_excluded: Generated<boolean> };
   fx_rate: { plan_id: string; currency: string; value: Numeric };
   rate: { id: Id; plan_id: string; role_id: string; start_date: string; amount: Numeric; currency: string; unit: string };
-  audit_entry: { id: Generated<string>; at: Timestamp; user_id: string | null; username: string; plan_id: string | null; record: string; record_id: string | null; action: string; changes: string };
+  audit_entry: { id: Generated<string>; at: Timestamp; user_id: string | null; username: string; plan_id: string | null; record: string; record_id: string | null; action: string; label: Generated<string>; changes: ColumnType<Record<string, unknown>, string, never> };
 }
 export type Db = Kysely<Schema>;
 export type Tx = Transaction<Schema>;

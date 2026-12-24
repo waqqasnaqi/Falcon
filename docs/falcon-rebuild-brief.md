@@ -97,14 +97,14 @@ These add to page access and never replace it: for example, Commit plan also nee
 
 SuperAdmins can change these later.
 
-| Role | Plan | Team Capacity | Named permissions |
-| --- | --- | --- | --- |
-| Plan viewer | Read | None | None |
-| Plan manager | Write | Read | View rates and costs, Commit plan, Delete plan or restore version |
-| Resource manager | Read; Write on Resourcing | Read | View contact details |
-| Finance | Read; Write on Budget, Roles and Rates | None | View rates and costs |
-| Team member | None | Read; Write on Record Leave | None |
-| Capacity manager | None | Write | Manage others' leave, Manage PI, Override capacity |
+| Role | Plan | Team Capacity | People directory | Named permissions |
+| --- | --- | --- | --- | --- |
+| Plan viewer | Read | None | None | None |
+| Plan manager | Write | Read | Read | View rates and costs, Commit plan, Delete plan or restore version |
+| Resource manager | Read; Write on Resourcing | Read | Write | View contact details |
+| Finance | Read; Write on Budget, Roles and Rates | None | None | View rates and costs |
+| Team member | None | Read; Write on Record Leave | None | None |
+| Capacity manager | None | Write | Write | Manage others' leave, Manage PI, Override capacity |
 
 ### Shared behaviour
 

@@ -1,26 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useParams, useSearch } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { LINE_STATUSES, canAccess, type ApiError, type LineField, type LineFilter, type LineView, type PlanSummary, type ProjectView } from '@falcon/shared';
-import { ApiFailure, api, get, messageOf, queryClient } from '../api.ts';
+import { LINE_STATUSES, canAccess, type ApiError, type LineField, type LineView, type PlanSummary, type ProjectView } from '@falcon/shared';
+import { ApiFailure, api, get, messageOf, queryClient, toQuery } from '../api.ts';
 import { EditCell } from '../components/EditCell.tsx';
+import { FilterBar } from '../components/FilterBar.tsx';
 import { LinePanel } from '../components/LinePanel.tsx';
-import { Button, Dialog, Empty, Failed, Field, Form, Loading, StatusDot, useNotify } from '../components/ui.tsx';
-import { daysIn, localToday, money, moneyExact, monthName } from '../format.ts';
+import { Button, Dialog, Empty, Failed, Field, Form, Loading, StatusDot, statusColour, useNotify } from '../components/ui.tsx';
+import { date, daysIn, localToday, money, moneyExact, monthName } from '../format.ts';
 import { useAccess } from '../session.ts';
 
 const FIELD_NAMES: Record<string, string> = { name: 'Line', workstream: 'Workstream', startDate: 'Start', endDate: 'End', status: 'Status', description: 'Description' };
-type Row = { kind: 'group'; name: string; count: number } | { kind: 'line'; line: LineView };
+type Row = { kind: 'group'; name: string; ids: string[] } | { kind: 'line'; line: LineView };
 
 export function Project() {
   const { plan: planId } = useParams({ from: '/plans/$plan/project' });
   const filter = useSearch({ from: '/plans/$plan/project' });
-  const query = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
+  const query = toQuery(filter);
   const view = useQuery({ queryKey: ['project', planId, query], queryFn: () => get<ProjectView>(`/plans/${planId}/project?${query}`), placeholderData: keepPreviousData });
   const canWrite = canAccess(useAccess(), 'plan.project', 'write');
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string>();
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [conflict, setConflict] = useState<ApiError>();
   const notify = useNotify();
   const reload = useCallback(() => queryClient.invalidateQueries({ queryKey: ['project', planId] }), [planId]);
@@ -46,6 +48,8 @@ export function Project() {
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const data = view.data;
   const filtered = Object.values(filter).some(Boolean);
+  const archived = filter.archived === 'yes';
+  const selected = data.lines.filter((l) => chosen.has(l.id));
   const open = data.lines.find((l) => l.id === openId);
   return (
     <main className="flex min-h-0 flex-1 flex-col">
@@ -53,17 +57,22 @@ export function Project() {
         <div>
           <h1>Project plan</h1>
           <p className="text-quiet">
-            {data.lines.length} {data.lines.length === 1 ? 'line' : 'lines'}{filtered && ` of ${data.plan.lineCount}`}
-            {data.costs && <>, costing <strong className="font-semibold text-ink">{data.plan.currency} {money(data.costs.total)}</strong>{(filter.from || filter.to) && ' in these dates'}</>}
+            {data.lines.length} {archived && 'archived '}{data.lines.length === 1 ? 'line' : 'lines'}{filtered && ` of ${archived ? data.archivedCount : data.plan.lineCount}`}
+            {data.costs && !archived && <>, costing <strong className="font-semibold text-ink">{data.plan.currency} {money(data.costs.total)}</strong>{(filter.from || filter.to) && ' in these dates'}</>}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <Filters planId={planId} filter={filter} workstreams={data.workstreams} />
+          <FilterBar filter={filter} fields={[
+            { key: 'q', label: 'Search', type: 'search' }, { key: 'workstream', label: 'Workstream', options: data.workstreams }, { key: 'status', label: 'Status', options: LINE_STATUSES },
+            { key: 'from', label: 'From', type: 'date' }, { key: 'to', label: 'To', type: 'date' },
+            ...(data.archivedCount || archived ? [{ key: 'archived', label: 'Show', all: 'Current', options: [{ value: 'yes', label: `Archived (${data.archivedCount})` }] }] : []),
+          ]} />
           {canWrite && <Button variant="main" onClick={() => setAdding(true)}>Add line</Button>}
         </div>
       </div>
+      {selected.length > 0 && <BulkDates planId={planId} ids={selected.map((l) => l.id)} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
       {data.lines.length ? (
-        <Grid data={data} canWrite={canWrite} save={save} onOpen={setOpenId} stale={view.isPlaceholderData} />
+        <Grid chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} save={save} onOpen={setOpenId} stale={view.isPlaceholderData} />
       ) : (
         <div className="border-t border-line bg-surface px-6">
           <Empty title={filtered ? 'No lines match these filters' : 'No work in this plan yet'}>
@@ -76,7 +85,7 @@ export function Project() {
       {conflict && (
         <Dialog title="Someone else changed this first" description="Nothing was overwritten. Reload to see the saved value, then make your change again if you still need it." onClose={() => setConflict(undefined)}>
           <table className="table mb-5"><thead><tr><th>Field</th><th>Saved</th><th>Yours</th></tr></thead>
-            <tbody>{conflict.conflicts?.map((c) => <tr key={c.field}><td>{FIELD_NAMES[c.field]}</td><td>{c.saved}</td><td>{c.yours}</td></tr>)}</tbody></table>
+            <tbody>{conflict.conflicts?.map((c) => <tr key={c.field}><td>{FIELD_NAMES[c.field]}</td><td>{String(c.saved)}</td><td>{String(c.yours)}</td></tr>)}</tbody></table>
           <div className="flex justify-end"><Button variant="main" onClick={async () => { await reload(); setConflict(undefined); }}>Reload</Button></div>
         </Dialog>
       )}
@@ -105,46 +114,12 @@ function download(name: string, content: unknown) {
   URL.revokeObjectURL(url);
 }
 
-function Filters({ planId, filter, workstreams }: { planId: string; filter: LineFilter; workstreams: string[] }) {
-  const navigate = useNavigate();
-  const set = useCallback((change: Partial<Record<keyof LineFilter, string>>) =>
-    navigate({ to: '/plans/$plan/project', params: { plan: planId }, replace: true, search: (old) => {
-      const next = { ...old, ...change };
-      return Object.fromEntries(Object.entries(next).filter(([, v]) => v)) as LineFilter;
-    } }), [navigate, planId]);
-  const [q, setQ] = useState(filter.q ?? '');
-  useEffect(() => setQ(filter.q ?? ''), [filter.q]);
-  useEffect(() => {
-    if (q.trim() === (filter.q ?? '')) return;
-    const timer = setTimeout(() => set({ q: q.trim() }), 250);
-    return () => clearTimeout(timer);
-  }, [q, filter.q, set]);
-  const label = 'grid gap-1 text-[13px] text-quiet';
-  return (
-    <search className="flex flex-wrap items-end gap-2">
-      <label className={label}>Search<input type="search" className="control w-40!" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      <label className={label}>Workstream<select className="control w-36!" value={filter.workstream ?? ''} onChange={(e) => set({ workstream: e.target.value })}><option value="">All</option>{workstreams.map((w) => <option key={w}>{w}</option>)}</select></label>
-      <label className={label}>Status<select className="control w-32!" value={filter.status ?? ''} onChange={(e) => set({ status: e.target.value })}><option value="">All</option>{LINE_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
-      <DateFilter label="From" value={filter.from} onChange={(from) => set({ from })} />
-      <DateFilter label="To" value={filter.to} onChange={(to) => set({ to })} />
-      {Object.values(filter).some(Boolean) && <Button variant="quiet" onClick={() => set({ q: '', workstream: '', status: '', from: '', to: '' })}>Clear filters</Button>}
-    </search>
-  );
-}
-/** Waits until a full date has been typed; a half-typed year is a valid date to the browser. */
-function DateFilter({ label, value = '', onChange }: { label: string; value?: string; onChange: (v: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const change = (v: string) => { setDraft(v); if (!v || v >= '1990') onChange(v); };
-  return <label className="grid gap-1 text-[13px] text-quiet">{label}<input type="date" className="control w-36!" value={draft} onChange={(e) => change(e.target.value)} /></label>;
-}
-
 const ROW = 40;
-function Grid({ data, canWrite, save, onOpen, stale }: { data: ProjectView; canWrite: boolean; save: (l: LineView, f: LineField, to: string) => Promise<boolean>; onOpen: (id: string) => void; stale: boolean }) {
+function Grid({ data, canWrite, save, onOpen, stale, chosen, setChosen }: { chosen: ReadonlySet<string>; setChosen: (ids: ReadonlySet<string>) => void; data: ProjectView; canWrite: boolean; save: (l: LineView, f: LineField, to: string) => Promise<boolean>; onOpen: (id: string) => void; stale: boolean }) {
   const { months, lines, costs, plan } = data;
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useMemo<Row[]>(() => [...Map.groupBy(lines, (l) => l.workstream)].flatMap(([name, group]): Row[] => [
-    { kind: 'group', name, count: group.length }, ...group.map((line): Row => ({ kind: 'line', line })),
+    { kind: 'group', name, ids: group.map((l) => l.id) }, ...group.map((line): Row => ({ kind: 'line', line })),
   ]), [lines]);
   const peak = useMemo(() => Math.max(1, ...lines.flatMap((l) => Object.values(l.costs?.months ?? {}).map(Number))), [lines]);
   const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 10 });
@@ -152,12 +127,14 @@ function Grid({ data, canWrite, save, onOpen, stale }: { data: ProjectView; canW
   const before = items[0]?.start ?? 0;
   const after = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
   const today = localToday();
+  const choose = (ids: string[], on: boolean) => { const next = new Set(chosen); for (const id of ids) on ? next.add(id) : next.delete(id); setChosen(next); };
+  const box = (label: string, ids: string[]) => canWrite && <input type="checkbox" aria-label={label} checked={ids.every((id) => chosen.has(id))} onChange={(e) => choose(ids, e.target.checked)} className="size-4 shrink-0 accent-(--slate)" />;
   const width = 5 + (costs ? 1 : 0) + months.length;
 
   const head = 'sticky top-0 z-20 border-b border-line bg-surface px-2 py-1.5 text-left align-bottom font-medium text-quiet';
   const foot = 'sticky bottom-0 z-20 h-10 border-t border-line bg-surface px-2 text-right font-semibold';
   return (
-    <div ref={scroller} tabIndex={0} role="region" aria-label="Project plan by month" className={`min-h-0 flex-1 overflow-auto border-t border-line bg-surface ${stale ? 'opacity-60' : ''}`}>
+    <div ref={scroller} tabIndex={0} role="region" aria-label="Project plan by month" className={`relative min-h-0 flex-1 overflow-auto border-t border-line bg-surface ${stale ? 'opacity-60' : ''}`}>
       <table aria-rowcount={rows.length + 1} className="w-max min-w-full border-separate border-spacing-0">
         <colgroup><col style={{ width: 'var(--name)' }} /><col style={{ width: 126 }} /><col style={{ width: 106 }} /><col style={{ width: 106 }} /><col style={{ width: 92 }} />{costs && <col style={{ width: 104 }} />}{months.map((m) => <col key={m} style={{ width: 80 }} />)}</colgroup>
         <thead>
@@ -177,7 +154,7 @@ function Grid({ data, canWrite, save, onOpen, stale }: { data: ProjectView; canW
             const row = rows[item.index]!;
             if (row.kind === 'group') return (
               <tr key={`g-${row.name}`} style={{ height: ROW }}>
-                <th scope="rowgroup" className="sticky left-0 z-10 max-w-(--name) truncate border-b border-line bg-raised pl-6 text-left font-semibold">{row.name} <span className="font-normal text-quiet">{row.count}</span></th>
+                <th scope="rowgroup" className="sticky left-0 z-10 max-w-(--name) truncate border-b border-line bg-raised pl-6 text-left font-semibold"><span className="flex items-center gap-3">{box(`Select all in ${row.name}`, row.ids)}<span className="truncate">{row.name} <span className="font-normal text-quiet">{row.ids.length}</span></span></span></th>
                 <td colSpan={width - 1} className="border-b border-line bg-raised" />
               </tr>
             );
@@ -186,7 +163,7 @@ function Grid({ data, canWrite, save, onOpen, stale }: { data: ProjectView; canW
             const label = (what: string) => `${what} of ${line.name}`;
             return (
               <tr key={line.id} style={{ height: ROW }}>
-                <th scope="row" className="sticky left-0 z-10 w-(--name) border-b border-line bg-surface pr-1 pl-4 font-normal"><EditCell label={label('Name')} {...edit('name')} /></th>
+                <th scope="row" className="sticky left-0 z-10 w-(--name) border-b border-line bg-surface pr-1 pl-6 font-normal"><span className={`flex items-center ${canWrite ? 'gap-1' : '-ml-2'}`}>{box(`Select ${line.name}`, [line.id])}<EditCell label={label('Name')} {...edit('name')} /></span></th>
                 <td className="w-[126px] border-b border-line px-1"><span className="flex items-center pl-1"><StatusDot status={line.status} /><EditCell label={label('Status')} options={LINE_STATUSES} {...edit('status')} /></span></td>
                 <td className="border-b border-line"><EditCell label={label('Start')} type="date" {...edit('startDate')} /></td>
                 <td className="border-b border-line"><EditCell label={label('End')} type="date" {...edit('endDate')} /></td>
@@ -233,8 +210,34 @@ function MonthCell({ month, line, peak, today }: { month: string; line: LineView
         background: line.status === 'Cancelled' ? 'var(--line)' : `color-mix(in srgb, var(--bar) ${strength}%, var(--surface))`,
         borderRadius: `${l} ${r} ${r} ${l}`,
       }} />}
+      {line.milestones.filter((m) => m.targetDate.startsWith(month)).map((m) => (
+        <span key={m.id} title={`${m.name}, ${date(m.targetDate)}, ${m.status}`} className="absolute top-[28px] z-[1] size-2 -translate-x-1/2 rotate-45 border border-surface box-content" style={{ left: `${((Number(m.targetDate.slice(8)) - 0.5) / days) * 100}%`, background: statusColour(m.status) }}>
+          <span className="sr-only">Milestone: {m.name}, {date(m.targetDate)}, {m.status}</span>
+        </span>
+      ))}
       <span className="relative px-2 text-[13px]">{cost && Number(cost) ? money(cost) : active && <span className="sr-only">Active</span>}</span>
     </td>
+  );
+}
+
+function BulkDates({ planId, ids, onDone, onClear }: { planId: string; ids: string[]; onDone: () => Promise<void>; onClear: () => void }) {
+  const [dates, setDates] = useState({ startDate: '', endDate: '' });
+  const notify = useNotify();
+  const run = async () => {
+    try {
+      await api('POST', `/plans/${planId}/lines/dates`, { ids, ...(dates.startDate && { startDate: dates.startDate }), ...(dates.endDate && { endDate: dates.endDate }) });
+      await onDone();
+      notify({ message: `Dates changed on ${ids.length} ${ids.length === 1 ? 'line' : 'lines'}` });
+    } catch (e) { notify({ message: messageOf(e), bad: true }); }
+  };
+  const field = (key: 'startDate' | 'endDate', label: string) => <label className="flex items-center gap-2">{label}<input type="date" className="control w-36!" value={dates[key]} onChange={(e) => setDates({ ...dates, [key]: e.target.value })} /></label>;
+  return (
+    <div role="group" aria-label="Change selected lines" className="flex flex-wrap items-center gap-3 border-t border-line bg-raised px-6 py-2">
+      <strong className="mr-2 font-semibold">{ids.length} selected</strong>
+      {field('startDate', 'New start')}{field('endDate', 'New end')}
+      <Button variant="main" disabled={!dates.startDate && !dates.endDate} onClick={run}>Change dates</Button>
+      <Button variant="quiet" onClick={onClear}>Clear selection</Button>
+    </div>
   );
 }
 

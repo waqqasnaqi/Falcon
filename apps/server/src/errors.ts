@@ -20,6 +20,9 @@ export function fromDatabase(error: unknown): AppError | undefined {
   const { code, constraint = '' } = error as { code?: string; constraint?: string };
   if (code === '23505') {
     if (constraint === 'user_account_username') return invalid('That username is already taken', { username: 'Already taken' });
+    if (constraint === 'user_account_person') return invalid('That person already has a login', { personId: 'Already has a login' });
+    if (constraint === 'person_employee_id') return invalid('Someone in the directory already has that employee ID', { employeeId: 'Already in use' });
+    if (constraint === 'person_email') return invalid('Someone in the directory already has that email address', { email: 'Already in use' });
     if (constraint.startsWith('rate_')) return invalid('This role already has a rate starting on that date', { startDate: 'Already has a rate' });
     return invalid('That name is already in use', { name: 'Already in use' });
   }

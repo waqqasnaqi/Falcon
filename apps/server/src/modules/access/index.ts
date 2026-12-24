@@ -5,6 +5,7 @@ import { resolveAccess, type Access, type Capability, type Level, type Page, typ
 import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
+import { getPersonNames } from '../people/index.ts';
 
 export interface SignedInUser { id: string; username: string; access: Access }
 const SESSION_HOURS = 12;
@@ -14,7 +15,7 @@ const decoy = hash(randomBytes(16).toString('hex'));
 
 export const needsSetup = async (db: Db | Tx) => !(await db.selectFrom('user_account').select('id').limit(1).executeTakeFirst());
 
-export async function setUp(db: Db, expectedCode: string, input: { code: string; username: string; password: string }): Promise<void> {
+export async function setUp(db: Db, expectedCode: string, input: { code: string; username: string; password: string }, prepare: (tx: Tx, actor: Actor) => Promise<unknown>): Promise<void> {
   if (!timingSafeEqual(Buffer.from(tokenHash(input.code)), Buffer.from(tokenHash(expectedCode)))) {
     throw invalid('That setup code is not correct', { code: 'Not correct' });
   }
@@ -24,6 +25,7 @@ export async function setUp(db: Db, expectedCode: string, input: { code: string;
     if (!(await needsSetup(tx))) throw new AppError(409, { code: 'already-set-up', message: 'Falcon is already set up. Sign in instead.' });
     const user = await tx.insertInto('user_account').values({ username: input.username, password_hash, super_admin: true }).returning('id').executeTakeFirstOrThrow();
     await audit(tx, { id: user.id, username: input.username }, { record: 'user', recordId: user.id, action: 'set up workspace' });
+    await prepare(tx, { id: user.id, username: input.username });
   });
 }
 
@@ -97,34 +99,36 @@ export async function changePassword(db: Db, user: SignedInUser, token: string, 
 }
 
 export async function listUsers(db: Db): Promise<UsersView> {
-  const [users, members, groups] = await Promise.all([
-    db.selectFrom('user_account').select(['id', 'username', 'active', 'super_admin']).orderBy(sql`lower(username)`).execute(),
+  const [users, members, groups, people] = await Promise.all([
+    db.selectFrom('user_account').select(['id', 'username', 'active', 'super_admin', 'person_id']).orderBy(sql`lower(username)`).execute(),
     db.selectFrom('group_member').selectAll().execute(),
     db.selectFrom('access_group as g').leftJoin('group_role as gr', 'gr.group_id', 'g.id').leftJoin('access_role as r', 'r.id', 'gr.role_id')
       .select(['g.id', 'g.name', sql<string[]>`coalesce(array_agg(r.name) filter (where r.name is not null), '{}')`.as('roles')]).groupBy(['g.id', 'g.name']).orderBy('g.name').execute(),
+    getPersonNames(db),
   ]);
+  const names = new Map(people.map((p) => [p.id, p.name]));
   return {
-    users: users.map((u) => ({ id: u.id, username: u.username, active: u.active, superAdmin: u.super_admin, groupIds: members.filter((m) => m.user_id === u.id).map((m) => m.group_id) })),
+    users: users.map((u) => ({ id: u.id, username: u.username, active: u.active, superAdmin: u.super_admin, groupIds: members.filter((m) => m.user_id === u.id).map((m) => m.group_id), personId: u.person_id, personName: names.get(u.person_id ?? '') ?? null })),
     groups,
   };
 }
 
-export async function createUser(db: Db, actor: Actor, input: { username: string; password: string; groupIds: string[] }): Promise<string> {
+export async function createUser(db: Db, actor: Actor, input: { username: string; password: string; groupIds: string[]; personId: string | null }): Promise<string> {
   const password_hash = await hash(input.password);
   return db.transaction().execute(async (tx) => {
-    const { id } = await tx.insertInto('user_account').values({ username: input.username, password_hash }).returning('id').executeTakeFirstOrThrow();
+    const { id } = await tx.insertInto('user_account').values({ username: input.username, password_hash, person_id: input.personId }).returning('id').executeTakeFirstOrThrow();
     if (input.groupIds.length) await tx.insertInto('group_member').values(input.groupIds.map((group_id) => ({ group_id, user_id: id }))).execute();
     await audit(tx, actor, { record: 'user', recordId: id, action: 'create', changes: { username: input.username, groupIds: input.groupIds } });
     return id;
   });
 }
 
-export async function changeUser(db: Db, actor: Actor, id: string, change: { active?: boolean; superAdmin?: boolean; groupIds?: string[] }): Promise<void> {
+export async function changeUser(db: Db, actor: Actor, id: string, change: { active?: boolean; superAdmin?: boolean; groupIds?: string[]; personId?: string | null }): Promise<void> {
   await db.transaction().execute(async (tx) => {
     await sql`select pg_advisory_xact_lock(727004)`.execute(tx);
     const user = await tx.selectFrom('user_account').selectAll().where('id', '=', id).executeTakeFirst();
     if (!user) throw notFound('user');
-    const next = { active: change.active ?? user.active, super_admin: change.superAdmin ?? user.super_admin };
+    const next = { active: change.active ?? user.active, super_admin: change.superAdmin ?? user.super_admin, person_id: change.personId === undefined ? user.person_id : change.personId };
     if (user.active && user.super_admin && !(next.active && next.super_admin)) {
       const other = await tx.selectFrom('user_account').select('id').where('active', '=', true).where('super_admin', '=', true).where('id', '!=', id).executeTakeFirst();
       if (!other) throw invalid('This is the last active SuperAdmin. Appoint another one first.');
@@ -138,3 +142,5 @@ export async function changeUser(db: Db, actor: Actor, id: string, change: { act
     await audit(tx, actor, { record: 'user', recordId: id, action: 'change access', changes: change });
   });
 }
+
+export const peopleWithLogin = async (db: Db) => (await db.selectFrom('user_account').select('person_id').where('person_id', 'is not', null).execute()).map((u) => u.person_id!);

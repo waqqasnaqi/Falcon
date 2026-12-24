@@ -1,0 +1,53 @@
+name: Checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5544:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # Playwright is only needed here, so it is not a dependency of the project.
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+        env:
+          E2E_SHOTS: ${{ runner.temp }}
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t falcon .
+      - name: Start the image against an empty database
+        run: |
+          docker network create falcon
+          docker run -d --name db --network falcon -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in $(seq 30); do docker exec db pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
+          docker run --rm --network falcon -e DATABASE_URL=postgres://postgres@db/postgres falcon node apps/server/dist/migrate.js
+          docker run -d --name app --network falcon -p 4000:4000 -e DATABASE_URL=postgres://postgres@db/postgres -e SETUP_CODE=check falcon
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:4000/healthz && exit 0; sleep 1; done
+          docker logs app; exit 1

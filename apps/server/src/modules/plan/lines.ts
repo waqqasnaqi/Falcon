@@ -1,0 +1,119 @@
+import { sql } from 'kysely';
+import type { z } from 'zod';
+import { lineFields, type LineField, type LineFilter, type bulkDates, type lineTeamChange, type newLine, type newLineTeam } from '@falcon/shared';
+import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
+import type { Db, Tx } from '../../db.ts';
+import { invalid, notFound } from '../../errors.ts';
+import type { Actor } from '../audit/index.ts';
+import { changePlan, insertAll, type PlanRow } from './core.ts';
+
+function insidePlan(plan: PlanRow, line: { startDate: string; endDate: string }): void {
+  if (line.startDate > line.endDate) throw invalid('The end date must be on or after the start date', { endDate: 'Before the start date' });
+  if (line.startDate < plan.startDate) throw invalid(`The plan starts on ${plan.startDate}`, { startDate: 'Before the plan starts' });
+  if (line.endDate > plan.endDate) throw invalid(`The plan ends on ${plan.endDate}`, { endDate: 'After the plan ends' });
+}
+async function findLine(tx: Tx, planId: string, lineId: string) {
+  const row = await tx.selectFrom('project_line').selectAll().where('plan_id', '=', planId).where('id', '=', lineId).executeTakeFirst();
+  if (!row) throw notFound('line');
+  return row;
+}
+
+export const createLine = (db: Db, actor: Actor, planId: string, input: z.output<typeof newLine>) => changePlan(db, actor, planId, async (tx, plan) => {
+  insidePlan(plan, input);
+  const { id } = await tx.insertInto('project_line').values({ plan_id: planId, name: input.name, workstream: input.workstream, start_date: input.startDate, end_date: input.endDate, status: input.status, description: input.description }).returning('id').executeTakeFirstOrThrow();
+  return { entries: [{ record: 'project line', recordId: id, label: input.name, action: 'create', changes: input }], result: id };
+});
+
+const COLUMN: Record<LineField, string> = { name: 'name', workstream: 'workstream', startDate: 'start_date', endDate: 'end_date', status: 'status', description: 'description' };
+export const updateLine = (db: Db, actor: Actor, planId: string, lineId: string, changes: Changes<LineField>) => changePlan(db, actor, planId, async (tx, plan) => {
+  const row = await findLine(tx, planId, lineId);
+  const saved = Object.fromEntries(Object.entries(COLUMN).map(([f, c]) => [f, row[c as keyof typeof row]]));
+  const { next, changed, log } = applyChanges(lineFields, saved, changes);
+  insidePlan(plan, next);
+  if (!changed.length) return { entries: [], result: undefined };
+  await tx.updateTable('project_line').set(columnsFor(COLUMN, changed, next)).where('id', '=', lineId).execute();
+  return { entries: [{ record: 'project line', recordId: lineId, label: next.name, action: 'change', changes: log }], result: undefined };
+});
+
+/** Moves every chosen line or none of them. */
+export const changeDates = (db: Db, actor: Actor, planId: string, { ids, startDate, endDate }: z.output<typeof bulkDates>) => changePlan(db, actor, planId, async (tx, plan) => {
+  const unique = [...new Set(ids)];
+  const rows = await tx.selectFrom('project_line').selectAll().where('plan_id', '=', planId).where('id', 'in', unique).execute();
+  if (rows.length !== unique.length) throw notFound('line');
+  const entries = [];
+  for (const row of rows) {
+    const next = { startDate: startDate ?? row.start_date, endDate: endDate ?? row.end_date };
+    try { insidePlan(plan, next); } catch (e) { throw invalid(`${row.name}: ${(e as Error).message}. No lines were changed.`); }
+    const log = { ...(next.startDate !== row.start_date && { startDate: { from: row.start_date, to: next.startDate } }), ...(next.endDate !== row.end_date && { endDate: { from: row.end_date, to: next.endDate } }) };
+    if (!Object.keys(log).length) continue;
+    await tx.updateTable('project_line').set({ start_date: next.startDate, end_date: next.endDate }).where('id', '=', row.id).execute();
+    entries.push({ record: 'project line', recordId: row.id, label: row.name, action: 'change', changes: log });
+  }
+  return { entries, result: entries.length };
+});
+
+export const setArchived = (db: Db, actor: Actor, planId: string, lineId: string, archived: boolean) => changePlan(db, actor, planId, async (tx) => {
+  const row = await findLine(tx, planId, lineId);
+  if (row.archived === archived) return { entries: [], result: undefined };
+  await tx.updateTable('project_line').set({ archived }).where('id', '=', lineId).execute();
+  return { entries: [{ record: 'project line', recordId: lineId, label: row.name, action: archived ? 'archive' : 'restore' }], result: undefined };
+});
+
+export const duplicateLine = (db: Db, actor: Actor, planId: string, lineId: string) => changePlan(db, actor, planId, async (tx) => {
+  const { id: _, created_at: __, ...row } = await findLine(tx, planId, lineId);
+  const name = `${row.name} (copy)`.slice(0, 200);
+  const { id } = await tx.insertInto('project_line').values({ ...row, name, archived: false }).returning('id').executeTakeFirstOrThrow();
+  const teams = await tx.selectFrom('line_team').select(['plan_id', 'team_id', 'allocation', 'cost_excluded']).where('line_id', '=', lineId).execute();
+  await insertAll(tx, 'line_team', teams.map((team) => ({ ...team, line_id: id })));
+  return { entries: [{ record: 'project line', recordId: id, label: name, action: 'duplicate', changes: { copiedFrom: row.name } }], result: id };
+});
+
+export const deleteLine = (db: Db, actor: Actor, planId: string, lineId: string) => changePlan(db, actor, planId, async (tx) => {
+  const row = await findLine(tx, planId, lineId);
+  await tx.deleteFrom('project_line').where('id', '=', lineId).execute();
+  return { entries: [{ record: 'project line', recordId: lineId, label: row.name, action: 'delete' }], result: undefined };
+});
+
+// Team assignments
+async function describe(tx: Tx, planId: string, id: string) {
+  const row = await tx.selectFrom('line_team as lt').innerJoin('delivery_team as t', 't.id', 'lt.team_id').innerJoin('project_line as l', 'l.id', 'lt.line_id')
+    .select(['lt.allocation', 'lt.cost_excluded', 't.name as team', 'l.name as line']).where('lt.plan_id', '=', planId).where('lt.id', '=', id).executeTakeFirst();
+  if (!row) throw notFound('assignment');
+  return { ...row, label: `${row.team} on ${row.line}` };
+}
+export const assignTeam = (db: Db, actor: Actor, planId: string, lineId: string, input: z.output<typeof newLineTeam>) => changePlan(db, actor, planId, async (tx) => {
+  const { id } = await tx.insertInto('line_team').values({ plan_id: planId, line_id: lineId, team_id: input.teamId, allocation: input.allocation }).returning('id').executeTakeFirstOrThrow();
+  return { entries: [{ record: 'team assignment', recordId: id, label: (await describe(tx, planId, id)).label, action: 'create', changes: { allocation: input.allocation } }], result: id };
+});
+export const updateAssignment = (db: Db, actor: Actor, planId: string, id: string, input: z.output<typeof lineTeamChange>) => changePlan(db, actor, planId, async (tx) => {
+  const row = await describe(tx, planId, id);
+  const next = { allocation: input.allocation ?? Number(row.allocation), cost_excluded: input.costExcluded ?? row.cost_excluded };
+  await tx.updateTable('line_team').set(next).where('id', '=', id).execute();
+  const log = { ...(next.allocation !== Number(row.allocation) && { allocation: { from: row.allocation, to: next.allocation } }), ...(next.cost_excluded !== row.cost_excluded && { costExcluded: { from: row.cost_excluded, to: next.cost_excluded } }) };
+  return { entries: Object.keys(log).length ? [{ record: 'team assignment', recordId: id, label: row.label, action: 'change', changes: log }] : [], result: undefined };
+});
+export const unassignTeam = (db: Db, actor: Actor, planId: string, id: string) => changePlan(db, actor, planId, async (tx) => {
+  const { label } = await describe(tx, planId, id);
+  await tx.deleteFrom('line_team').where('id', '=', id).execute();
+  return { entries: [{ record: 'team assignment', recordId: id, label, action: 'delete' }], result: undefined };
+});
+
+/** Lines overlapping the dates and matching the filter, each with its team assignments. Archived lines only when asked for. */
+export async function getLines(db: Db | Tx, planId: string, filter: LineFilter = {}) {
+  let query = db.selectFrom('project_line').select(['id', 'name', 'workstream', 'start_date as startDate', 'end_date as endDate', 'status', 'description', 'archived']).where('plan_id', '=', planId).where('archived', '=', filter.archived === 'yes');
+  if (filter.workstream) query = query.where('workstream', '=', filter.workstream);
+  if (filter.status) query = query.where('status', '=', filter.status);
+  if (filter.from) query = query.where('end_date', '>=', filter.from);
+  if (filter.to) query = query.where('start_date', '<=', filter.to);
+  if (filter.q) query = query.where(sql<boolean>`strpos(lower(name || ' ' || workstream || ' ' || description), lower(${filter.q})) > 0`);
+  const [lines, teams] = await Promise.all([
+    query.orderBy('workstream').orderBy('start_date').orderBy('name').execute(),
+    db.selectFrom('line_team as lt').innerJoin('delivery_team as t', 't.id', 'lt.team_id').select(['lt.id', 'line_id', 'team_id as teamId', 't.name as teamName', 'allocation', 'cost_excluded as costExcluded']).where('lt.plan_id', '=', planId).orderBy('t.name').execute(),
+  ]);
+  const byLine = Map.groupBy(teams, (t) => t.line_id);
+  return lines.map((l) => ({ ...l, teams: (byLine.get(l.id) ?? []).map(({ line_id: _, ...t }) => t) }));
+}
+export const getWorkstreams = async (db: Db | Tx, planId: string) =>
+  (await db.selectFrom('project_line').select('workstream').distinct().where('plan_id', '=', planId).orderBy('workstream').execute()).map((r) => r.workstream);
+export const countArchived = async (db: Db | Tx, planId: string) =>
+  (await db.selectFrom('project_line').select(sql<number>`count(*)::int`.as('n')).where('plan_id', '=', planId).where('archived', '=', true).executeTakeFirstOrThrow()).n;

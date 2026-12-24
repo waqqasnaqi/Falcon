@@ -32,7 +32,7 @@ describe('hidden costs', () => {
     const catalogue = (await c('GET', `/api/plans/${p.plan}/catalogue`)).body;
     expect(catalogue.roles.map((r: any) => r.name)).toEqual(['Developer', 'Tester']);
     const everything = JSON.stringify([view, catalogue]);
-    for (const leak of ['cost', 'rates', '1000', '27500', '22000']) expect(everything).not.toContain(leak);
+    for (const leak of ['"cost"', '"costs"', '"rates"', '1000', '27500', '22000']) expect(everything).not.toContain(leak);
     expect((await c('GET', `/api/plans/${p.plan}/lines/${p.line}/costs`)).status).toBe(403);
   });
   it('finance can change rates but not project work', async () => {

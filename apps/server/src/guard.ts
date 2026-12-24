@@ -17,7 +17,7 @@ declare module 'fastify' {
 }
 
 /** Fields removed from every response unless the user holds the permission. Name money fields accordingly. */
-export const PROTECTED_FIELDS: Record<string, Permission> = { cost: 'view-costs', costs: 'view-costs', rates: 'view-costs' };
+export const PROTECTED_FIELDS: Record<string, Permission> = { cost: 'view-costs', costs: 'view-costs', rates: 'view-costs', contact: 'view-contacts' };
 
 export function withoutProtectedFields(value: unknown, access: Access | undefined): unknown {
   if (Array.isArray(value)) return value.map((v) => withoutProtectedFields(v, access));

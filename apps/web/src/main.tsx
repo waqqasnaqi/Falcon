@@ -1,11 +1,15 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { Link, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams } from '@tanstack/react-router';
+import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
-import { canAccess, lineFilter, type LineFilter, type PlanSummary, type Session } from '@falcon/shared';
+import { canAccess, historyFilter, lineFilter, milestoneFilter, personFilter, planFilter, type PlanSummary, type Session } from '@falcon/shared';
+import type { z } from 'zod';
 import { api, get, queryClient } from './api.ts';
 import { Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
+import { History } from './pages/History.tsx';
+import { Milestones } from './pages/Milestones.tsx';
+import { People } from './pages/People.tsx';
 import { Plans } from './pages/Plans.tsx';
 import { Project } from './pages/Project.tsx';
 import { SignIn } from './pages/SignIn.tsx';
@@ -44,11 +48,14 @@ function TopBar() {
             {canAccess(access, 'plan.plans') && <Link to="/plans" className={tab} activeOptions={{ exact: true }}>All plans</Link>}
             <span className="max-w-[28ch] shrink-0 truncate border-l border-line pl-5 font-medium">{plan.data?.name}</span>
             {canAccess(access, 'plan.project') && <Link to="/plans/$plan/project" params={{ plan: planId }} className={tab}>Project plan</Link>}
+            {canAccess(access, 'plan.milestones') && <Link to="/plans/$plan/milestones" params={{ plan: planId }} className={tab}>Milestones</Link>}
             {(canAccess(access, 'plan.teams') || canAccess(access, 'plan.rates')) && <Link to="/plans/$plan/teams" params={{ plan: planId }} className={tab}>Teams and rates</Link>}
+            {canAccess(access, 'plan.audit') && <Link to="/plans/$plan/history" params={{ plan: planId }} className={tab}>History</Link>}
           </>
         ) : (
           <>
             {canAccess(access, 'plan.plans') && <Link to="/plans" className={tab}>Plans</Link>}
+            {canAccess(access, 'people.directory') && <Link to="/people" className={tab}>People</Link>}
             {access.superAdmin && <Link to="/users" className={tab}>Users</Link>}
           </>
         )}
@@ -77,18 +84,24 @@ function TopBar() {
 function Home() {
   const { access } = useSession();
   if (canAccess(access, 'plan.plans')) return <Plans />;
+  if (canAccess(access, 'people.directory')) return <Navigate to="/people" />;
   return <main className="px-6"><Empty title="Nothing to show yet">Your account does not have access to any pages that are available. Ask an administrator to add you to a group.</Empty></main>;
 }
 
 const root = createRootRoute({ component: Shell, notFoundComponent: () => <main className="px-6"><Empty title="This page does not exist"><Link to="/plans" className="text-slate underline">Go to plans</Link></Empty></main> });
+/** Ignores a filter in the address that is not valid instead of failing the page. */
+const filters = <T extends z.ZodType>(schema: T) => (search: Record<string, unknown>): z.output<T> => { const r = schema.safeParse(search); return r.success ? r.data : schema.parse({}); };
 const project = createRoute({
   getParentRoute: () => root, path: '/plans/$plan/project', component: () => <Project />,
-  validateSearch: (search): LineFilter => { const r = lineFilter.safeParse(search); return r.success ? r.data : {}; },
+  validateSearch: filters(lineFilter),
 });
 const routes = [
   createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => { throw redirect({ to: '/plans' }); } }),
-  createRoute({ getParentRoute: () => root, path: '/plans', component: Home }),
+  createRoute({ getParentRoute: () => root, path: '/plans', component: Home, validateSearch: filters(planFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/people', component: People, validateSearch: filters(personFilter) }),
   project,
+  createRoute({ getParentRoute: () => root, path: '/plans/$plan/milestones', component: Milestones, validateSearch: filters(milestoneFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/plans/$plan/history', component: History, validateSearch: filters(historyFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/teams', component: Teams }),
   createRoute({ getParentRoute: () => root, path: '/users', component: Users }),
 ] as const;

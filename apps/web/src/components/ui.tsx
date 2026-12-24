@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useId, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
-import { Dialog as D } from 'radix-ui';
-import { ApiFailure, messageOf } from '../api.ts';
+import { Dialog as D, DropdownMenu as M } from 'radix-ui';
+import { ApiFailure, api, messageOf, queryClient } from '../api.ts';
 
 const VARIANTS = {
   main: 'bg-slate text-on-slate hover:bg-slate-strong',
@@ -16,8 +16,8 @@ export function Button({ variant = 'plain', className = '', ...props }: Componen
 const Errors = createContext<Record<string, string>>({});
 /** Matches nested paths too, so 'rate.amount' reaches the 'amount' field. */
 const fieldError = (errors: Record<string, string>, name: string) => errors[name] ?? Object.entries(errors).find(([k]) => k.endsWith(`.${name}`))?.[1];
-type FieldProps = { label: string; name: string; hint?: string; children?: ReactNode } & Omit<ComponentProps<'input'>, 'name'>;
-export function Field({ label, name, hint, children, className = '', ...input }: FieldProps) {
+type FieldProps = { label: string; name: string; hint?: string; children?: ReactNode; long?: boolean } & Omit<ComponentProps<'input'>, 'name'>;
+export function Field({ label, name, hint, children, long, className = '', ...input }: FieldProps) {
   const id = useId();
   const error = fieldError(useContext(Errors), name);
   const note = error ?? hint;
@@ -25,10 +25,20 @@ export function Field({ label, name, hint, children, className = '', ...input }:
   return (
     <div className={className}>
       <label htmlFor={id} className="mb-1 block font-medium">{label}</label>
-      {children ? <select {...shared} defaultValue={input.defaultValue}>{children}</select> : <input {...shared} {...input} />}
+      {children ? <select {...shared} defaultValue={input.defaultValue}>{children}</select> : long ? <textarea {...shared} rows={3} defaultValue={input.defaultValue} className="control h-auto! py-2" /> : <input {...shared} {...input} />}
       {note && <p id={`${id}-note`} className={`mt-1 text-[13px] ${error ? 'text-bad' : 'text-quiet'}`}>{note}</p>}
     </div>
   );
+}
+
+/** The change format the server expects: only what differs, with the value the person was looking at. */
+export function changesBetween(before: Record<string, unknown>, after: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(v ?? '') !== JSON.stringify(before[k] ?? '')).map(([k, v]) => [k, { from: before[k] ?? '', to: v }]));
+}
+/** Sends an edit, or nothing if nothing changed. */
+export async function saveChanges(path: string, before: Record<string, unknown>, after: Record<string, unknown>) {
+  const changes = changesBetween(before, after);
+  if (Object.keys(changes).length) await api('PATCH', path, { changes });
 }
 
 export type Values = Record<string, string>;
@@ -43,6 +53,12 @@ export function Form({ action, submit, children, onCancel }: { action: (values: 
     try {
       await action(Object.fromEntries([...data].map(([k, v]) => [k, String(v)])), data);
     } catch (error) {
+      const conflicts = error instanceof ApiFailure ? error.body.conflicts : undefined;
+      if (conflicts) {
+        void queryClient.invalidateQueries();
+        setFailure({ message: 'Someone else changed this first, so nothing was saved. Close this and open it again to see their change.', fields: Object.fromEntries(conflicts.map((c) => [c.field, 'Changed by someone else'])) });
+        return;
+      }
       setFailure({ message: messageOf(error), fields: (error instanceof ApiFailure && error.body.fields) || {} });
     } finally {
       setBusy(false);
@@ -84,6 +100,33 @@ export function Dialog({ title, description, onClose, children, side = false }: 
   );
 }
 
+export interface MenuItem { label: string; run: () => void; danger?: boolean }
+export function RowMenu({ label, items }: { label: string; items: (MenuItem | false)[] }) {
+  const shown = items.filter((i) => i !== false);
+  if (!shown.length) return null;
+  return (
+    <M.Root>
+      <M.Trigger aria-label={label} className="rounded-[5px] px-2 text-[18px] leading-7 text-quiet hover:bg-raised hover:text-ink">⋯</M.Trigger>
+      <M.Portal><M.Content align="end" sideOffset={4} className="z-50 min-w-44 rounded-[6px] border border-line bg-surface p-1 shadow-panel">
+        {shown.map((i) => <M.Item key={i.label} onSelect={i.run} className={`rounded px-3 py-2 data-highlighted:bg-raised ${i.danger ? 'text-bad' : ''}`}>{i.label}</M.Item>)}
+      </M.Content></M.Portal>
+    </M.Root>
+  );
+}
+
+export function Confirm({ title, children, action, danger, run, onClose }: { title: string; children: ReactNode; action: string; danger?: boolean; run: () => Promise<unknown>; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const go = async () => { setBusy(true); setError(undefined); try { await run(); onClose(); } catch (e) { setError(messageOf(e)); setBusy(false); } };
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <div className="text-quiet">{children}</div>
+      {error && <p role="alert" className="mt-4 rounded-[5px] bg-bad-soft px-3 py-2 text-bad">{error}</p>}
+      <div className="mt-5 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'main'} className={danger ? 'border border-current' : ''} disabled={busy} onClick={go}>{action}</Button></div>
+    </Dialog>
+  );
+}
+
 interface Note { message: string; bad?: boolean; action?: { label: string; run: () => void } }
 const Notify = createContext<(n: Note) => void>(() => {});
 export const useNotify = () => useContext(Notify);
@@ -118,7 +161,8 @@ export function Failed({ error, retry }: { error: unknown; retry: () => void }) 
 }
 export const Loading = () => <p role="status" className="py-14 text-quiet">Loading…</p>;
 
-const STATUS_COLOUR: Record<string, string> = { 'At Risk': 'var(--warn)', Delayed: 'var(--bad)', Complete: 'var(--good)', 'In Progress': 'var(--slate)', Planned: 'var(--bar)', Active: 'var(--good)' };
+const STATUS_COLOUR: Record<string, string> = { 'At Risk': 'var(--warn)', Delayed: 'var(--bad)', Complete: 'var(--good)', 'In Progress': 'var(--slate)', Planned: 'var(--bar)', Active: 'var(--good)', Achieved: 'var(--good)', Missed: 'var(--bad)', 'On Hold': 'var(--warn)' };
+export const statusColour = (status: string) => STATUS_COLOUR[status] ?? 'var(--quiet)';
 export const StatusDot = ({ status }: { status: string }) => {
   const colour = STATUS_COLOUR[status];
   return <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={colour ? { background: colour } : { border: '1.5px solid var(--quiet)' }} />;

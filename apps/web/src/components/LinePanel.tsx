@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { CatalogueView, ExplanationRow, LineField, LineFilter, LineView, PlanSummary } from '@falcon/shared';
-import { api, get, messageOf } from '../api.ts';
+import { api, get, messageOf, toQuery } from '../api.ts';
 import { date, money, moneyExact, monthName, number } from '../format.ts';
 import { EditCell } from './EditCell.tsx';
-import { Button, Dialog, Field, Form, Loading, useNotify } from './ui.tsx';
+import { Button, Dialog, Field, Form, Loading, StatusDot, useNotify } from './ui.tsx';
 
 interface Props { line: LineView; plan: PlanSummary; canWrite: boolean; filter: LineFilter; onClose: () => void; reload: () => Promise<void>; save: (l: LineView, f: LineField, to: string) => Promise<boolean> }
 
@@ -28,9 +28,10 @@ export function LinePanel({ line, plan, canWrite, filter, onClose, reload, save 
         <section>
           <h2 className="mb-2">Delivery teams</h2>
           {line.teams.length ? (
-            <table className="table"><thead><tr><th>Team</th><th className="num">Allocation</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+            <table className="table"><thead><tr><th>Team</th><th className="pl-5! whitespace-nowrap">Allocation %</th><th>Cost</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>{line.teams.map((t) => (
-                <tr key={t.id}><td>{t.teamName}</td><td className="num">{number(t.allocation)}%</td>
+                <tr key={t.id}><td>{t.teamName}</td><td className="w-28 py-0.5! align-middle!"><EditCell label={`Allocation of ${t.teamName}`} value={number(t.allocation)} disabled={!canWrite} onSave={(to) => run(api('PATCH', `${base}/assignments/${t.id}`, { allocation: to }), 'Allocation changed')} /></td>
+                  <td>{canWrite ? <label className="flex items-center gap-2 whitespace-nowrap"><input type="checkbox" className="size-4 accent-(--slate)" checked={!t.costExcluded} onChange={(e) => run(api('PATCH', `${base}/assignments/${t.id}`, { costExcluded: !e.target.checked }), e.target.checked ? 'Included in cost' : 'Excluded from cost')} />Include</label> : t.costExcluded ? 'Excluded' : 'Included'}</td>
                   {canWrite && <td className="num"><button type="button" className="text-bad underline underline-offset-3" aria-label={`Remove ${t.teamName}`} onClick={() => run(api('DELETE', `${base}/assignments/${t.id}`), `${t.teamName} removed`)}>Remove</button></td>}
                 </tr>
               ))}</tbody></table>
@@ -47,14 +48,23 @@ export function LinePanel({ line, plan, canWrite, filter, onClose, reload, save 
           ) : <p className="mt-2">This plan has no delivery teams. <Link to="/plans/$plan/teams" params={{ plan: plan.id }} className="text-slate underline">Create one first</Link></p>)}
         </section>
 
-        {line.costs && <Calculation line={line} plan={plan} filter={filter} />}
+        {line.milestones.length > 0 && <section>
+          <h2 className="mb-2">Milestones</h2>
+          <ul className="grid gap-1.5">{line.milestones.map((m) => <li key={m.id} className="flex items-center gap-2"><StatusDot status={m.status} /><span className="flex-1">{m.name}</span><span className="text-quiet">{date(m.targetDate)}</span></li>)}</ul>
+        </section>}
+
+        {line.costs && !line.archived && <Calculation line={line} plan={plan} filter={filter} />}
 
         {canWrite && <section className="border-t border-line pt-4">
           {deleting ? (
-            <div className="flex flex-wrap items-center gap-3"><span>Delete this line and its team assignments?</span>
+            <div className="flex flex-wrap items-center gap-3"><span>Delete this line and its team assignments? Archiving keeps it out of the plan and its cost instead.</span>
               <Button variant="danger" onClick={async () => { if (await run(api('DELETE', `${base}/lines/${line.id}`), `${line.name} deleted`)) onClose(); }}>Delete line</Button>
               <Button onClick={() => setDeleting(false)}>Keep it</Button></div>
-          ) : <Button variant="danger" className="-ml-3.5" onClick={() => setDeleting(true)}>Delete line</Button>}
+          ) : <div className="flex flex-wrap gap-2">
+            <Button onClick={async () => { if (await run(api('POST', `${base}/lines/${line.id}/duplicate`), `${line.name} duplicated`)) onClose(); }}>Duplicate</Button>
+            <Button onClick={async () => { if (await run(api('POST', `${base}/lines/${line.id}/archived`, { archived: !line.archived }), `${line.name} ${line.archived ? 'restored' : 'archived'}`)) onClose(); }}>{line.archived ? 'Restore' : 'Archive'}</Button>
+            <Button variant="danger" className="ml-auto" onClick={() => setDeleting(true)}>Delete line</Button>
+          </div>}
         </section>}
       </div>
     </Dialog>
@@ -62,7 +72,7 @@ export function LinePanel({ line, plan, canWrite, filter, onClose, reload, save 
 }
 
 function Calculation({ line, plan, filter }: { line: LineView; plan: PlanSummary; filter: LineFilter }) {
-  const query = new URLSearchParams(Object.entries({ from: filter.from, to: filter.to }).filter(([, v]) => v) as [string, string][]).toString();
+  const query = toQuery({ from: filter.from, to: filter.to });
   // Keyed by revision, so the working is fetched again whenever the plan changes.
   const rows = useQuery({ queryKey: ['explain', line.id, plan.revision, query], queryFn: () => get<{ costs: ExplanationRow[] }>(`/plans/${plan.id}/lines/${line.id}/costs?${query}`) });
   return (
@@ -70,7 +80,7 @@ function Calculation({ line, plan, filter }: { line: LineView; plan: PlanSummary
       <h2>How the cost is worked out</h2>
       <p className="mb-2 text-quiet">Working days × daily rate × people × allocation = {plan.currency} {moneyExact(line.costs!.total)}</p>
       {rows.isPending ? <Loading /> : rows.error ? <p className="text-bad">{messageOf(rows.error)}</p> : (
-        <div className="overflow-x-auto"><table className="table text-[13px]">
+        <div className="relative overflow-x-auto"><table className="table text-[13px]">
           <thead><tr><th>Month</th><th>Role</th><th className="num">Days</th><th className="num">Daily rate</th><th className="num">People</th><th className="num">Allocation</th><th className="num">Cost</th></tr></thead>
           <tbody>{rows.data.costs.map((r, i) => (
             <tr key={i}><td className="whitespace-nowrap">{monthName(r.month)} {r.month.slice(0, 4)}</td><td>{r.role}<span className="block text-quiet">{r.team}</span></td><td className="num">{r.workingDays}</td><td className="num">{moneyExact(r.dailyRate)}</td><td className="num">{number(r.quantity)}</td><td className="num">{number(r.allocation)}%</td><td className="num font-medium">{money(r.amount)}</td></tr>

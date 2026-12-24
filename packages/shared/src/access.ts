@@ -1,11 +1,12 @@
 export const LEVELS = ['none', 'read', 'write'] as const;
 export type Level = (typeof LEVELS)[number];
-export type Capability = 'plan' | 'capacity';
+export type Capability = 'plan' | 'capacity' | 'people';
 
 /** Every page belongs to one capability. Navigation and API routes both use these keys. */
 export const PAGES = {
   'plan.plans': 'plan', 'plan.overview': 'plan', 'plan.project': 'plan', 'plan.milestones': 'plan', 'plan.teams': 'plan',
   'plan.rates': 'plan', 'plan.resourcing': 'plan', 'plan.cost': 'plan', 'plan.budget': 'plan', 'plan.configuration': 'plan', 'plan.audit': 'plan',
+  'people.directory': 'people',
   'capacity.leave': 'capacity', 'capacity.team': 'capacity', 'capacity.calendar': 'capacity', 'capacity.pi': 'capacity', 'capacity.allocation': 'capacity',
 } as const satisfies Record<string, Capability>;
 export type Page = keyof typeof PAGES;

@@ -93,9 +93,9 @@ db/migrations     SQL
 
 | Area | Tables |
 | --- | --- |
-| Shared | `person`, `organisation_unit` (portfolio, area, team), `calendar`, `holiday`, `workspace_setting` |
+| Shared | `person`, `worker_type`, `organisation_unit` (portfolio, area, team), `calendar`, `holiday`, `workspace_setting` |
 | Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission` |
-| Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `role_type`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `plan_version` |
+| Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `plan_version` |
 | Cost | `rate` (start date only), `cost_item`, `cost_group`, `fx_rate`, `actual` |
 | Capacity | `team_allocation` (with start date), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_capacity_snapshot` |
 | Other | `audit_entry`, `saved_filter` |
@@ -242,3 +242,20 @@ One thin, working slice that tests the riskiest parts:
 > Sign in → create a plan → add a line → assign a delivery team → see its monthly cost → a user without cost permission sees the same page with no costs.
 
 It exercises permissions, saving, audit, the engine, the grid and deployment before more features are built on them.
+
+## 15. Second stage: plans, milestones and people
+
+Built after the first milestone, with every push checked by GitHub (`.github/workflows/checks.yml`).
+
+Decisions made while building it:
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Worker types | One workspace list, `worker_type`, instead of a list per plan | People are shared by every plan, so their type has to be too |
+| Restoring a version | The current plan is saved as a version first. Status and Committed stay as they are now | A restore can be undone, and does not change what counts towards allocation |
+| Versions and copies | Each module adds its own part through `registerPlanPart`. New plan tables must be added to the snapshot | One mechanism serves versions, duplicates and "copy setup from" |
+| People with the same name | Allowed after a confirmation. Employee IDs and emails must be unique | Two people can share a name, but most repeats are mistakes |
+| Contact details | Never written to the audit history, only that they changed | History cannot be edited, so the details could not be erased on request |
+| Directory access | Plan managers read; resource and capacity managers write; others none | The agreed starting roles did not cover the directory. A SuperAdmin role change needs a migration until role editing is built |
+
+**Waiting on resourcing:** the over-allocation warning when committing a plan (R16) and when restoring a committed one (A4). Neither can be calculated until people are assigned to plans.

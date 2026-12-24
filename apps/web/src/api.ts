@@ -4,7 +4,7 @@ import type { ApiError } from '@falcon/shared';
 export class ApiFailure extends Error {
   constructor(readonly status: number, readonly body: ApiError) { super(body.message); }
 }
-export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) });
@@ -17,6 +17,9 @@ export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: 
   throw new ApiFailure(response.status, data ?? { code: 'failed', message: 'Falcon is not responding properly. Try again shortly.' });
 }
 export const get = <T>(path: string) => api<T>('GET', path);
+export const refresh = () => queryClient.invalidateQueries();
+/** Builds a query string from the filters that are set. */
+export const toQuery = (filter: object) => new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
 export const queryClient = new QueryClient({
