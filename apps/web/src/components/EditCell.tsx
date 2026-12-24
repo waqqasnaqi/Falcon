@@ -1,0 +1,33 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+
+interface Props { label: string; value: string; disabled: boolean; type?: 'text' | 'date'; options?: readonly string[]; placeholder?: string; onSave: (to: string) => Promise<boolean> }
+
+/** Saves on Enter or when focus leaves; Escape cancels. A refused value goes back to the saved one. */
+export function EditCell({ label, value, disabled, type = 'text', options, placeholder, onSave }: Props) {
+  const [draft, setDraft] = useState(value);
+  const [busy, setBusy] = useState(false);
+  const cancelled = useRef(false);
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) setDraft(value); }, [value]);
+
+  const commit = async (next: string) => {
+    editing.current = false;
+    if (cancelled.current || next === value) { cancelled.current = false; setDraft(value); return; }
+    setBusy(true);
+    const saved = await onSave(next);
+    setBusy(false);
+    if (!saved) setDraft(value);
+  };
+  const shared = { 'aria-label': label, 'aria-busy': busy, disabled, className: `cell ${busy ? 'opacity-60' : ''}` };
+  if (options) return (
+    <select {...shared} value={draft} onChange={(e) => { setDraft(e.target.value); void commit(e.target.value); }}>
+      {options.map((o) => <option key={o}>{o}</option>)}
+    </select>
+  );
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') e.currentTarget.blur();
+    if (e.key === 'Escape') { cancelled.current = true; e.currentTarget.blur(); }
+  };
+  return <input {...shared} type={type} placeholder={placeholder} value={draft} title={type === 'text' ? draft : undefined} onFocus={() => { editing.current = true; }}
+    onChange={(e) => setDraft(e.target.value)} onBlur={(e) => void commit(e.target.value.trim())} onKeyDown={onKeyDown} />;
+}

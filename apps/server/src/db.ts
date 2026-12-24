@@ -1,0 +1,38 @@
+import { Kysely, PostgresDialect, type ColumnType, type Generated, type Transaction } from 'kysely';
+import pg from 'pg';
+
+// Business dates stay as plain 'YYYY-MM-DD' text; a JavaScript Date would add a time zone.
+pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
+
+type Id = Generated<string>;
+type Timestamp = ColumnType<Date, Date | undefined, Date>;
+type Numeric = ColumnType<string, string | number, string | number>;
+export interface Schema {
+  workspace_setting: { only_row: Generated<boolean>; time_zone: Generated<string>; fiscal_start_month: Generated<number> };
+  user_account: { id: Id; username: string; password_hash: string; super_admin: Generated<boolean>; active: Generated<boolean>; created_at: Timestamp };
+  session: { token_hash: string; user_id: string; expires_at: Date };
+  sign_in_throttle: { username: string; failures: Generated<number>; locked_until: Date | null };
+  access_role: { id: Id; name: string };
+  role_capability_level: { role_id: string; capability: string; level: string };
+  role_page_level: { role_id: string; page: string; level: string };
+  role_permission: { role_id: string; permission: string };
+  access_group: { id: Id; name: string };
+  group_role: { group_id: string; role_id: string };
+  group_member: { group_id: string; user_id: string };
+  plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp };
+  plan_holiday: { plan_id: string; date: string; name: string };
+  role_type: { id: Id; plan_id: string; name: string };
+  role: { id: Id; plan_id: string; name: string; grade: number; type_id: string };
+  delivery_team: { id: Id; plan_id: string; name: string };
+  delivery_team_role: { plan_id: string; team_id: string; role_id: string; quantity: Numeric };
+  project_line: { id: Id; plan_id: string; name: string; workstream: string; start_date: string; end_date: string; status: string; description: Generated<string>; archived: Generated<boolean>; created_at: Timestamp };
+  line_team: { id: Id; plan_id: string; line_id: string; team_id: string; allocation: Numeric; cost_excluded: Generated<boolean> };
+  fx_rate: { plan_id: string; currency: string; value: Numeric };
+  rate: { id: Id; plan_id: string; role_id: string; start_date: string; amount: Numeric; currency: string; unit: string };
+  audit_entry: { id: Generated<string>; at: Timestamp; user_id: string | null; username: string; plan_id: string | null; record: string; record_id: string | null; action: string; changes: string };
+}
+export type Db = Kysely<Schema>;
+export type Tx = Transaction<Schema>;
+
+export const connect = (connectionString: string): Db =>
+  new Kysely<Schema>({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max: 20 }) }) });

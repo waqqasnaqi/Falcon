@@ -1,0 +1,244 @@
+# Falcon: technical architecture
+
+Companion to `falcon-rebuild-brief.md`. "R" numbers refer to requirements in that brief.
+
+**Status:** proposal. Assumptions are in section 1, and rules needing your confirmation are in section 12.
+
+## 1. Assumptions
+
+You have not given scale, hosting or technology limits, so this design assumes:
+
+| Topic | Assumption | If wrong |
+| --- | --- | --- |
+| Organisation | One organisation per installation | Several customers in one system changes the data model; decide now |
+| Scale | 300 users, 50 at once; 1,000 people; 50 plans of up to 500 lines | Ten times more needs stored totals, not a redesign |
+| Hosting | Any cloud that runs containers and managed PostgreSQL, in a region you choose | On-premises also works; you would run the database yourselves |
+| Team skills | TypeScript | See section 2 for what would change |
+
+## 2. Recommendation
+
+**One TypeScript application with one PostgreSQL database**, divided internally into clear modules. No microservices, message queue or separate cache.
+
+```
+Browser (React)
+   |  HTTPS, JSON, session cookie
+   v
+Falcon server (one container; run two for availability)
+   |- API: sign-in > permission check > validation > handler
+   |- Modules: access | people | plan | cost | capacity | audit | transfer
+   |- Engine: pure calculation library, no database access
+   v
+PostgreSQL (managed, with point-in-time recovery)
+```
+
+**Why this shape**
+
+- Plan and Team Capacity now share people, teams and demand comparisons. Separate services would turn simple queries into network calls.
+- Saves often touch several records and the audit log. One database lets them succeed or fail together.
+- The load is modest: calculation takes well under a second (section 5).
+
+**Technology**
+
+| Layer | Choice | Reason |
+| --- | --- | --- |
+| Interface | React, Vite, TypeScript | Falcon is a signed-in, data-heavy tool with no need for search-engine pages |
+| Routing and data | TanStack Router, Query, Table and Virtual | Typed page addresses suit shareable filters; handles large grids |
+| Design | Tailwind CSS tokens, Radix UI components | Accessible behaviour with full control of the look |
+| Charts | ECharts | Copes with dense timelines; each chart also gets a table view |
+| Server | Node.js (current long-term release), Fastify | Small and mature; one place to enforce permissions |
+| Validation | Zod, shared by browser and server | Each rule is written once |
+| Database access | Kysely, with plain SQL migrations | Falcon relies on database constraints that many ORMs hide |
+| Exact numbers | PostgreSQL `numeric`, decimal.js | Avoids rounding errors in money |
+
+**Alternatives considered**
+
+| Option | Why not |
+| --- | --- |
+| Next.js | Good, but its main strengths are public pages and server rendering. A single API is a clearer place to enforce permissions |
+| Supabase with direct browser access | Quick to start, but hiding costs by field, merging edits and running calculations all need a server. Supabase works well purely as the hosted PostgreSQL |
+| .NET or Java | Equally capable. Choose one if your team is stronger there; everything except the library names still applies |
+
+## 3. Modules
+
+| Module | Owns | May use |
+| --- | --- | --- |
+| Access | Logins, sessions, groups, access roles | People |
+| People | Directory, organisation structure | None |
+| Plan | Plans, lines, milestones, delivery teams, roles, assignments, versions | People, Engine |
+| Cost | Rates, cost items, groups, currency, budget, actuals | Plan, Engine |
+| Capacity | Leave, PIs, sprints, allocations, overrides, demand comparison | People, Plan, Engine |
+| Transfer | Exports, backup, restore, migration | All |
+| Audit | Change history | None |
+
+Modules call each other through published functions, never each other's tables. An automated check enforces this.
+
+```
+apps/web          interface
+apps/server       API and modules
+packages/engine   calculations
+packages/shared   validation, permissions, filter definitions
+db/migrations     SQL
+```
+
+## 4. Database
+
+**Conventions**
+
+- Permanent IDs (UUID) everywhere, including sprints (D12).
+- Business dates are stored as dates without times. "Today" uses one workspace time zone.
+- Money keeps its original amount and currency.
+- People, organisation teams and PIs are deactivated or soft-deleted, not erased.
+
+**Main tables**
+
+| Area | Tables |
+| --- | --- |
+| Shared | `person`, `organisation_unit` (portfolio, area, team), `calendar`, `holiday`, `workspace_setting` |
+| Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission` |
+| Plan | `plan` (status, committed, revision), `project_line`, `milestone`, `role`, `role_type`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `plan_version` |
+| Cost | `rate` (start date only), `cost_item`, `cost_group`, `fx_rate`, `actual` |
+| Capacity | `team_allocation` (with start date), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_capacity_snapshot` |
+| Other | `audit_entry`, `saved_filter` |
+
+**Rules the database itself guarantees**
+
+| Rule | Method |
+| --- | --- |
+| No overlapping leave for one person | Exclusion constraint on person and date range |
+| No overlapping PIs, or sprints within a PI | Exclusion constraints on date ranges |
+| One rate per role and start date | Unique constraint |
+| Unique usernames regardless of case | Unique index on lower-case name |
+| Referenced records cannot be deleted | Foreign keys |
+| Audit cannot be edited | The application's database account can only add and read entries |
+
+Rules spanning several rows are checked inside the save, with the plan or person locked briefly. These include cost-group cycles, overlapping actuals, 100% team allocation and the last active SuperAdmin.
+
+## 5. Calculation engine
+
+A standalone library: data in, results out. It has no database, clock or permission logic, so every rule in section 5 of the brief can be tested directly.
+
+- **Cost:** a line is split into segments wherever the month or rate changes, then multiplied by the working days in each. This gives the same answer as costing every day, with far less work.
+- **Capacity:** calculated per person, team and day. Sprint, month, quarter and range figures are sums of those days, so they always agree.
+- **Explanations:** each result can return its inputs, which feeds the "how was this calculated?" view and the ledger export.
+- **Closed PIs:** daily figures come from the saved snapshot.
+
+**Calculate on request; do not store totals.** Stored totals can become outdated. I timed the core arithmetic with sample data:
+
+| Test | Size | Time |
+| --- | --- | --- |
+| Typical plan: 500 lines, 24 months each | 144,000 segments | 0.10 s |
+| Extreme plan: every line lasts 120 months | 720,000 segments | 0.29 s |
+| Capacity: 1,000 people in two teams, one year | 522,000 daily values | 0.02 s |
+
+These timings exclude database reads, leave lookups and sending results, so treat them as evidence that the approach is feasible, not as final performance. Plan results are kept in memory by plan revision, so repeat views are immediate and never outdated.
+
+## 6. Permissions and security
+
+**Every request follows the same path**
+
+1. Find the session and confirm the user is active.
+2. Work out their page levels and named permissions from their groups.
+3. Compare with what the route requires.
+4. Run the handler, then remove any fields the user may not see.
+
+**Safeguards**
+
+- **Denied by default:** the server refuses to start if a route has no declared permission.
+- **Fields are removed on the server:** costs, contact details and leave types are never sent to people who cannot see them. This covers search, filters, charts, exports, slide decks and audit entries.
+- **Immediate changes:** permissions are read on each request, so removing access takes effect straight away.
+- **Sign-in:** passwords hashed with Argon2id. Sessions are stored on the server, with secure, script-inaccessible cookies and protection against cross-site requests. Changing a password ends the user's other sessions.
+- **Throttling:** by username, as in R1, plus a limit per network address. Username throttling alone lets someone deliberately delay a colleague's sign-in.
+- **Spreadsheet exports:** text starting with `=`, `+`, `-` or `@` is neutralised, so user-entered text cannot run as a formula.
+- **Single sign-on:** not in scope, but sign-in is isolated so it can be added later.
+
+## 7. Saving and concurrent edits (R6)
+
+1. The browser sends only the changed fields, with the value each had when loaded.
+2. The server saves if those fields are unchanged since then. Edits to other fields by other people do not matter.
+3. If a field has changed, nothing is saved. The user sees both values and can reload and reapply.
+4. The change, its audit entry and the new plan revision are saved together.
+
+Open plans check the revision number every 30 seconds and refresh only when idle. Live co-editing would add complexity that the brief does not ask for.
+
+## 8. Filters
+
+Each view has one filter definition listing its fields, types and required permission. That definition produces the filter bar, checks the page address, builds the database query and labels exports. Adding a filter means adding one entry.
+
+- **Before calculation:** filters such as dates, team, role, cost group and person.
+- **After calculation:** filters on results, such as amount range, over-allocated or shortfall only.
+
+## 9. Interface
+
+- **Structure:** Plan, Team Capacity and Admin in one app shell, with the filter bar in the same place on every page.
+- **Shared components, built first:** data grid with inline edit and paste, timeline, filter bar, period switcher, tree table, figure explanation panel.
+- **Fewer screens:** details open in a side panel, keeping the user's place and filters.
+- **States:** loading, empty, no permission, partial period and conflict are designed for every view.
+- **Devices:** planning grids are designed for desktop. Recording leave and viewing the calendar work fully on phones.
+
+## 10. Exports, backup and migration
+
+- **Excel:** ExcelJS is the usual choice, but its last stable release was in October 2023. Keep it behind one small internal interface so it can be replaced.
+- **Slide deck:** a self-contained HTML file built on the server.
+- **Workspace backup:** a ZIP of versioned JSON. Restore checks everything first, then applies it in one transaction. Logins keep their link to people by ID; any that no longer match are reported.
+- **Database backup:** managed point-in-time recovery, with a restore rehearsal before launch and then every quarter.
+
+**Migration from current Falcon**
+
+1. Load the old export into temporary tables without changing it.
+2. Match people, map statuses and convert permissions.
+3. Produce a report of uncertain matches, access differences and rejected records.
+4. Compare monthly costs per plan between old and new; explain every difference.
+5. Repeat until clean, then run it once for real.
+
+Costs should match, except possibly for yearly rates (D13). Sprint capacity will differ where D4 applies, so compare it against the corrected formula.
+
+## 11. Proposed targets
+
+| Area | Target |
+| --- | --- |
+| Speed (95% of requests) | Pages and filters under 1 second; saves under 0.5 seconds; exports under 10 seconds |
+| Accessibility | WCAG 2.2 level AA |
+| Browsers | Latest two versions of Chrome, Edge, Safari and Firefox |
+| Availability | 99.5% a month |
+| Recovery | Lose at most 15 minutes of data; restore service within 4 hours |
+| Security | OWASP ASVS level 2; external penetration test before launch |
+
+**Testing**
+
+| Level | Covers |
+| --- | --- |
+| Engine | Every reference test in the brief, plus generated cases proving that days add up to sprints, months and quarters |
+| API with a real database | Constraints, concurrent edits, all-or-nothing saves |
+| Permissions | Every route against every starting role, including hidden fields |
+| Browser | The core journeys, with automated accessibility checks |
+
+**Operations:** separate test and production environments, automated deployment, structured logs without personal data, error tracking and alerts.
+
+## 12. Rules to confirm
+
+The design exposed gaps in the brief. These defaults apply unless you change them.
+
+| # | Gap | Proposed rule |
+| --- | --- | --- |
+| A1 | A custom date range can cut through a month, but one-off and annual costs have no exact day | Charge them on the line's start date or its anniversary. Monthly totals stay the same |
+| A2 | Actuals are monthly, so they cannot be split by day | Budget and forecast filters use whole months only |
+| A3 | "Today" depends on location | One workspace time zone, set by a SuperAdmin |
+| A4 | Restoring an old plan version could exceed someone's 100% allocation if the plan is Committed | Show the same warning and confirmation as committing a plan |
+| A5 | Plan versions may refer to people who have left | People are deactivated, never erased, unless an erasure request requires it; their name is then anonymised everywhere |
+
+## 13. Main risks
+
+| Risk | Response |
+| --- | --- |
+| Poor matching of duplicate people | Trial migration with real data during the plan stage |
+| Editable grids take longer than expected | Build the shared grid first and test it with 500 lines |
+| Users distrust changed capacity figures | Show the calculation; publish a before-and-after comparison |
+| Hidden costs leak through a new feature | Field removal in one place, tested for every route |
+
+## 14. First milestone
+
+One thin, working slice that tests the riskiest parts:
+
+> Sign in → create a plan → add a line → assign a delivery team → see its monthly cost → a user without cost permission sees the same page with no costs.
+
+It exercises permissions, saving, audit, the engine, the grid and deployment before more features are built on them.

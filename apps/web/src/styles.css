@@ -1,0 +1,54 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/ibm-plex-sans';
+
+/* Peregrine: slate back, pale barred breast, yellow eye ring. Yellow marks only focus and today. */
+:root {
+  --ground: #eef2f5; --surface: #ffffff; --raised: #f6f8fa; --line: #d5dde4; --ink: #15232d; --quiet: #51626f;
+  --slate: #27465b; --slate-strong: #1b3445; --on-slate: #ffffff; --bar: #8fb0c6; --eye: #f2b705;
+  --bad: #a92f23; --bad-soft: #fbe9e6; --good: #2c7a55; --warn: #a86400;
+  --shadow: 0 18px 50px -12px rgb(21 35 45 / .35);
+  --name: 270px; /* Width of the fixed first column in planning grids */
+}
+@media (max-width: 640px) { :root { --name: 168px; } }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #101a21; --surface: #17242d; --raised: #1d2d38; --line: #2f424f; --ink: #e8eef2; --quiet: #a3b4c0;
+    --slate: #9cc3dc; --slate-strong: #b9d7ea; --on-slate: #10202b; --bar: #4c7693; --eye: #f2b705;
+    --bad: #ff9d8f; --bad-soft: #42211d; --good: #7fcda6; --warn: #f0b45c; --shadow: 0 18px 50px -12px rgb(0 0 0 / .7);
+  }
+}
+@theme inline {
+  --font-sans: 'IBM Plex Sans Variable', system-ui, sans-serif;
+  --color-ground: var(--ground); --color-surface: var(--surface); --color-raised: var(--raised); --color-line: var(--line);
+  --color-ink: var(--ink); --color-quiet: var(--quiet); --color-slate: var(--slate); --color-slate-strong: var(--slate-strong);
+  --color-on-slate: var(--on-slate); --color-bar: var(--bar); --color-eye: var(--eye); --color-bad: var(--bad); --color-bad-soft: var(--bad-soft);
+  --color-good: var(--good); --color-warn: var(--warn); --shadow-panel: var(--shadow);
+}
+@layer base {
+  html, body, #root { height: 100%; }
+  body { background: var(--ground); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: 0 0 0 5px var(--eye); border-radius: 4px; }
+  button:not(:disabled), select, summary { cursor: pointer; }
+  h1 { font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; }
+  h2 { font-size: 16px; line-height: 1.35; font-weight: 600; }
+}
+@layer components {
+  .control { height: 36px; width: 100%; border: 1px solid color-mix(in srgb, var(--quiet) 65%, var(--line)); border-radius: 5px; background: var(--surface); padding: 0 10px; color: var(--ink); }
+  .control[aria-invalid='true'] { border-color: var(--bad); }
+  /* Grid cells look like text until pointed at or focused. */
+  .cell { width: 100%; height: 34px; padding: 0 8px; background: transparent; border: 1px solid transparent; border-radius: 4px; color: inherit; text-overflow: ellipsis; }
+  .cell:hover:not(:disabled) { border-color: var(--line); background: var(--surface); }
+  .cell:focus-visible { background: var(--surface); outline-offset: -2px; box-shadow: none; }
+  .cell::placeholder { color: var(--quiet); opacity: 1; }
+  select.cell { appearance: none; }
+  input[type='date'].cell::-webkit-calendar-picker-indicator { display: none; }
+  .table { width: 100%; border-collapse: collapse; }
+  .table th { text-align: left; font-weight: 500; color: var(--quiet); padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .table td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .table tbody tr:last-child td { border-bottom: 0; }
+  .table .num { text-align: right; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panel-in { animation: panel .18s ease-out; }
+  @keyframes panel { from { transform: translateX(24px); opacity: 0; } }
+}
