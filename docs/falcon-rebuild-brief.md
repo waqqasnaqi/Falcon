@@ -51,10 +51,10 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 | 9 | Capacity | Available days by day, sprint, month and quarter; PI and sprint planning, overrides, leave impact | Must |
 | 10 | Demand against capacity | Compare plan demand with available days for linked teams | Must |
 | 11 | Audit and versions | Who changed what; plan snapshots and restore | Must |
-| 12 | Exports | Excel, CSV and JSON | Must (Excel, CSV); later (JSON) |
+| 12 | Exports | Excel, from every page | Must |
 | 13 | Backup, restore and legacy import | Workspace backup; one-off migration of old data | Must (migration); later (backup screen) |
 | 14 | Filtering | One consistent filter bar on every view: dates, people, teams, cost and more | Must |
-| 15 | HTML slide deck, global search, quick add | Convenience and presentation | Later |
+| 15 | Global search, quick add | Convenience | Later |
 
 ## 3. Suggested build order
 
@@ -65,7 +65,7 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 5. **Leave:** depends only on step 1, so it can run in parallel with steps 2–4.
 6. **Capacity:** build the daily calculation first, then the sprint, month and quarter views. Needs leave and organisation.
 7. **Demand against capacity:** needs steps 2 and 6.
-8. **Exports, migration, slide deck and search.** Prototype the migration during step 2 so it can test the data model, especially matching duplicate people.
+8. **Exports, migration and search.** Prototype the migration during step 2 so it can test the data model, especially matching duplicate people.
 
 ## 4. Consolidated requirements
 
@@ -114,7 +114,7 @@ SuperAdmins can change these later.
 | R5 | **Audit and versions.** Every change, including permission changes, records who, what and when. Audit entries cannot be edited, and are kept for a set period rather than a set number. Users can save and restore plan versions; restoring keeps the version history. | SR-06, DATA-07, DATA-10 |
 | R6 | **Concurrent editing.** Edits to different fields are merged. A same-field conflict is rejected without overwriting, and the user is asked to reload and reapply. If a save fails, the user can download the unsaved work. Open plans refresh periodically, but never during a field edit or open dialog. | DATA-02, DATA-03 |
 | R7 | **Search and filters.** Every list, chart, grid and report uses the same filter bar, following the filter rules and table below. Plan has global search, recent pages and quick add, limited to what the user may access. | SR-04, PLAN-19 |
-| R8 | **Exports.** Excel: overview (cost by month, quarter and year, plus manpower) and cost groups. JSON: cost breakdown and calculation ledger. CSV: own leave, and capacity by day, sprint, month or quarter. HTML: read-only overview slide deck that reconciles with plan costs and rejects an out-of-date revision. Exports respect the filters in use and state them in the file. | FIN-12, FIN-13, CAP-05, CAP-19 |
+| R8 | **Exports.** Excel only, from every page, easy to read and with a summary. This includes the overview (cost by month, quarter and year, plus manpower), cost groups, own leave, and capacity by day, sprint, month or quarter. Exports respect the filters in use and state them in the file. | FIN-12, FIN-13, CAP-05, CAP-19 |
 | R9 | **Backup, restore and migration.** A SuperAdmin can export and, after confirmation, restore Plan and Team Capacity data, together or separately. Backups include the people directory but exclude logins, permissions and credentials. Migration matches existing plan resources and Team Capacity users by employee ID or email; uncertain matches go to an administrator for review and are never merged automatically. Failures, corrupt data and incomplete exports are reported, never hidden or replaced with sample data. Schema-version-1 workspaces are upgraded with calculated costs preserved and obsolete vacancy records removed. Existing actuals are kept as whole-plan actuals. Plan and milestone statuses that differ from the new lists are mapped, with the mapping approved by a SuperAdmin. | DATA-04, DATA-05, DATA-06, DATA-08, DATA-11, NFR-03 |
 | R10 | **People and calendars.** One shared directory holds each person once: name, type, status and dates, with optional employee, employer, contact and location details. A login is optional and linked to the person. Plan assignments and Team Capacity allocations both refer to the directory but remain separate records. Contact details are visible only with permission. Plan and Team Capacity keep separate calendars. One workspace fiscal year (default April–March) sets quarters and years throughout; the leave year is separate. Both default to Saturday/Sunday weekends. Plan defaults: eight hours a day, no holidays. Team Capacity defaults: January leave year, past edits restricted, ten-day sprints. | SR-07, NFR-04, PLAN-01, CAP-01 |
 

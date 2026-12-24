@@ -121,7 +121,7 @@ A standalone library: data in, results out. It has no database, clock or permiss
 
 - **Cost:** a line is split into segments wherever the month or rate changes, then multiplied by the working days in each. This gives the same answer as costing every day, with far less work.
 - **Capacity:** calculated per person, team and day. Sprint, month, quarter and range figures are sums of those days, so they always agree.
-- **Explanations:** each result can return its inputs, which feeds the "how was this calculated?" view and the ledger export.
+- **Explanations:** each result can return its inputs, which feeds the "how was this calculated?" view.
 - **Closed PIs:** daily figures come from the saved snapshot.
 
 **Calculate on request; do not store totals.** Stored totals can become outdated. I timed the core arithmetic with sample data:
@@ -146,7 +146,7 @@ These timings exclude database reads, leave lookups and sending results, so trea
 **Safeguards**
 
 - **Denied by default:** the server refuses to start if a route has no declared permission.
-- **Fields are removed on the server:** costs, contact details and leave types are never sent to people who cannot see them. This covers search, filters, charts, exports, slide decks and audit entries.
+- **Fields are removed on the server:** costs, contact details and leave types are never sent to people who cannot see them. This covers search, filters, charts, exports and audit entries.
 - **Immediate changes:** permissions are read on each request, so removing access takes effect straight away.
 - **Sign-in:** passwords hashed with Argon2id. Sessions are stored on the server, with secure, script-inaccessible cookies and protection against cross-site requests. Changing a password ends the user's other sessions.
 - **Throttling:** by username, as in R1, plus a limit per network address. Username throttling alone lets someone deliberately delay a colleague's sign-in.
@@ -180,7 +180,6 @@ Each view has one filter definition listing its fields, types and required permi
 ## 10. Exports, backup and migration
 
 - **Excel:** a small reader and writer in `excel.ts`, on `fflate`. ExcelJS is the usual choice, but it is unmaintained and depends on packages with known security flaws. Every page exports what it shows, with its filters and a summary, through the same permission check.
-- **Slide deck:** a self-contained HTML file built on the server.
 - **Workspace backup:** one Excel workbook, one sheet per table. Restore checks everything first, then applies it in one transaction. Logins and permissions are never in the file, so a spreadsheet cannot grant access; logins missing here are listed.
 - **Safety copies:** complete copies of the data file, made at start, at stop, daily, and before every restore or upgrade. They can be restored from the Backup page. Keep them on another disk, and rehearse a restore before launch and then every quarter.
 
@@ -372,6 +371,6 @@ This covers the overview in R18, its Excel file in R8, and the budget filter on 
 | Who sees what | Each part appears only for people who can open the page it comes from. The forecast needs "View rates and costs"; budget and actuals also need the Budget page | |
 | Budget filter | Compares each plan's budget in that plan's currency. Ignored for people who cannot see budgets | Applying it would let someone find a budget by guessing |
 
-**Limits to know about.** The budget filter does not convert between plans' currencies, because exchange rates belong to a plan; use it with the currency filter. Lines that have ended or should have started open the project plan without a filter, because it has none for that. The slide deck and the JSON and CSV exports in the brief are not built.
+**Limits to know about.** The budget filter does not convert between plans' currencies, because exchange rates belong to a plan; use it with the currency filter. Lines that have ended or should have started open the project plan without a filter, because it has none for that.
 
 Measured with 300 lines, 70 cost groups in 10 areas and 1,000 actuals: the overview 0.14 s, the Excel file 0.27 s, opening the page 0.3 s.
