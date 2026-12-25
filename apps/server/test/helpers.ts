@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { Alerts, type Options } from '../src/alerts.ts';
 import { buildApp } from '../src/app.ts';
 import { Copies } from '../src/copies.ts';
 import { connect, type Db } from '../src/db.ts';
@@ -13,10 +14,11 @@ export const MIGRATIONS = resolve(import.meta.dirname, '../../../db/migrations')
 export type Reply = { status: number; body: any; headers: Record<string, any> };
 export type Client = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: object, headers?: Record<string, string>) => Promise<Reply>;
 
-export async function start(signInLimit = 10_000): Promise<{ app: FastifyInstance; db: Db; admin: Client; anonymous: Client; as: (username: string) => Promise<Client>; member: (group: string) => Promise<Client>; close: () => Promise<void> }> {
+export async function start(signInLimit = 10_000, alerting: Partial<Options> = {}): Promise<{ alerts: Alerts; app: FastifyInstance; db: Db; admin: Client; anonymous: Client; as: (username: string) => Promise<Client>; member: (group: string) => Promise<Client>; close: () => Promise<void> }> {
   const db = connect(':memory:', MIGRATIONS);
   const copies = new Copies(db, await mkdtemp(`${tmpdir()}/falcon-copies-`));
-  const app = await buildApp({ db, copies, setupCode: 'let-me-in', secureCookies: false, signInLimit });
+  const alerts = new Alerts({ db, ...alerting });
+  const app = await buildApp({ db, copies, alerts, setupCode: 'let-me-in', secureCookies: false, signInLimit });
   await app.ready();
 
   const client = (cookie?: string): Client => async (method, url, body, headers = {}) => {
@@ -34,7 +36,7 @@ export async function start(signInLimit = 10_000): Promise<{ app: FastifyInstanc
     await admin('POST', '/api/users', { username, password: PASSWORD, groupIds: [body.groups.find((g: any) => g.name === group).id] });
     return as(username);
   };
-  return { app, db, admin, anonymous, as, member, close: async () => { await app.close(); await db.destroy(); } };
+  return { app, alerts, db, admin, anonymous, as, member, close: async () => { await app.close(); await db.destroy(); } };
 }
 
 /** The brief's reference example: 2 Developers and 1 Tester at 50% for April 2027. */

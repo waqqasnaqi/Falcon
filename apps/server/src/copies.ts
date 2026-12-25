@@ -11,7 +11,7 @@ const DAY = 86_400_000;
 /** Complete copies of the data file, logins included, kept on the server. */
 export class Copies {
   #timer: NodeJS.Timeout | undefined;
-  constructor(readonly db: Db, readonly folder: string, readonly log: (message: string) => void = () => {}) {}
+  constructor(readonly db: Db, readonly folder: string, /** Hears how every automatic copy went: with an error, or with nothing if it worked. */ readonly went: (error?: unknown) => unknown = () => {}) {}
 
   list(): SafetyCopy[] {
     if (!existsSync(this.folder)) return [];
@@ -54,7 +54,7 @@ export class Copies {
   }
 
   /** Failing to copy never stops Falcon from working or closing, but it is always reported. */
-  async #try(reason: string) { try { await this.save(reason); } catch (error) { this.log(`Safety copy failed: ${error instanceof Error ? error.message : error}`); } }
+  async #try(reason: string) { let failed: unknown; try { await this.save(reason); } catch (error) { failed = error ?? new Error('unknown'); } await this.went(failed); }
 
   /** An empty Falcon has nothing to copy yet, but the daily check still has to begin. */
   async start(empty: boolean): Promise<void> {

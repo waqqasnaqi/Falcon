@@ -2,7 +2,7 @@ import type { HistoryEntry } from '@falcon/shared';
 import { TableBox } from './ui.tsx';
 import { date, dateTime, moneyExact } from '../format.ts';
 
-const DONE: Record<string, string> = { create: 'added', change: 'changed', delete: 'deleted', archive: 'archived', restore: 'restored', duplicate: 'created as a copy', commit: 'committed', uncommit: 'uncommitted', save: 'saved', 'reset password': 'given a new password', 'change own password': 'changed their password', 'set up workspace': 'set up Falcon', 'erase personal details': 'had personal details erased' };
+const DONE: Record<string, string> = { create: 'added', change: 'changed', delete: 'deleted', archive: 'archived', restore: 'restored', duplicate: 'created as a copy', commit: 'committed', uncommit: 'uncommitted', save: 'saved', 'reset password': 'given a new password', 'change own password': 'changed their password', 'set up workspace': 'set up Falcon', 'erase personal details': 'had personal details erased', 'mark as fixed': 'marked as fixed' };
 const FIELD: Record<string, string> = { startDate: 'Start', endDate: 'End', targetDate: 'Date', costExcluded: 'Excluded from cost', costGroup: 'Cost group', yearlyIncrease: 'Yearly increase %', unit: 'Charged by', hoursPerDay: 'Hours in a working day', inCapacity: 'In Capacity', holidaysRemoved: 'Own holidays removed', superAdmin: 'SuperAdmin', timeZone: 'Time zone', startMonth: 'Financial year starts in month', pi: 'PI' };
 /** Splits names from the database, such as leaveType, into words. */
 export const sentence = (key: string) => { const words = key.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`); return FIELD[key] ?? words[0]!.toUpperCase() + words.slice(1); };

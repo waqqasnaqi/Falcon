@@ -767,6 +767,26 @@ try {
     await boss.getByLabel('Name of Changed on Monday').waitFor();
     assert.deepEqual(boss.problems, []);
   });
+  await step('report a page that breaks, and mark the problem as fixed', async () => {
+    const boss = await signIn('admin');
+    await boss.route('**/api/people?*', (r) => r.fulfill({ json: {} }));
+    await boss.goto(`${URL_}/people`);
+    await boss.getByRole('heading', { name: 'This page stopped working' }).waitFor();
+    await accessible(boss, 'broken');
+    await boss.unroute('**/api/people?*');
+    await press(boss, 'Try again');
+    await boss.getByRole('heading', { name: 'People', exact: true }).waitFor();
+    await boss.goto(`${URL_}/users`);
+    await boss.getByRole('link', { name: /^Problems.*not fixed: \d/ }).click();
+    await boss.getByText('Nobody is told about new problems').waitFor();
+    const row = boss.getByRole('row', { name: /The page \/people stopped working/ });
+    await row.getByText('Technical detail').click();
+    await accessible(boss, 'problems');
+    await row.getByRole('button', { name: /^Mark as fixed/ }).click();
+    await row.waitFor({ state: 'detached' });
+    await boss.goto(`${URL_}/problems?show=fixed`);
+    await row.waitFor();
+  });
   await step('sign out ends the session', async () => {
     await press(maya, 'maya');
     await maya.getByRole('menuitem', { name: 'Sign out' }).click();

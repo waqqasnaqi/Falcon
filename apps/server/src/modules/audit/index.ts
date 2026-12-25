@@ -49,7 +49,7 @@ const PERSON_LABELS = ['person', 'person assignment', 'team allocation', 'leave'
 const MONEY_RECORDS = ['rate', 'exchange rate', 'other cost', 'budget', 'actual'];
 
 /** The moment a calendar day starts in a time zone. */
-function startOfDay(iso: string, timeZone: string, later = 0): Date {
+export function startOfDay(iso: string, timeZone: string, later = 0): Date {
   const wanted = Date.parse(`${iso}T00:00:00Z`) + later * 86_400_000;
   const shift = (at: number) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(at).map((x) => [x.type, Number(x.value)])); return Date.UTC(p.year!, p.month! - 1, p.day, p.hour, p.minute, p.second) - at; };
   // Twice, because the clocks may change between the guess and the answer.

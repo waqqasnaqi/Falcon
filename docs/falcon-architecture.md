@@ -214,7 +214,7 @@ Costs should match, except possibly for yearly rates (D13). Sprint capacity will
 | Permissions | Every route against every starting role, including hidden fields |
 | Browser | The core journeys, with automated accessibility checks |
 
-**Operations:** separate test and production environments, automated deployment, structured logs without personal data, error tracking and alerts.
+**Operations:** separate test and production environments, automated deployment, structured logs without personal data, error tracking and alerts (built: section 24).
 
 ## 12. Rules to confirm
 
@@ -438,3 +438,24 @@ A sixth migration adds the mark for erased people and the one exception to close
 | Deleted text in the file | `secure_delete` overwrites it | The name would otherwise stay readable in unused parts of the file |
 
 **Limits to know about.** An erasure does not reach usernames, names typed into notes or as a plan's manager or sponsor, Excel files already downloaded, or safety copies. Copies clear out within 90 days, and can be deleted from the folder sooner. Where someone else has the same name, history entries that could mean either of them stay as they are. An older backup restored into a different Falcon, which has no record of the erasure, brings the details back.
+
+## 24. Error alerts
+
+A seventh migration adds `problem`, one row for each kind of thing that went wrong.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| What counts | A request that fails on the server, a page that breaks in a browser, a safety copy that fails, a nearly full disk, a crash, and ending without closing down | These are Falcon's faults. A refused save or a wrong password is not |
+| Where they show | Admin, Problems, for SuperAdmins, with a count beside Admin | It works with nothing to set up |
+| Telling someone | One webhook address, set on the server. Slack, Google Chat and anything that takes `{"text"}` work, and Teams gets a card | Falcon sends no email, and people already watch their chat |
+| Address kept in the environment, not in Settings | It works like a password. In the data file it would travel in copies and be readable on a page. The page shows only the host | |
+| What a message says | Which page or address failed and how often. Never the error text, an id or a name | Messages leave Falcon, and errors can quote what someone typed |
+| How often | Problems that come within ten seconds go together, messages are at least five minutes apart, and a problem that goes on is repeated once a day | A flood gets muted |
+| If a message cannot be sent | Kept, shown on the page, and tried again within the hour | |
+| If a problem cannot be recorded | Still sent, from memory | A full disk stops both saving and recording |
+| Problem number | Shown to the person who met it | "Problem 12" is easier to report than a description |
+| Fixing | Marked by a SuperAdmin, and kept in history. Disk and copy problems close by themselves when they end. One that comes back is new again | |
+| Disk warning | Below 500 MB, or three times the data file if that is more, checked hourly | A safety copy needs as much room as the data file |
+| After an unexpected error | Falcon records it, tells someone, and ends | What is in memory can no longer be trusted. Whatever runs Falcon should start it again |
+
+**Limits to know about.** A server that is switched off, or cut off from the network, cannot tell anyone. For that, let something outside check `/healthz`, only during the hours Falcon should be running. Errors from browsers point at built files, not at the original source.

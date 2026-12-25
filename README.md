@@ -2,7 +2,7 @@
 
 Plans, staffing and cost for delivery teams. The requirements are in `docs/falcon-rebuild-brief.md` and the design in `docs/falcon-architecture.md`.
 
-Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, roles and groups, a history of every change, workspace settings, Excel exports from every page, backup and restore, and erasing a former colleague's personal details on request.
+Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, roles and groups, a history of every change, workspace settings, Excel exports from every page, backup and restore, erasing a former colleague's personal details on request, and alerts when something goes wrong.
 
 ## Run it
 
@@ -51,6 +51,15 @@ Everything is in one file, `falcon.db`, in the `data` folder or wherever `DATA_D
 
 To bring back a safety copy including logins, for example on a new server: stop Falcon, move `falcon.db` (and `falcon.db-wal`, if it is there) somewhere else, put the safety copy in its place under the name `falcon.db`, and start Falcon.
 
+## When something goes wrong
+
+Admin, Problems lists what failed: requests, pages, safety copies, a nearly full disk, and crashes. SuperAdmins see a count beside Admin.
+
+To be told as it happens, create an incoming webhook in Slack, Teams or Google Chat, set `ALERT_WEBHOOK_URL` to its address, and restart Falcon. Set `APP_URL` too, so that alerts link to the page. Then choose **Send a test alert** on the Problems page. Alerts say what failed and how often, never what was in it.
+
+- **Falcon ends itself after an unexpected error**, so let something start it again: `docker run --restart unless-stopped`, or a system service.
+- **A server that is switched off cannot tell anyone.** Point an uptime checker at `/healthz`, for the hours you run Falcon.
+
 ## If a password is forgotten
 
 A SuperAdmin can set a new one under Admin, Users and access. If no SuperAdmin can sign in, stop Falcon and run this on the server, with `DATA_DIR` set to the folder Falcon uses:
@@ -97,6 +106,7 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 - A new table that belongs to a plan must also be saved in versions and copies. See `modules/plan/snapshot.ts`.
 - A new table must also be added to `BACKED_UP` or `NOT_BACKED_UP` in `backup.ts`, and a new page to `exports.ts`. A test fails if a table is forgotten.
 - Never write contact details, or the type or note of someone's leave, to the audit history: only names can be erased from it.
+- Report a failure nobody would otherwise see with `alerts.report`. Its title leaves Falcon, so never put anything in it that someone typed.
 - A new place that stores someone's name or free text about them must be cleared in `removal.ts`, and must stop `removePerson`. `removal.test.ts` searches every table for traces.
 - A save must say what it replaces: use `applyChanges`, or `outOfDate` when it covers several records.
 - A plan's working days come from `getPlanCalendar`, never from `plan_holiday` directly: most plans follow a Capacity calendar. Changing one must call `CalendarChanged`, so plans that follow it get a new revision.

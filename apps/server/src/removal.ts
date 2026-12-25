@@ -1,4 +1,5 @@
 import type { Db, Tx } from './db.ts';
+import { forgetInProblems } from './alerts.ts';
 import { invalid } from './errors.ts';
 import { loginOf, unlinkPerson } from './modules/access/index.ts';
 import { erasures, recordErasure, redact, type Actor } from './modules/audit/index.ts';
@@ -23,6 +24,7 @@ async function erase(tx: Tx, id: string, name: string, endDate: string | null): 
   await scrubPerson(tx, id, name, endDate);
   await forgetInCapacity(tx, id);
   await unlinkPerson(tx, id);
+  await forgetInProblems(tx, before);
   await redact(tx, { id, ids, name: before, namesakes: new Set((await getPeople(tx)).filter((p) => p.id !== id).map((p) => p.name.toLowerCase())), to: name });
 }
 export const erasePerson = (db: Db, actor: Actor, id: string) => db.transaction().execute(async (tx) => {

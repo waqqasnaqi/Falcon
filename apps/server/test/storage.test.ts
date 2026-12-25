@@ -54,6 +54,9 @@ it('keeps every confirmed save when the server is stopped, or killed in the midd
     const history = await fetch(`http://127.0.0.1:${freePort}/api/excel/plans/${plan}/history`, { headers: { cookie } });
     expect(history.status).toBe(200);
   }
+  // Killed twice and stopped properly once, and a SuperAdmin can see it.
+  const { problems } = (await call('GET', '/problems', undefined, cookie)).body;
+  expect(problems.filter((p: any) => p.kind === 'stop')).toMatchObject([{ title: 'Falcon stopped without closing down', times: 2 }]);
   expect(confirmed.length).toBeGreaterThan(20);
   const reasons = readdirSync(`${folder}/copies`).map((f) => /-([a-z]+)\.db$/.exec(f)?.[1]);
   expect(reasons).toEqual(expect.arrayContaining(['start', 'stop']));
@@ -61,6 +64,7 @@ it('keeps every confirmed save when the server is stopped, or killed in the midd
   const second = await run(folder, freePort + 100);
   expect([second.running, /Another Falcon is already using/.test(second.output())]).toEqual([false, true]);
   await server.end('SIGTERM');
+  expect(readdirSync(folder)).not.toContain('running');
 }, 60_000);
 
 it('refuses to start on a missing folder or a damaged file, instead of looking empty', async () => {

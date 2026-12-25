@@ -1,6 +1,6 @@
 import { periodsIn } from '@falcon/engine';
 import { CAPABILITY_NAMES, PAGES, PAGE_NAMES, PERMISSIONS, PERMISSION_NAMES, type Capability, type Page } from '@falcon/shared';
-import type { CostView, PlanSettingsView, WorkspaceHistoryView, WorkspaceView, BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, OverviewFigures, OverviewView, PeopleView, PeriodView, PlanSummary, PlansView, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
+import type { ProblemsView, CostView, PlanSettingsView, WorkspaceHistoryView, WorkspaceView, BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, OverviewFigures, OverviewView, PeopleView, PeriodView, PlanSummary, PlansView, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
 import type { Cell, Column, Sheet, Table, Value } from './excel.ts';
 
 /** Page data has already had hidden fields removed, so a sheet must cope with costs and contacts being absent. */
@@ -185,6 +185,14 @@ export function workspaceHistorySheets(v: WorkspaceHistoryView, c: ExportContext
   return [
     summary('History', v, c, [facts('At a glance', [['Changes that match', v.total], ['Changes in this file', v.entries.length]]), tally('By person', 'Changed by', v.entries.map((e) => e.username)), tally('By kind', 'What', v.entries.map((e) => sentence(e.record))), tally('By plan', 'Plan', v.entries.map((e) => e.plan ?? 'Outside plans'))]),
     { name: 'Changes', tables: [{ columns: [{ header: 'When', kind: 'datetime' }, ...text('Who', 'Plan', 'What', 'Name', 'Action'), { header: 'Details', width: 60 }], rows: v.entries.map((e) => [local(e.at, c.timeZone), e.username, e.plan, sentence(e.record), e.label, sentence(e.action), details(e.changes ?? e.costs)]) }] },
+  ];
+}
+const PROBLEM: Record<string, string> = { request: 'On the server', browser: 'In a browser', copy: 'Safety copies', disk: 'Disk space', stop: 'Stopping' };
+export function problemSheets(v: ProblemsView, c: ExportContext): Sheet[] {
+  return [
+    summary('Problems', v, c, [facts('At a glance', [['Not fixed', v.open], ['In this file', v.problems.length]]), tally('By place', 'Where', v.problems.map((p) => PROBLEM[p.kind]))]),
+    { name: 'Problems', tables: [{ columns: [{ header: 'Number', kind: 'whole' }, { header: 'What happened', width: 50 }, ...text('Where'), { header: 'Times', kind: 'whole', total: true }, { header: 'First', kind: 'datetime' }, { header: 'Last', kind: 'datetime' }, { header: 'Fixed', kind: 'datetime' }, { header: 'Technical detail', width: 80 }],
+      rows: v.problems.map((p) => [p.id, p.title, PROBLEM[p.kind], p.times, local(p.firstAt, c.timeZone), local(p.lastAt, c.timeZone), p.fixedAt && local(p.fixedAt, c.timeZone), p.detail]) }] },
   ];
 }
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

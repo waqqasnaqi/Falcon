@@ -19,7 +19,7 @@ export const BACKED_UP = {
   delivery_team: 'Teams', delivery_team_role: 'Team roles', project_line: 'Lines', line_team: 'Line teams', cost_item: 'Other costs', actual: 'Actuals', milestone: 'Milestones', resource_assignment: 'Assignments', plan_version: 'Versions', audit_entry: 'History',
 } as const;
 /** Left out on purpose: a spreadsheet must never be able to carry passwords or grant access. Safety copies on the server hold these. */
-export const NOT_BACKED_UP = ['user_account', 'session', 'sign_in_throttle', 'access_role', 'role_capability_level', 'role_page_level', 'role_permission', 'access_group', 'group_role', 'group_member', 'schema_migration', 'erasing'];
+export const NOT_BACKED_UP = ['user_account', 'session', 'sign_in_throttle', 'access_role', 'role_capability_level', 'role_page_level', 'role_permission', 'access_group', 'group_role', 'group_member', 'schema_migration', 'erasing', 'problem'];
 type Name = keyof typeof BACKED_UP;
 const TABLES = Object.keys(BACKED_UP) as Name[];
 /** Shown beside an id so people can follow the sheet. Ignored when restoring. */

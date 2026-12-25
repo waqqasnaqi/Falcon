@@ -27,6 +27,7 @@ export const ADMIN_PAGES = [
   { to: '/users', label: 'Users and access', carries: [], may: (a: Access) => a.superAdmin },
   { to: '/history', label: 'History', carries: [], may: (a: Access) => a.superAdmin },
   { to: '/settings', label: 'Settings', carries: [], may: (a: Access) => a.superAdmin },
+  { to: '/problems', label: 'Problems', carries: [], may: (a: Access) => a.superAdmin },
   { to: '/backup', label: 'Backup', carries: [], may: (a: Access) => a.superAdmin },
 ] as const;
 export const MAIN_PAGES = [

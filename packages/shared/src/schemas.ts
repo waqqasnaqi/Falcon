@@ -113,6 +113,10 @@ export const personFilter = z.object({ q: search, type: ids, status: pageOf(['ac
 export const historyFilter = z.object({ user: words(), record: words(), action: words(), ...days });
 /** `none` stands for changes that belong to no plan, such as people, leave and access. */
 export const workspaceHistoryFilter = historyFilter.extend({ plan: idsOrNone });
+/** Shows what is not fixed unless asked. */
+export const problemFilter = z.object({ show: pageOf(['fixed', 'all']), kind: many(z.enum(['request', 'browser', 'copy', 'disk', 'stop'])), ...days });
+export type ProblemFilter = z.infer<typeof problemFilter>;
+export const browserError = z.object({ page: z.string().max(200), name: z.string().max(60), message: z.string().max(500), stack: z.string().max(4000) });
 export const userFilter = z.object({ q: search, group: ids, role: ids, status: pageOf(['active', 'inactive']), show: pageOf(['never', 'super']), ...days });
 const grouping = z.enum(['quarter', 'year']).optional();
 const personFacets = { q: search, type: ids, status: pageOf(['active', 'inactive']), employer: words(), location: words(), by: grouping, ...days };

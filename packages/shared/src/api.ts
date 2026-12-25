@@ -51,6 +51,10 @@ export interface DatesView { ranges: DateRangeView[]; startMonth: number }
 export interface PlanSettingsView { plan: PlanSummary; hoursPerDay: string; /** 'standard', 'own' or the id of a country. */ calendar: string; weekend: number[]; holidays: { date: string; name: string }[]; calendars: (Choice & { weekend: number[]; holidays: number })[] }
 export interface SafetyCopy { name: string; at: string; reason: string; size: number }
 export interface BackupView { copies: SafetyCopy[]; folder: string }
+export type ProblemKind = 'request' | 'browser' | 'copy' | 'disk' | 'stop';
+export interface ProblemView { id: number; kind: ProblemKind; title: string; detail: string; times: number; firstAt: string; lastAt: string; fixedAt: string | null }
+/** `alerts.to` is only the host: the full address works like a password. */
+export interface ProblemsView { problems: ProblemView[]; open: number; alerts: { to: string | null; lastAt: string | null; error: string | null } }
 export interface RestoreReport { from: string; notes: string[]; tables: { name: string; now: number; then: number }[]; historyAdded: number; missingLogins: string[] }
 export interface ApiError { code: string; message: string; fields?: Record<string, string>; conflicts?: { field: string; yours: unknown; saved: unknown }[] }
 

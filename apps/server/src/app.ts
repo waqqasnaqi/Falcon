@@ -5,6 +5,7 @@ import files from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import * as s from '@falcon/shared';
 import { canAccess, hasPermission, type Session } from '@falcon/shared';
+import { markFixed, type Alerts } from './alerts.ts';
 import * as backup from './backup.ts';
 import type { Copies } from './copies.ts';
 import type { Db, Tx } from './db.ts';
@@ -29,11 +30,11 @@ import { searchView } from './views/search.ts';
 import { candidates, resourcingView, workloadView } from './views/resourcing.ts';
 import { datesView, workspaceHistoryView, workspaceView } from './views/workspace.ts';
 
-export interface Options { db: Db; copies: Copies; setupCode: string; secureCookies: boolean; webRoot?: string; trustProxy?: boolean; logger?: boolean; signInLimit?: number }
+export interface Options { db: Db; copies: Copies; alerts: Alerts; setupCode: string; secureCookies: boolean; webRoot?: string; trustProxy?: boolean; logger?: boolean; signInLimit?: number }
 
 const EXCEL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, trustProxy = false, logger = false, signInLimit = 30 }: Options) {
+export async function buildApp({ db, copies, alerts, setupCode, secureCookies, webRoot, trustProxy = false, logger = false, signInLimit = 30 }: Options) {
   const options: FastifyServerOptions = {
     trustProxy, bodyLimit: 256 * 1024,
     logger: logger && { redact: ['req.headers.cookie', 'req.headers.authorization'], serializers: { req: (r) => ({ method: r.method, url: r.url?.split('?')[0] }) } },
@@ -55,7 +56,7 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
     req.query = range ? { ...rest, dates, from: range.from, to: range.to } : rest;
   });
 
-  app.setErrorHandler((error, req, reply) => {
+  app.setErrorHandler(async (error, req, reply) => {
     const known = error instanceof AppError ? error : fromDatabase(error);
     if (known) return reply.status(known.status).headers(known.headers).send(known.body);
     const status = (error as { statusCode?: number }).statusCode ?? 500;
@@ -63,7 +64,9 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
     if (status === 413) return reply.status(413).send({ code: 'too-large', message: 'This file is too large' });
     if (status < 500) return reply.status(status).send({ code: 'bad-request', message: 'That request could not be read' });
     req.log.error(error);
-    return reply.status(500).send({ code: 'failed', message: 'Something went wrong and nothing was saved. Try again.' });
+    const route = (req.routeOptions.url ?? 'an unknown address').replace(/^\/api/, ''), reading = req.method === 'GET';
+    const number = await alerts.report({ kind: 'request', title: `${reading ? 'Opening' : 'Saving'} ${route} failed`, error });
+    return reply.status(500).send({ code: 'failed', message: `Something went wrong${reading ? '' : ' and nothing was saved'}. Try again.${number ? ` If it keeps happening, tell an administrator about problem ${number}.` : ''}` });
   });
 
   const startSession = async (reply: FastifyReply, username: string, password: string) => {
@@ -138,6 +141,17 @@ export async function buildApp({ db, copies, setupCode, secureCookies, webRoot, 
   app.get('/api/dates', { config: { access: { signedIn: true } } }, (req) => datesView(db, req.user.access));
   page('/history', { superAdmin: true }, (req, everything) => workspaceHistoryView(db, parse(s.workspaceHistoryFilter, req.query), everything ? 100_000 : undefined), sheets.workspaceHistorySheets);
   page('/settings', { superAdmin: true }, () => workspaceView(db), sheets.workspaceSheets);
+  page('/problems', { superAdmin: true }, async (req) => alerts.view(parse(s.problemFilter, req.query), (await workspace()).timeZone), sheets.problemSheets);
+  app.get('/api/problems/open', superAdmin, async () => ({ open: await alerts.open() }));
+  app.post('/api/problems/test', superAdmin, async (req) => { await alerts.test(req.user.username).catch((e: Error) => { throw invalid(`The test did not arrive: ${e.message}`); }); return { ok: true }; });
+  app.post('/api/problems/:id/fixed', superAdmin, async (req) => { await markFixed(db, req.user, Number(params(req).id) || 0); return { ok: true }; });
+  // Anyone signed in may send this, so what it says is never trusted: ids go, and only the page reaches an alert.
+  app.post('/api/problems', { bodyLimit: 32 * 1024, config: { access: { signedIn: true }, rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const { page: at, name, message, stack } = parse(s.browserError, req.body);
+    const where = at.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ':id').replace(/[^\w/:-]/g, '').slice(0, 80);
+    await alerts.report({ kind: 'browser', title: `The page ${where} stopped working for someone`, error: Object.assign(new Error(message), { name, stack }) });
+    return { ok: true };
+  });
   app.patch('/api/settings', superAdmin, async (req) => { await saveWorkspace(db, req.user, parse(s.workspaceChange, req.body).changes, plans.everyPlanChanged); return { ok: true }; });
   app.post('/api/worker-types', superAdmin, async (req) => ({ id: await people.createWorkerType(db, req.user, parse(s.workerTypeFields, req.body)) }));
   app.patch('/api/worker-types/:id', superAdmin, async (req) => { await people.updateWorkerType(db, req.user, params(req).id, parse(s.workerTypeChange, req.body).changes); return { ok: true }; });
