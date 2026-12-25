@@ -57,7 +57,12 @@ const unit = async (kind, name, parentId = null) => (await call('POST', '/organi
 const digital = await unit('portfolio', 'Digital');
 const [payments, customers] = [await unit('area', 'Payments', digital), await unit('area', 'Customers', digital)];
 const [rails, onboarding, platform] = [await unit('team', 'Card rails', payments), await unit('team', 'Onboarding', customers), await unit('team', 'Platform')];
-const place = (who, startDate, ...shares) => call('POST', '/organisation/placements', { personIds: who.map((i) => people[i]), startDate, teams: shares.map(([teamId, share]) => ({ teamId, share })) });
+/** Falcon refuses a change to teams unless it is told which teams each person was shown in. */
+const place = async (who, startDate, ...shares) => {
+  const shown = (await call('GET', '/organisation')).people;
+  const teamsOf = (id) => { const { sets } = shown.find((p) => p.id === id); return ((sets.findLast((x) => x.startDate <= startDate) ?? sets[0])?.teams ?? []).map(({ teamId, share }) => ({ teamId, share })); };
+  return call('POST', '/organisation/placements', { people: who.map((i) => ({ id: people[i], teams: teamsOf(people[i]) })), startDate, teams: shares.map(([teamId, share]) => ({ teamId, share })) });
+};
 await place([0, 1, 4], '2026-10-01', [rails, 100]);
 await place([3], '2026-10-01', [rails, 50], [platform, 50]);
 await place([2, 5, 6], '2026-10-01', [onboarding, 100]);
@@ -68,8 +73,8 @@ await call('POST', '/capacity/holidays', { lines: '1 Jan 2027, New Year\'s Day\n
 const country = async (name, weekend, lines) => { const { id } = await call('POST', '/capacity/countries', { name, weekend }); await call('POST', '/capacity/holidays', { countryId: id, lines }); return id; };
 const india = await country('India', [6, 7], '26 Jan 2027, Republic Day\n22 Mar 2027, Holi\n15 Aug 2027, Independence Day\n29 Oct 2027, Diwali');
 const egypt = await country('Egypt', [5, 6], '7 Jan 2027, Coptic Christmas\n25 Jan 2027, Revolution Day\n10 Mar 2027, Eid al-Fitr\n11 Mar 2027, Eid al-Fitr\n25 Apr 2027, Sinai Liberation Day');
-await call('POST', '/organisation/country', { personIds: [people[4]], countryId: india });
-await call('POST', '/organisation/country', { personIds: [people[5]], countryId: egypt });
+await call('POST', '/organisation/country', { people: [{ id: people[4], countryId: null }], countryId: india });
+await call('POST', '/organisation/country', { people: [{ id: people[5], countryId: null }], countryId: egypt });
 const { types: kinds } = await call('GET', '/capacity/settings');
 const leaveType = (name) => kinds.find((t) => t.name === name).id;
 for (const [who, kind, startDate, endDate, half = {}] of [[2, 'Annual leave', '2026-12-21', '2027-01-08'], [0, 'Annual leave', '2026-12-24', '2026-12-31'], [3, 'Annual leave', '2027-01-04', '2027-01-15'], [5, 'Sick leave', '2026-12-23', '2026-12-24'], [1, 'Other leave', '2027-01-12', '2027-01-12', { endHalf: true }], [4, 'Parental leave', '2027-02-01', '2027-04-30'], [6, 'Annual leave', '2027-02-15', '2027-02-19'], [3, 'Annual leave', '2027-03-22', '2027-03-24', { startHalf: true }]])
@@ -80,16 +85,16 @@ const sprint = (await call('GET', '/capacity/pis')).pis.find((p) => p.id === pi)
 await call('PATCH', `/capacity/pis/${pi}/sprints/${sprint}/people/${people[1]}`, { changes: { allocation: { from: null, to: 50 } }, reason: 'Helping the audit team' });
 await call('POST', `/capacity/pis/${pi}/status`, { status: 'Active' });
 const { users: accounts } = await call('GET', '/users');
-await call('PATCH', `/users/${accounts.find((u) => u.username === 'omar').id}`, { personId: people[3] });
+await call('PATCH', `/users/${accounts.find((u) => u.username === 'omar').id}`, { changes: { personId: { from: null, to: people[3] } } });
 // Cost groups, other costs, a budget, and actuals for the months that have passed.
 const costGroup = async (name, parentId = null) => (await call('POST', `/plans/${plan}/groups`, { name, parentId })).id;
 const paymentsCost = await costGroup('Payments'), onboardingCost = await costGroup('Customer onboarding'), platformCost = await costGroup('Platform');
 const [cardsCost, transfersCost] = [await costGroup('Cards and disputes', paymentsCost), await costGroup('Transfers and bills', paymentsCost)];
-const inGroup = (costGroupId, ...which) => call('POST', `/plans/${plan}/lines/change`, { ids: lines.filter((_, i) => which.includes(i % work.length)), costGroupId });
+const inGroup = (costGroupId, ...which) => call('POST', `/plans/${plan}/lines/change`, { lines: lines.flatMap((id, i) => (which.includes(i % work.length) ? [{ id, startDate: work[i % work.length][2], endDate: work[i % work.length][3], costGroupId: null }] : [])), costGroupId });
 if (lines.length >= work.length) {
   await inGroup(cardsCost, 0, 3); await inGroup(transfersCost, 1, 2); await inGroup(onboardingCost, 4, 5, 6); await inGroup(platformCost, 7, 8, 9, 10);
+  await call('PUT', `/plans/${plan}/exchange`, { currency: 'USD', value: '3.6725', from: null });
   for (const [line, name, amount, currency, quantity, unit, more] of [[0, 'Card printing', '185000', 'AED', 1, 'once'], [0, 'Fraud screening', '14500', 'AED', 1, 'month'], [4, 'Identity check licences', '22', 'USD', 450, 'month', { yearlyIncrease: 4 }], [7, 'Database support', '96000', 'USD', 1, 'year', { yearlyIncrease: 5 }]]) {
-    if (currency === 'USD') await call('PUT', `/plans/${plan}/exchange`, { currency, value: '3.6725' });
     await call('POST', `/plans/${plan}/lines/${lines[line]}/items`, { name, amount, currency, quantity, unit, ...more });
   }
   await call('PUT', `/plans/${plan}/budget`, { from: null, to: { amount: '8000000', currency: 'AED' } });
