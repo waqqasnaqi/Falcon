@@ -277,6 +277,14 @@ try {
     await maya.getByText('Other work the same teams do is left out').waitFor();
     await maya.getByRole('button', { name: /^Cards/ }).waitFor();
     await accessible(maya, 'demand-team');
+    // A capacity manager sees it too, and can open the work behind it, but no costs.
+    await cara.goto(`${URL_}/capacity/pis`); await cara.getByRole('link', { name: 'Demand', exact: true }).click();
+    await cara.getByLabel('Try adding a plan').selectOption({ label: 'Payments 2027' });
+    await cara.getByRole('button', { name: /^Cards/ }).click();
+    await cara.getByRole('link', { name: 'Payments 2027' }).click();
+    await cara.getByRole('heading', { name: 'Project plan' }).waitFor();
+    assert.deepEqual(await cara.getByRole('navigation', { name: 'Plan' }).getByRole('link').allTextContents(), ['Project plan']);
+    assert.equal(await cara.getByRole('button', { name: 'Add line' }).count(), 0);
     assert.deepEqual(cara.problems, []);
   });
   await step('refuse a stale save, delete a mistake and erase someone', async () => {

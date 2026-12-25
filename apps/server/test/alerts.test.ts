@@ -43,7 +43,8 @@ it('records a failed request once, counts repeats, and tells someone without say
   await later(25); await s.alerts.flush();
   expect(got[1]).toContain('Opening /people failed, 4 times');
   // And silence once it stops, even if nobody marks it as fixed.
-  await later(25); await sql`update problem set last_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 days')`.execute(s.db); await s.alerts.flush();
+  // Both at once, because an alert that was already planned may look in between.
+  await sql`update problem set alerted_at = strftime('%Y-%m-%dT%H:%M:%fZ', alerted_at, '-25 hours'), last_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 days')`.execute(s.db); await s.alerts.flush();
   expect(got).toHaveLength(2);
 });
 it('sends problems that come together as one message, and starts again after a fix', async () => {

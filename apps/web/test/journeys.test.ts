@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { resolveAccess, type RoleGrant } from '@falcon/shared';
 import { JOURNEYS, LANES, STAGES, journeyFor, lanesOf, mayDo, pageName } from '../src/journeys.ts';
 
-/** The roles a new Falcon starts with, as migration 001 sets them up. */
+/** The roles a new Falcon starts with, as the migrations set them up. */
 const costs = 'view-costs', role = (capabilities: RoleGrant['capabilities'], pages: RoleGrant['pages'] = {}, permissions: RoleGrant['permissions'] = []) => resolveAccess(false, [{ capabilities, pages, permissions }]);
 const STARTING = {
   'Plan viewer': role({ plan: 'read' }),
@@ -11,7 +11,7 @@ const STARTING = {
   'Resource manager': role({ plan: 'read', capacity: 'read', people: 'write' }, { 'plan.resourcing': 'write' }, ['view-contacts']),
   Finance: role({ plan: 'read' }, { 'plan.budget': 'write', 'plan.rates': 'write' }, [costs]),
   'Team member': role({ capacity: 'read' }, { 'capacity.leave': 'write' }),
-  'Capacity manager': role({ capacity: 'write', people: 'write' }, {}, ['manage-others-leave', 'manage-pi', 'override-capacity']),
+  'Capacity manager': role({ capacity: 'write', people: 'write' }, { 'plan.project': 'read' }, ['manage-others-leave', 'manage-pi', 'override-capacity']),
   SuperAdmin: resolveAccess(true, []),
 };
 
@@ -25,7 +25,7 @@ it('does not promise a role a job it cannot finish', () => {
   expect(can('Team member')).toEqual(['leave']);
   expect(can('Finance')).toEqual(['actuals', 'budget', 'follow']);
   expect(can('Resource manager')).toEqual(['demand', 'follow', 'move', 'people', 'staff']);
-  expect(can('Capacity manager')).toEqual(['leave', 'people', 'pi', 'teams']);
+  expect(can('Capacity manager')).toEqual(['demand', 'leave', 'people', 'pi', 'teams']);
   expect(can('Plan manager')).toEqual(['actuals', 'budget', 'build', 'commit', 'demand', 'follow', 'staff', 'track']);
   expect(can('SuperAdmin')).toHaveLength(JOURNEYS.length);
 });

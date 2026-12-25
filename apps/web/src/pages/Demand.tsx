@@ -1,15 +1,17 @@
 import { Fragment, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
-import type { DemandView } from '@falcon/shared';
+import { canAccess, type DemandView } from '@falcon/shared';
 import { get, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { NameCell, PeriodGrid, periodLabel } from '../components/PeriodGrid.tsx';
 import { Empty, ExportButton, Failed, Loading } from '../components/ui.tsx';
 import { dateRange, dayCount, plural } from '../format.ts';
+import { useAccess } from '../session.ts';
 import { periodFields, unitFields } from './Capacity.tsx';
 
 export function Demand() {
+  const access = useAccess(), opensTeams = canAccess(access, 'plan.teams') || canAccess(access, 'plan.rates');
   const filter = useSearch({ from: '/capacity/demand' });
   const query = toQuery(filter);
   const view = useQuery({ queryKey: ['demand', query], queryFn: () => get<DemandView>(`/capacity/demand?${query}`), placeholderData: keepPreviousData });
@@ -37,8 +39,8 @@ export function Demand() {
         ...(included.length > 1 || filter.only ? [{ key: 'only', label: 'Plans', all: 'All that count', many: true, options: included.map((p) => ({ value: p.id, label: p.name })) }] : []), ...(deliveryTeams.length || filter.deliveryTeam ? [{ key: 'deliveryTeam', label: 'Delivery team', many: true, more: true, options: deliveryTeams.map((t) => ({ value: t.id, label: t.name })) }] : []),
         ...(plans.length ? [{ key: 'plan', label: 'Try adding a plan', all: 'Committed only', options: plans.map((p) => ({ value: p.id, label: p.name })) }] : [])]} /></div>
       {unlinked.length > 0 && <div className="border-t border-line bg-surface px-6 py-3"><strong className="font-semibold text-warn">{dayCount(unlinked.reduce((n, u) => n + u.days, 0))} days are not counted</strong>, because these delivery teams have no organisation team:{' '}
-        {unlinked.map((u, i) => <Fragment key={`${u.planId} ${u.team}`}>{i > 0 && ', '}<Link to="/plans/$plan/teams" params={{ plan: u.planId }} className="text-slate underline underline-offset-3">{u.team} in {u.plan}</Link></Fragment>)}.</div>}
-      {!teams.length ? <div className="border-t border-line bg-surface px-6"><Empty title={filter.show || filter.team || filter.area || filter.portfolio || narrowed ? 'Nothing matches these filters' : 'Nothing to compare yet'}>{filter.show === 'short' ? 'No team is short of people in this period.' : narrowed ? (unlinked.length ? 'The chosen work has no organisation team to compare with. Follow the link above to choose one.' : 'The chosen work needs no days in this period.') : 'Put people in teams, then choose an organisation team for each delivery team in a plan.'}</Empty></div> : (
+        {unlinked.map((u, i) => <Fragment key={`${u.planId} ${u.team}`}>{i > 0 && ', '}{opensTeams ? <Link to="/plans/$plan/teams" params={{ plan: u.planId }} className="text-slate underline underline-offset-3">{u.team} in {u.plan}</Link> : `${u.team} in ${u.plan}`}</Fragment>)}.{!opensTeams && ' A plan manager can choose one.'}</div>}
+      {!teams.length ? <div className="border-t border-line bg-surface px-6"><Empty title={filter.show || filter.team || filter.area || filter.portfolio || narrowed ? 'Nothing matches these filters' : 'Nothing to compare yet'}>{filter.show === 'short' ? 'No team is short of people in this period.' : narrowed ? (unlinked.length ? `The chosen work has no organisation team to compare with. ${opensTeams ? 'Follow the link above to choose one.' : 'A plan manager can choose one.'}` : 'The chosen work needs no days in this period.') : 'Put people in teams, then choose an organisation team for each delivery team in a plan.'}</Empty></div> : (
         <PeriodGrid label="Demand against capacity by period" first="Team and plan" periods={periods} stale={view.isPlaceholderData}>
           <tr><NameCell className="h-12 pl-6 font-semibold">All teams shown</NameCell>{figures(available, demand, 'all teams', true)}</tr>
           {teams.map((t) => { const open = shown.has(t.id); return <Fragment key={t.id}>

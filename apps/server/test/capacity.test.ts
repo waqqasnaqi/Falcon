@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { sql } from 'kysely';
 import { capacityFilter } from '@falcon/shared';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { referencePlan, start, type Client } from './helpers.ts';
+import { MIGRATIONS, referencePlan, start, type Client } from './helpers.ts';
 
 let s: Awaited<ReturnType<typeof start>>;
 let manager: Client, member: Client, planner: Client, me: string, colleague: string, typeId: string, types: Record<string, string>;
@@ -265,4 +267,29 @@ it('exports every page', async () => {
     const r = await s.app.inject({ method: 'GET', url: `/api/excel/${path}`, headers: { cookie: String(sign.headers['set-cookie']).split(';')[0]! } });
     expect([path, r.statusCode]).toEqual([path, 200]);
   }
+});
+it('shows capacity managers the work behind demand, without costs or anything else in plans', async () => {
+  const { plan } = await referencePlan(planner);
+  await ok(manager('GET', '/api/capacity/demand'));
+  const project = await ok(manager('GET', `/api/plans/${plan}/project`));
+  expect(project.lines).toHaveLength(1);
+  expect(JSON.stringify(project)).not.toMatch(/"costs":\{|"rate/);
+  await no(manager('POST', `/api/plans/${plan}/lines`, { name: 'X', workstream: 'Y', startDate: '2027-04-01', endDate: '2027-04-30' }), 403);
+  for (const page of ['overview', 'cost', 'budget', 'resourcing', 'history']) await no(manager('GET', `/api/plans/${plan}/${page}`), 403);
+  await no(manager('GET', '/api/plans'), 403);
+});
+it('opens demand in a Falcon that is already in use, unless someone gave the role plan access', async () => {
+  const migration = readFileSync(`${MIGRATIONS}/008_demand_for_capacity_managers.sql`, 'utf8');
+  const { id } = await s.db.selectFrom('access_role').select('id').where('name', '=', 'Capacity manager').executeTakeFirstOrThrow();
+  const after = async (capability: string | null, page: string | null) => {
+    await sql`delete from role_page_level where role_id = ${id}`.execute(s.db); await sql`delete from role_capability_level where role_id = ${id} and capability = 'plan'`.execute(s.db);
+    if (capability) await sql`insert into role_capability_level values (${id}, 'plan', ${capability})`.execute(s.db);
+    if (page) await sql`insert into role_page_level values (${id}, 'plan.project', ${page})`.execute(s.db);
+    await sql.raw(migration).execute(s.db);
+    return (await sql<{ level: string }>`select level from role_page_level where role_id = ${id}`.execute(s.db)).rows.map((r) => r.level);
+  };
+  expect(await after(null, null)).toEqual(['read']);
+  expect(await after('none', null)).toEqual(['read']);
+  expect(await after('write', null)).toEqual([]);
+  expect(await after(null, 'none')).toEqual(['none']);
 });

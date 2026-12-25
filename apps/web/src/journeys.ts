@@ -61,7 +61,7 @@ export const JOURNEYS: Journey[] = [
     { to: '/plans/$plan/budget', does: 'Choose [Add cost group] for each part you report on.', write: 'plan.budget', tip: 'The plan manager then chooses a group on each line.' },
     { to: '/plans/$plan/cost', does: 'See the cost by month, quarter or year. Choose any amount to see what is in it.' },
   ] },
-  { id: 'demand', title: 'Check for shortages', lane: 'Resource manager', stage: 4, leadsTo: ['move'], why: 'This compares the days that plans need with the days teams have.', steps: [
+  { id: 'demand', title: 'Check for shortages', lane: 'Capacity manager', stage: 4, leadsTo: ['move'], why: 'This compares the days that plans need with the days teams have.', steps: [
     { to: '/capacity/demand', does: 'Look for teams marked short, in red. Open a team to see which plans need it.', tip: 'If days are listed as not counted, their delivery team needs an organisation team.' },
     { to: '/capacity/demand', does: 'Use [Try adding a plan] to see what a draft would do before anyone commits it.' },
     { to: '/capacity/days', does: 'Set [Show] to [With leave] to see whether time off is the reason.' },

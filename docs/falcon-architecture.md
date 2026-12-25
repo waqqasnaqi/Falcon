@@ -258,6 +258,7 @@ Decisions made while building it:
 | Versions and copies | Each module adds its own part through `registerPlanPart`. New plan tables must be added to the snapshot | One mechanism serves versions, duplicates and "copy setup from" |
 | People with the same name | Allowed after a confirmation. Employee IDs and emails must be unique | Two people can share a name, but most repeats are mistakes |
 | Contact details | Never written to the audit history, only that they changed | Nobody needs them there, and what is not stored cannot leak |
+| Demand for capacity managers | View on the project plan, added by migration 008 | Demand shows the work in plans, so it needs that page. It brings no costs. A role someone had already given plan access keeps what they chose |
 | Directory access | Plan managers read; resource and capacity managers write; others none | The agreed starting roles did not cover the directory. SuperAdmins can change this under Users and access |
 
 ## 16. Third stage: file storage, resourcing, Excel and backup
