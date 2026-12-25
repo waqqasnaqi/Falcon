@@ -8,9 +8,11 @@ import { z } from 'zod';
 import { api, fromQuery, get, queryClient, toQuery } from './api.ts';
 import { Button, Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
 import { Finder } from './components/Finder.tsx';
+import { journeyFor } from './journeys.ts';
 import { ADMIN_PAGES, CAPACITY_PAGES, MAIN_PAGES, PLAN_PAGES, useCarried, useRememberPage } from './navigation.ts';
 import { AccessPage } from './pages/Access.tsx';
 import { Backup } from './pages/Backup.tsx';
+import { Help } from './pages/Help.tsx';
 import { History } from './pages/History.tsx';
 import { Budget } from './pages/Budget.tsx';
 import { Capacity } from './pages/Capacity.tsx';
@@ -101,6 +103,8 @@ function TopBar() {
         {MAIN_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} search={carried(p) as never} activeOptions={{ includeSearch: false }} className={`${tab} ${p.to === '/admin' && admin ? 'active' : ''}`}>{p.label}{p.to === '/admin' && <Count problems={problems} />}</Link>)}
       </nav>
       <Finder planId={planId} />
+      <div className="-ml-3 flex items-center gap-1">
+      <Link to="/help" search={path === '/help' ? {} : { journey: journeyFor(access, path).id }} activeOptions={{ includeSearch: false }} className="rounded-[5px] px-2 py-1 hover:bg-raised [&.active]:bg-ground [&.active]:font-medium">Help</Link>
       <M.Root>
         <M.Trigger className="rounded-[5px] px-2 py-1 hover:bg-raised">{username}</M.Trigger>
         <M.Portal>
@@ -111,6 +115,7 @@ function TopBar() {
           </M.Content>
         </M.Portal>
       </M.Root>
+      </div>
       {changing && (
         <Dialog title="Change password" description="This signs you out everywhere else." onClose={() => setChanging(false)}>
           <Form submit="Change password" onCancel={() => setChanging(false)} action={async (v) => { await api('POST', '/password', v); setChanging(false); notify({ message: 'Password changed' }); }}>
@@ -165,6 +170,7 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/resourcing', component: Resourcing, validateSearch: filters(resourcingFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/cost', component: Cost, validateSearch: filters(costFilter) }),
   createRoute({ getParentRoute: () => root, path: '/plans/$plan/settings', component: PlanSettings }),
+  createRoute({ getParentRoute: () => root, path: '/help', component: Help, validateSearch: filters(z.object({ /** The journey that is open. */ journey: z.string().max(40).optional().catch(undefined) })) }),
   createRoute({ getParentRoute: () => root, path: '/access', component: AccessPage }),
   createRoute({ getParentRoute: () => root, path: '/admin', beforeLoad: () => { throw redirect({ to: '/users' }); } }),
   createRoute({ getParentRoute: () => root, path: '/history', component: WorkspaceHistory, validateSearch: filters(workspaceHistoryFilter) }),

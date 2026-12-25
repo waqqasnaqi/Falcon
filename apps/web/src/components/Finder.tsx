@@ -99,6 +99,7 @@ function Palette({ name, planId, onClose, onAdd }: { name: string; planId?: stri
     ...MAIN_PAGES.filter((p) => p.may(access) && p.to !== '/capacity' && p.to !== '/admin').map((p) => ({ key: p.to, label: p.label, run: () => go({ ...p, group: '' }) })),
     ...CAPACITY_PAGES.filter((p) => p.may(access)).map((p) => ({ key: p.to, label: p.label, detail: 'Capacity', run: () => go({ ...p, group: 'Capacity' }) })),
     ...ADMIN_PAGES.filter((p) => p.may(access)).map((p) => ({ key: p.to, label: p.label, detail: 'Admin', run: () => go({ ...p, group: 'Admin' }) })),
+    { key: '/help', label: 'Help', detail: 'How to use Falcon', run: () => { onClose(); void navigate({ to: '/help' }); } },
   ];
   // Pages and actions are known at once and stay on top, so nothing moves under someone's finger when results arrive.
   const groups: Group[] = (asking ? [{ title: 'Plans', options: openPlans.filter((p) => !typed || matches(p.name, typed)).map((p) => ({ key: p.id, label: p.name, note: <State status={p.status} />, run: () => onAdd({ kind: asking, planId: p.id }) })) }]

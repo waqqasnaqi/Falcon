@@ -459,3 +459,12 @@ A seventh migration adds `problem`, one row for each kind of thing that went wro
 | After an unexpected error | Falcon records it, tells someone, and ends | What is in memory can no longer be trusted. Whatever runs Falcon should start it again |
 
 **Limits to know about.** A server that is switched off, or cut off from the network, cannot tell anyone. For that, let something outside check `/healthz`, only during the hours Falcon should be running. Errors from browsers point at built files, not at the original source.
+
+## 25. Help
+
+Help is one page, `/help`, with the jobs people do kept as data in `apps/web/src/journeys.ts`. The map, the steps and the links all come from it.
+
+- **It follows the reader's access.** Whether a job is theirs is worked out from the same rules as the navigation, so changed roles are respected. Jobs of others are shown too, so people know who to ask, but without links to pages they cannot open.
+- **It opens where it is needed.** The Help link picks the job that uses the page someone is on.
+- **It is kept true by tests.** Every button, field and filter it names has to exist in the source, each starting role has to be able to do its own jobs, and the browser test opens every link.
+- **No screenshots or videos.** They go out of date without anyone noticing.

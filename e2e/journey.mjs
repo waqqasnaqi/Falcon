@@ -787,6 +787,35 @@ try {
     await boss.goto(`${URL_}/problems?show=fixed`);
     await row.waitFor();
   });
+  await step('find out how to do something, and go from there to the page', async () => {
+    await maya.goto(projectUrl); await maya.getByRole('heading', { name: 'Project plan' }).waitFor();
+    await maya.getByRole('link', { name: 'Help', exact: true }).click();
+    await maya.getByRole('heading', { name: 'Build a plan' }).waitFor();
+    await accessible(maya, 'help');
+    await maya.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link', { name: /^Give someone access/ }).click();
+    await maya.getByText('your account does not cover all of it').waitFor();
+    assert.equal(await maya.locator('ol').getByRole('link').count(), 0, 'no links to pages they cannot open');
+    await accessible(maya, 'help-other');
+    await maya.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link', { name: 'Keep a plan on track' }).click();
+    await maya.locator('ol').getByRole('link', { name: 'Overview' }).click();
+    await maya.getByRole('heading', { name: 'Needs attention' }).waitFor();
+    // Every step has to lead to a page that opens.
+    await admin.goto(`${URL_}/help`);
+    const jobs = await admin.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link').evaluateAll((all) => all.map((a) => a.href)), pages = new Set();
+    assert.equal(jobs.length, 16);
+    for (const job of jobs) { await admin.goto(job); await admin.locator('ol li').first().waitFor(); for (const href of await admin.locator('ol').getByRole('link').evaluateAll((all) => all.map((a) => a.href))) pages.add(href); }
+    const left = [...pages];
+    await Promise.all([1, 2, 3].map(async () => {
+      const tab = await admin.context().newPage();
+      for (let href; (href = left.pop());) { await tab.goto(href); await tab.getByRole('heading', { level: 1 }).first().waitFor(); assert.equal(await tab.getByText('This page does not exist').count(), 0, href); }
+      await tab.close();
+    }));
+    const phone = await signIn('maya', { viewport: { width: 390, height: 844 } });
+    await phone.goto(`${URL_}/help`); await phone.getByLabel('Job', { exact: true }).selectOption({ label: 'Commit a plan' }); await phone.getByRole('heading', { name: 'Commit a plan' }).waitFor();
+    await phone.goto(`${URL_}/help`); await phone.getByRole('heading', { name: 'Build a plan' }).waitFor();
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'help scrolls sideways on a phone');
+    await accessible(phone, 'phone-help'); await phone.context().close();
+  });
   await step('sign out ends the session', async () => {
     await press(maya, 'maya');
     await maya.getByRole('menuitem', { name: 'Sign out' }).click();
