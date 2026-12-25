@@ -25,7 +25,8 @@ export function EditCell({ label, value, disabled, type = 'text', options, place
     </select>
   );
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') e.currentTarget.blur();
+    // Saving may open a dialog, and the same key press must not then land on its Close button.
+    if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
     if (e.key === 'Escape') { cancelled.current = true; e.currentTarget.blur(); }
   };
   return <input {...shared} type={type} placeholder={placeholder} value={draft} title={type === 'text' ? draft : undefined} onFocus={() => { editing.current = true; }}

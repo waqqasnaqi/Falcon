@@ -44,23 +44,25 @@ export const updateLine = (db: Db, actor: Actor, planId: string, lineId: string,
 });
 
 /** Changes every chosen line or none of them. Teams and other costs with their own cost group keep it. */
-export const changeLines = (db: Db, actor: Actor, planId: string, { lines, startDate, endDate, costGroupId }: z.output<typeof bulkChange>) => changePlan(db, actor, planId, async (tx, plan) => {
+export const changeLines = (db: Db, actor: Actor, planId: string, { lines, startDate, endDate, costGroupId, workstream, status, archived }: z.output<typeof bulkChange>) => changePlan(db, actor, planId, async (tx, plan) => {
   const shown = new Map(lines.map((l) => [l.id, l])), unique = [...shown.keys()];
   const rows = await tx.selectFrom('project_line').selectAll().where('plan_id', '=', planId).where('id', 'in', unique).execute();
   if (rows.length !== unique.length) throw notFound('line');
   const newer = rows.filter((r) => {
     const was = shown.get(r.id)!, differs = (to: unknown, saved: unknown, from: unknown) => to !== undefined && saved !== from && saved !== to;
-    return differs(startDate, r.start_date, was.startDate) || differs(endDate, r.end_date, was.endDate) || differs(costGroupId, r.cost_group_id, was.costGroupId);
+    return differs(startDate, r.start_date, was.startDate) || differs(endDate, r.end_date, was.endDate) || differs(costGroupId, r.cost_group_id, was.costGroupId) || differs(workstream, r.workstream, was.workstream) || differs(status, r.status, was.status);
   });
   if (newer.length) throw outOfDate(newer.map((r) => r.name));
   const entries = [];
   for (const row of rows) {
-    const next = { startDate: startDate ?? row.start_date, endDate: endDate ?? row.end_date, costGroupId: costGroupId === undefined ? row.cost_group_id : costGroupId };
+    const next = { startDate: startDate ?? row.start_date, endDate: endDate ?? row.end_date, costGroupId: costGroupId === undefined ? row.cost_group_id : costGroupId, workstream: workstream ?? row.workstream, status: status ?? row.status };
     try { insidePlan(plan, next); } catch (e) { throw invalid(`${row.name}: ${(e as Error).message}. No lines were changed.`); }
     const log = { ...(next.startDate !== row.start_date && { startDate: { from: row.start_date, to: next.startDate } }), ...(next.endDate !== row.end_date && { endDate: { from: row.end_date, to: next.endDate } }), ...(next.costGroupId !== row.cost_group_id && await groupChange(tx, planId, row.cost_group_id, next.costGroupId)) };
-    if (!Object.keys(log).length) continue;
-    await tx.updateTable('project_line').set({ start_date: next.startDate, end_date: next.endDate, cost_group_id: next.costGroupId }).where('id', '=', row.id).execute();
-    entries.push({ record: 'project line', recordId: row.id, label: row.name, action: 'change', changes: log });
+    for (const k of ['workstream', 'status'] as const) if (next[k] !== row[k]) Object.assign(log, { [k]: { from: row[k], to: next[k] } });
+    const filed = archived !== undefined && archived !== row.archived;
+    if (!filed && !Object.keys(log).length) continue;
+    await tx.updateTable('project_line').set({ start_date: next.startDate, end_date: next.endDate, cost_group_id: next.costGroupId, workstream: next.workstream, status: next.status, archived: archived ?? row.archived }).where('id', '=', row.id).execute();
+    entries.push({ record: 'project line', recordId: row.id, label: row.name, action: filed ? (archived ? 'archive' : 'restore') : 'change', changes: log });
   }
   return { entries, result: entries.length };
 });
@@ -78,6 +80,9 @@ export const duplicateLine = (db: Db, actor: Actor, planId: string, lineId: stri
   const { id } = await tx.insertInto('project_line').values({ ...row, name, archived: false }).returning('id').executeTakeFirstOrThrow();
   const teams = await tx.selectFrom('line_team').select(['plan_id', 'team_id', 'allocation', 'cost_excluded', 'cost_group_id']).where('line_id', '=', lineId).execute();
   await insertAll(tx, 'line_team', teams.map((team) => ({ ...team, line_id: id })));
+  // The copy waits for the same work. Nothing waits for the copy until someone says so.
+  const after = await tx.selectFrom('line_dependency').select(['plan_id', 'after_id', 'gap_days']).where('line_id', '=', lineId).execute();
+  await insertAll(tx, 'line_dependency', after.map((d) => ({ ...d, line_id: id })));
   await copyLineParts(tx, planId, lineId, id);
   return { entries: [{ record: 'project line', recordId: id, label: name, action: 'duplicate', changes: { copiedFrom: row.name } }], result: id };
 });

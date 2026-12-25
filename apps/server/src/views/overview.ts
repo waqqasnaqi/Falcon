@@ -1,8 +1,8 @@
 import { Decimal, monthsBetween, periodsIn } from '@falcon/engine';
-import { canAccess, hasPermission, type Access, type Attention, type OverviewFigures, type OverviewFilter, type OverviewView, type PlanFilter, type PlansView, type SetupStep, type StreamView } from '@falcon/shared';
+import { canAccess, hasPermission, type Access, type Attention, type DependencyView, type OverviewFigures, type OverviewFilter, type OverviewView, type PlanFilter, type PlansView, type SetupStep, type StreamView } from '@falcon/shared';
 import type { Db, Tx } from '../db.ts';
 import { getBudgets, getCostItems, getRates } from '../modules/cost/index.ts';
-import { getCatalogue, getLines, getPlan, listMilestones, listPlans } from '../modules/plan/index.ts';
+import { getCatalogue, getDependencies, getLines, getPlan, listMilestones, listPlans } from '../modules/plan/index.ts';
 import { getAssignments } from '../modules/resourcing/index.ts';
 import { monthRange, readBudget } from './budget.ts';
 import { readResourcing, snapshot } from './resourcing.ts';
@@ -59,7 +59,7 @@ export const overviewView = (db: Db, planId: string, filter: OverviewFilter, wor
     plan, months: monthsBetween(plan.startDate, plan.endDate), ...main,
     steps: await setup(tx, planId, lines, may, money, !!whole?.whole.budget),
     attention: [
-      ...(work ? aboutLines(lines, today) : []), ...(sees('plan.milestones') ? aboutMilestones(milestones) : []),
+      ...(work ? aboutLines(lines, today, (await getDependencies(tx, planId)).after) : []), ...(sees('plan.milestones') ? aboutMilestones(milestones) : []),
       ...(staff && today <= plan.endDate ? await aboutPeople(tx, planId, today < plan.startDate ? plan.startDate : today) : []), ...(budget ? aboutActuals(whole!) : []),
     ].sort((a, b) => Number(a.tone === 'warn') - Number(b.tone === 'warn')),
     streams: work ? [...Map.groupBy(lines, (l) => l.workstream)].map(([name, all]) => stream(name, all.filter((l) => l.endDate >= first && l.startDate <= last), shown.filter((m) => m.lineId && all.some((l) => l.id === m.lineId)).map(short)))
@@ -95,18 +95,20 @@ async function setup(tx: Tx, planId: string, lines: Line[], may: (page: 'plan.ra
   return steps.filter((x) => x !== false);
 }
 
-function aboutLines(lines: Line[], today: string): Attention[] {
+function aboutLines(lines: Line[], today: string, after: Map<string, DependencyView[]>): Attention[] {
   const about = (kind: string, tone: Attention['tone'], found: Line[], title: string, search: Record<string, string> = {}): Attention[] => (found.length ? [{ kind, tone, title, detail: list(found.map((l) => l.name)), page: 'project', search }] : []);
   const having = (status: string) => lines.filter((l) => l.status === status);
   const [delayed, risky] = [having('Delayed'), having('At Risk')];
   // Delayed and at-risk lines are already listed, so these are the ones whose status has fallen behind the calendar.
   const quiet = lines.filter((l) => !FINISHED.includes(l.status) && l.status !== 'Delayed' && l.status !== 'At Risk');
   const over = quiet.filter((l) => l.endDate < today), unstarted = quiet.filter((l) => l.endDate >= today && l.startDate < today && l.status !== 'In Progress');
+  const early = lines.filter((l) => after.get(l.id)?.some((d) => d.early));
   return [
     ...about('delayed', 'bad', delayed, `${count(delayed.length, 'line is', 'lines are')} delayed`, { status: 'Delayed' }),
     ...about('ended', 'bad', over, `${count(over.length, 'line has', 'lines have')} ended but ${over.length === 1 ? 'is' : 'are'} not marked complete`),
     ...about('unstarted', 'warn', unstarted, `${count(unstarted.length, 'line', 'lines')} should have started`),
     ...about('at-risk', 'warn', risky, `${count(risky.length, 'line is', 'lines are')} at risk`, { status: 'At Risk' }),
+    ...about('early', 'warn', early, `${count(early.length, 'line starts', 'lines start')} before the work ${early.length === 1 ? 'it follows' : 'they follow'} has ended`, { early: 'yes' }),
   ];
 }
 function aboutMilestones(milestones: Milestone[]): Attention[] {

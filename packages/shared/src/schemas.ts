@@ -38,14 +38,25 @@ export const userFields = z.object({ active: z.boolean(), superAdmin: z.boolean(
 export type LineField = keyof z.infer<typeof lineFields>;
 export const newLine = lineFields.extend({ status: z.enum(LINE_STATUSES).default('Not Started'), description: z.string().trim().max(2000).default(''), costGroupId: reference.default(null) }).refine(inOrder, orderError);
 /** Changes to several records carry each one as it was shown, so nobody's newer change is overwritten. */
-export const bulkChange = z.object({ lines: z.array(z.object({ id: z.uuid(), startDate: isoDate, endDate: isoDate, costGroupId: reference })).min(1, 'Choose at least one line').max(1000), startDate: isoDate.optional(), endDate: isoDate.optional(), costGroupId: reference.optional() })
-  .refine((v) => v.startDate || v.endDate || v.costGroupId !== undefined, 'Choose what to change');
+export const bulkChange = z.object({ lines: z.array(z.object({ id: z.uuid(), startDate: isoDate, endDate: isoDate, costGroupId: reference, workstream: z.string().optional(), status: z.string().optional() })).min(1, 'Choose at least one line').max(1000), startDate: isoDate.optional(), endDate: isoDate.optional(), costGroupId: reference.optional(), workstream: text(120, 'workstream').optional(), status: z.enum(LINE_STATUSES).optional(), archived: z.boolean().optional() })
+  .refine((v) => v.startDate || v.endDate || v.costGroupId !== undefined || v.workstream || v.status || v.archived !== undefined, 'Choose what to change');
 
 /** Each change carries the value the user was looking at, so only true conflicts are refused. */
 const changesTo = <K extends string>(fields: z.ZodType<K, K>) => z.object({
   changes: z.partialRecord(fields as z.ZodEnum<Record<K, K>>, z.object({ from: z.unknown(), to: z.unknown() })).refine((c) => Object.keys(c).length > 0, 'Nothing to change'),
 });
 export const lineChange = changesTo(lineFields.keyof());
+const gapDays = z.coerce.number({ error: 'Enter a number of days' }).int('Use whole days').min(-365, 'At most 365 days').max(365, 'At most 365 days');
+/** `lineId` starts after `afterId` ends. A negative gap lets them overlap. */
+export const dependencyFields = z.object({ gapDays });
+export const newDependency = z.object({ lineId: z.uuid('Choose a line'), afterId: z.uuid('Choose a line'), gapDays: gapDays.default(0) });
+export const dependencyChange = changesTo(dependencyFields.keyof());
+const dates = z.object({ startDate: isoDate, endDate: isoDate }).refine(inOrder, orderError);
+/** Without dates, a line moves just late enough for the work it follows. */
+export const lineMovePreview = z.object({ to: dates.optional() });
+/** `following`: the later lines to move too, as they were shown. Left out, only the line itself moves. */
+export const lineMove = z.object({ from: dates, to: dates, following: z.array(z.object({ id: z.uuid(), to: dates })).max(5000).optional() });
+export const lineDates = z.object({ lines: z.array(z.object({ id: z.uuid(), from: dates, to: dates })).min(1).max(1000) });
 export const userChange = changesTo(userFields.keyof());
 
 export const PLAN_STATUSES = ['Draft', 'Active', 'On Hold', 'Closed'] as const;
@@ -137,7 +148,7 @@ export type WorkspaceHistoryFilter = z.infer<typeof workspaceHistoryFilter>;
 export type UserFilter = z.infer<typeof userFilter>;
 
 export const lineFilter = z.object({
-  q: search, workstream: words(), status: many(z.enum(LINE_STATUSES)), team: ids, ...days, archived: pageOf(['yes']),
+  q: search, workstream: words(), status: many(z.enum(LINE_STATUSES)), team: ids, ...days, archived: pageOf(['yes']), /** Starts before the work it follows ends. */ early: pageOf(['yes']),
   /** A cost group with everything inside it, or costs in no group. */ group: idsOrNone,
   /** What the line costs in the dates shown. */ costFrom: moneyFilter, costTo: moneyFilter,
 });

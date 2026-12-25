@@ -16,10 +16,10 @@ export const registerPlanPart = (part: PlanPart) => { parts.set(part.key, part);
 export async function copyLineParts(tx: Tx, planId: string, from: string, to: string): Promise<void> { for (const part of parts.values()) await part.copyLine?.(tx, planId, from, to); }
 
 type Row = Record<string, unknown>;
-interface Snapshot { schema: 1; settings: Row; holidays: Row[]; roles: Row[]; teams: Row[]; teamRoles: Row[]; lines: Row[]; lineTeams: Row[]; milestones: Row[]; /** Missing in versions saved before cost groups. */ costGroups?: Row[]; parts: Record<string, unknown> }
+interface Snapshot { schema: 1; settings: Row; holidays: Row[]; roles: Row[]; teams: Row[]; teamRoles: Row[]; lines: Row[]; lineTeams: Row[]; milestones: Row[]; /** Missing in versions saved before cost groups. */ costGroups?: Row[]; /** Missing in versions saved before dependencies. */ dependencies?: Row[]; parts: Record<string, unknown> }
 
 export async function takeSnapshot(tx: Tx, planId: string): Promise<Snapshot> {
-  const all = (table: 'plan_holiday' | 'role' | 'delivery_team' | 'delivery_team_role' | 'project_line' | 'line_team' | 'milestone' | 'cost_group') =>
+  const all = (table: 'plan_holiday' | 'role' | 'delivery_team' | 'delivery_team_role' | 'project_line' | 'line_team' | 'milestone' | 'cost_group' | 'line_dependency') =>
     tx.selectFrom(table).selectAll().where('plan_id', '=', planId).execute() as Promise<Row[]>;
   const settings = await tx.selectFrom('plan').select(['name', 'currency', 'start_date', 'end_date', 'hours_per_day', 'weekend', 'own_calendar', 'country_id', 'sponsor', 'manager', 'department', 'notes']).where('id', '=', planId).executeTakeFirst();
   if (!settings) throw notFound('plan');
@@ -27,7 +27,7 @@ export async function takeSnapshot(tx: Tx, planId: string): Promise<Snapshot> {
   for (const part of parts.values()) extra[part.key] = await part.read(tx, planId);
   return {
     schema: 1, settings, holidays: await all('plan_holiday'), roles: await all('role'), teams: await all('delivery_team'), teamRoles: await all('delivery_team_role'),
-    lines: await all('project_line'), lineTeams: await all('line_team'), milestones: await all('milestone'), costGroups: await all('cost_group'), parts: extra,
+    lines: await all('project_line'), lineTeams: await all('line_team'), milestones: await all('milestone'), costGroups: await all('cost_group'), dependencies: await all('line_dependency'), parts: extra,
   };
 }
 
@@ -43,6 +43,7 @@ export async function writeSnapshot(tx: Tx, planId: string, s: Snapshot, newId: 
   await insertAll(tx, 'cost_group', own(s.costGroups ?? [], 'id', 'parent_id'));
   await insertAll(tx, 'project_line', own(s.lines, 'id', 'cost_group_id'));
   await insertAll(tx, 'line_team', own(s.lineTeams, 'id', 'line_id', 'team_id', 'cost_group_id'));
+  await insertAll(tx, 'line_dependency', own(s.dependencies ?? [], 'id', 'line_id', 'after_id'));
   await insertAll(tx, 'milestone', own(s.milestones, 'id', 'line_id'));
   for (const part of parts.values()) if (s.parts[part.key]) await part.write(tx, planId, s.parts[part.key] as never, newId, setupOnly);
 }
@@ -89,7 +90,7 @@ export const restoreVersion = (db: Db, actor: Actor, planId: string, versionId: 
   const groupsNow = await tx.selectFrom('cost_group').selectAll().where('plan_id', '=', planId).execute() as Row[];
   // Parts are cleared even if the version is older than they are, so nothing from the present is left behind.
   for (const part of parts.values()) await part.clear?.(tx, planId);
-  for (const table of ['milestone', 'line_team', 'project_line', 'delivery_team_role', 'delivery_team', 'role', 'plan_holiday', 'cost_group'] as const) await tx.deleteFrom(table).where('plan_id', '=', planId).execute();
+  for (const table of ['milestone', 'line_dependency', 'line_team', 'project_line', 'delivery_team_role', 'delivery_team', 'role', 'plan_holiday', 'cost_group'] as const) await tx.deleteFrom(table).where('plan_id', '=', planId).execute();
   const snapshot = version.snapshot as Snapshot;
   // Versions saved before plans could follow a calendar in Capacity had their own.
   await tx.updateTable('plan').set({ own_calendar: true, country_id: null, ...snapshot.settings }).where('id', '=', planId).execute();

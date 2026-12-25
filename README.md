@@ -2,7 +2,7 @@
 
 Plans, staffing and cost for delivery teams. The requirements are in `docs/falcon-rebuild-brief.md` and the design in `docs/falcon-architecture.md`.
 
-Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, roles and groups, a history of every change, workspace settings, Excel exports from every page, backup and restore, erasing a former colleague's personal details on request, alerts when something goes wrong, and a Help page that draws who does what, step by step.
+Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, work that waits for other work and bars that ask before they move, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, roles and groups, a history of every change, workspace settings, Excel exports from every page, backup and restore, erasing a former colleague's personal details on request, alerts when something goes wrong, and a Help page that draws who does what, step by step.
 
 ## Run it
 

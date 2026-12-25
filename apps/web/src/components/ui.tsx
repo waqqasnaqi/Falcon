@@ -153,7 +153,7 @@ export function Confirm({ title, children, action, anyway, danger, run, onClose 
   );
 }
 
-interface Note { message: string; bad?: boolean; action?: { label: string; run: () => void } }
+interface Note { message: string; bad?: boolean; /** Goes away by itself although it has a button, because the same can be done on the page. */ fades?: boolean; action?: { label: string; run: () => void } }
 const Notify = createContext<(n: Note) => void>(() => {});
 export const useNotify = () => useContext(Notify);
 /** Runs something started by a plain button, and says so if it fails. */
@@ -166,7 +166,7 @@ export function Notifications({ children }: { children: ReactNode }) {
   const notify = useCallback((n: Note) => {
     const id = Date.now();
     setNote({ ...n, id });
-    if (!n.action) setTimeout(() => setNote((now) => (now?.id === id ? undefined : now)), n.bad ? 8000 : 3500);
+    if (!n.action || n.fades) setTimeout(() => setNote((now) => (now?.id === id ? undefined : now)), n.fades ? 12_000 : n.bad ? 8000 : 3500);
   }, []);
   return (
     <Notify value={notify}>

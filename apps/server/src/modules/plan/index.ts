@@ -3,6 +3,7 @@ export * from './plans.ts';
 export * from './groups.ts';
 export * from './settings.ts';
 export * from './lines.ts';
+export * from './dependencies.ts';
 export * from './catalogue.ts';
 export * from './milestones.ts';
 export * from './search.ts';

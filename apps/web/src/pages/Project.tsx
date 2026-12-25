@@ -1,19 +1,26 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useVirtualizer } from '@tanstack/react-virtual';
-import { LINE_STATUSES, canAccess, type ApiError, type CostGroupView, type LineField, type LineView, type PlanSummary, type ProjectView } from '@falcon/shared';
+import { LINE_STATUSES, canAccess, type ApiError, type CostGroupView, type LineField, type LineView, type MovedLine, type PlanSummary, type ProjectView } from '@falcon/shared';
 import { ApiFailure, api, get, messageOf, queryClient, toQuery } from '../api.ts';
 import { groupOptions } from '../components/costGroups.ts';
-import { EditCell } from '../components/EditCell.tsx';
+import { LinkDialog } from '../components/Dependencies.tsx';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { LinePanel } from '../components/LinePanel.tsx';
-import { Button, Dialog, Empty, Failed, Field, Form, Loading, StatusDot, statusColour, useNotify, ExportButton } from '../components/ui.tsx';
-import { date, daysIn, localToday, money, moneyExact, monthName } from '../format.ts';
+import { MoveDialog } from '../components/MoveDialog.tsx';
+import { PlanGrid, type GridActions, type GridView } from '../components/PlanGrid.tsx';
+import { useSaver } from '../components/useSaver.ts';
+import { Button, Confirm, Dialog, Empty, Failed, Field, Form, Loading, Segments, useNotify, ExportButton, type MenuItem } from '../components/ui.tsx';
+import { money, plural } from '../format.ts';
 import { useAccess } from '../session.ts';
+import type { Dates } from '../timeline.ts';
 
 const FIELD_NAMES: Record<string, string> = { name: 'Line', workstream: 'Workstream', startDate: 'Start', endDate: 'End', status: 'Status', description: 'Description', costGroupId: 'Cost group' };
-type Row = { kind: 'group'; name: string; ids: string[] } | { kind: 'line'; line: LineView };
+/** How the grid is shown is a habit rather than part of the plan, so the browser remembers it. */
+const VIEW_KEY = 'falcon.plan-view';
+const savedView = (): GridView => { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}'); return { columns: v.columns === 'timeline' ? 'timeline' : 'all', zoom: v.zoom === 'weeks' ? 'weeks' : 'months' }; } catch { return { columns: 'all', zoom: 'months' }; } };
+/** A move being asked about. `done` tells the grid whether it went ahead. */
+interface Moving { line: LineView; to?: Dates; done: (moved: boolean) => void }
 
 export function Project() {
   const { plan: planId } = useParams({ from: '/plans/$plan/project' });
@@ -26,10 +33,20 @@ export function Project() {
   const [adding, setAdding] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [conflict, setConflict] = useState<ApiError>();
+  const [shown, setView] = useState(savedView);
+  const [moving, setMoving] = useState<Moving>();
+  const [linking, setLinking] = useState<{ from: string; to: string }>();
+  const [deleting, setDeleting] = useState<LineView>();
   const notify = useNotify();
   const reload = useCallback(() => queryClient.invalidateQueries({ queryKey: ['project', planId] }), [planId]);
 
+  const run = useSaver(reload);
+  const changeView = (change: Partial<GridView>) => { const next = { ...shown, ...change }; setView(next); try { localStorage.setItem(VIEW_KEY, JSON.stringify(next)); } catch { /* Storage is off or full. */ } };
+  const move = useCallback((line: LineView, to?: Dates) => new Promise<boolean>((done) => setMoving({ line, ...(to && { to }), done })), []);
+
   const save = useCallback(async (line: LineView, field: LineField, to: string): Promise<boolean> => {
+    // Dates that other lines depend on are asked about, like a bar that was dragged.
+    if ((field === 'startDate' || field === 'endDate') && line.before.length) return move(line, { startDate: line.startDate, endDate: line.endDate, [field]: to });
     const change = { changes: { [field]: { from: line[field], to } } };
     try {
       await api('PATCH', `/plans/${planId}/lines/${line.id}`, change);
@@ -43,7 +60,7 @@ export function Project() {
       });
       return false;
     }
-  }, [planId, reload, notify]);
+  }, [planId, reload, notify, move]);
 
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
@@ -52,6 +69,26 @@ export function Project() {
   const archived = filter.archived === 'yes';
   const selected = data.lines.filter((l) => chosen.has(l.id));
   const open = data.lines.find((l) => l.id === openId);
+  const base = `/plans/${planId}`, linked = data.lines.some((l) => l.after.length);
+  const act: GridActions = {
+    planId, choices: data.choices, run, reload, save, move, open: setOpenId,
+    link: (from, to) => setLinking({ from, to }),
+    moveLater: ({ id, name }) => void move(data.lines.find((l) => l.id === id) ?? ({ id, name } as LineView)),
+    add: (line) => run(api('POST', `${base}/lines`, line), `${line.name} added`),
+    menu: (line): MenuItem[] => [
+      { label: 'Open details', run: () => setOpenId(line.id) },
+      ...(canWrite ? [
+        { label: 'Duplicate', run: () => void run(api('POST', `${base}/lines/${line.id}/duplicate`), `${line.name} duplicated`) },
+        { label: line.archived ? 'Restore' : 'Archive', run: () => void run(api('POST', `${base}/lines/${line.id}/archived`, { archived: !line.archived }), `${line.name} ${line.archived ? 'restored' : 'archived'}`) },
+        { label: 'Delete', danger: true, run: () => setDeleting(line) },
+      ] : []),
+    ],
+  };
+  const moved = async (lines: MovedLine[]) => {
+    await reload();
+    moving?.done(true); setMoving(undefined);
+    notify({ message: lines.length === 1 ? `${lines[0]!.name} has new dates` : `${lines.length} lines moved`, fades: true, action: { label: 'Undo', run: () => void run(api('POST', `${base}/lines/dates`, { lines: lines.map((l) => ({ id: l.id, from: l.to, to: l.from })) }), 'Dates put back') } });
+  };
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-6 pt-5 pb-4">
@@ -69,24 +106,35 @@ export function Project() {
             ...(data.costGroups.length || filter.group ? [{ key: 'group', label: 'Cost group', many: true, options: [...groupOptions(data.costGroups), { value: 'none', label: 'None' }] }] : []),
             ...(data.teams.length || filter.team ? [{ key: 'team', label: 'Delivery team', many: true, more: true, options: data.teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
             ...(data.costs ? [{ key: 'costFrom', label: 'Cost from', type: 'number' as const, more: true }, { key: 'costTo', label: 'Cost to', type: 'number' as const, more: true }] : []),
+            ...(linked || filter.early ? [{ key: 'early', label: 'Order of work', more: true, options: [{ value: 'yes', label: 'Starting too early' }] }] : []),
             ...(data.archivedCount || archived ? [{ key: 'archived', label: 'Show', all: 'Current', options: [{ value: 'yes', label: `Archived (${data.archivedCount})` }] }] : []),
           ]} />
           <ExportButton path={`/plans/${planId}/project?${query}`} />
           {canWrite && <Button variant="main" onClick={() => setAdding(true)}>Add line</Button>}
         </div>
       </div>
-      {selected.length > 0 && <BulkChange planId={planId} costGroups={data.costGroups} lines={selected} reload={reload} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
-      {data.lines.length ? (
-        <Grid chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} save={save} onOpen={setOpenId} stale={view.isPlaceholderData} />
-      ) : (
+      {selected.length > 0 && <BulkChange planId={planId} workstreams={data.workstreams} costGroups={data.costGroups} lines={selected} reload={reload} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
+      {(data.lines.length > 0 || (canWrite && !filtered)) ? <>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line bg-surface px-6 py-2">
+          <Segments label="Columns" value={shown.columns} options={[['all', 'All columns'], ['timeline', 'Timeline only']]} onChange={(columns) => changeView({ columns })} />
+          <Segments label="Zoom" value={shown.zoom} options={[['months', 'Months'], ['weeks', 'Weeks']]} onChange={(zoom) => changeView({ zoom })} />
+          {canWrite && !archived && data.lines.length > 0 && <p className="text-[13px] text-quiet pointer-coarse:hidden max-lg:hidden">Drag a bar to move it, or an end to change its length. Drag its circle to the line that comes next.</p>}
+        </div>
+        <PlanGrid chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} act={act} view={shown} adding={canWrite && !filtered} stale={view.isPlaceholderData} />
+      </> : (
         <div className="border-t border-line bg-surface px-6">
           <Empty title={filtered ? 'No lines match these filters' : 'No work in this plan yet'}>
-            {filtered ? 'Change or clear the filters to see more.' : canWrite ? 'Add a line for each piece of work, then assign a delivery team to see its cost by month.' : 'Work appears here once a plan manager adds it.'}
+            {filtered ? 'Change or clear the filters to see more.' : 'Work appears here once a plan manager adds it.'}
           </Empty>
         </div>
       )}
       {adding && <NewLine plan={data.plan} workstreams={data.workstreams} onClose={() => setAdding(false)} onAdded={async (id) => { await reload(); setAdding(false); setOpenId(id); }} />}
-      {open && <LinePanel line={open} plan={data.plan} costGroups={data.costGroups} canWrite={canWrite} filter={filter} onClose={() => setOpenId(undefined)} reload={reload} save={save} />}
+      {open && <LinePanel line={open} plan={data.plan} costGroups={data.costGroups} canWrite={canWrite} filter={filter} onClose={() => setOpenId(undefined)} reload={reload} save={save} tools={act} />}
+      {moving && <MoveDialog planId={planId} line={moving.line} {...(moving.to && { to: moving.to })} currency={data.plan.currency} onMoved={moved} onClose={() => { moving.done(false); setMoving(undefined); }} />}
+      {linking && <LinkDialog {...linking} tools={act} onClose={() => setLinking(undefined)} />}
+      {deleting && <Confirm title={`Delete ${deleting.name}?`} action="Delete line" danger onClose={() => setDeleting(undefined)} run={async () => { await api('DELETE', `${base}/lines/${deleting.id}`); await reload(); notify({ message: `${deleting.name} deleted` }); }}>
+        Its team assignments, other costs and links to other lines go with it. Archiving keeps it out of the plan and its cost instead.
+      </Confirm>}
       {conflict && (
         <Dialog title="Someone else changed this first" description="Nothing was overwritten. Reload to see the saved value, then make your change again if you still need it." onClose={() => setConflict(undefined)}>
           <table className="table mb-5"><thead><tr><th>Field</th><th>Saved</th><th>Yours</th></tr></thead>
@@ -104,131 +152,29 @@ function download(name: string, content: unknown) {
   URL.revokeObjectURL(url);
 }
 
-const ROW = 40;
-function Grid({ data, canWrite, save, onOpen, stale, chosen, setChosen }: { chosen: ReadonlySet<string>; setChosen: (ids: ReadonlySet<string>) => void; data: ProjectView; canWrite: boolean; save: (l: LineView, f: LineField, to: string) => Promise<boolean>; onOpen: (id: string) => void; stale: boolean }) {
-  const { months, lines, costs, plan } = data;
-  const scroller = useRef<HTMLDivElement>(null);
-  const rows = useMemo<Row[]>(() => [...Map.groupBy(lines, (l) => l.workstream)].flatMap(([name, group]): Row[] => [
-    { kind: 'group', name, ids: group.map((l) => l.id) }, ...group.map((line): Row => ({ kind: 'line', line })),
-  ]), [lines]);
-  const peak = useMemo(() => Math.max(1, ...lines.flatMap((l) => Object.values(l.costs?.months ?? {}).map(Number))), [lines]);
-  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 10 });
-  const items = virtual.getVirtualItems();
-  const before = items[0]?.start ?? 0;
-  const after = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
-  const today = localToday();
-  const choose = (ids: string[], on: boolean) => { const next = new Set(chosen); for (const id of ids) on ? next.add(id) : next.delete(id); setChosen(next); };
-  const box = (label: string, ids: string[]) => canWrite && <input type="checkbox" aria-label={label} checked={ids.every((id) => chosen.has(id))} onChange={(e) => choose(ids, e.target.checked)} className="size-4 shrink-0 accent-(--slate)" />;
-  const width = 5 + (costs ? 1 : 0) + months.length;
-
-  const head = 'sticky top-0 z-20 border-b border-line bg-surface px-2 py-1.5 text-left align-bottom font-medium text-quiet';
-  const foot = 'sticky bottom-0 z-20 h-10 border-t border-line bg-surface px-2 text-right font-semibold';
-  return (
-    <div ref={scroller} tabIndex={0} role="region" aria-label="Project plan by month" className={`relative min-h-0 flex-1 overflow-auto border-t border-line bg-surface ${stale ? 'opacity-60' : ''}`}>
-      <table aria-rowcount={rows.length + 1} className="w-max min-w-full border-separate border-spacing-0">
-        <colgroup><col style={{ width: 'var(--name)' }} /><col style={{ width: 126 }} /><col style={{ width: 106 }} /><col style={{ width: 106 }} /><col style={{ width: 92 }} />{costs && <col style={{ width: 104 }} />}{months.map((m) => <col key={m} style={{ width: 80 }} />)}</colgroup>
-        <thead>
-          <tr>
-            <th className={`${head} left-0 z-30! pl-6!`}>Line</th><th className={head}>Status</th><th className={head}>Start</th><th className={head}>End</th><th className={head}>Teams</th>
-            {costs && <th className={`${head} text-right!`}>Total {plan.currency}</th>}
-            {months.map((m, i) => (
-              <th key={m} className={`${head} min-w-20 border-l`}>
-                <span className="block text-[12px] font-normal">{i === 0 || m.endsWith('-01') ? m.slice(0, 4) : '\u00a0'}</span>{monthName(m)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {before > 0 && <tr aria-hidden><td colSpan={width} style={{ height: before }} /></tr>}
-          {items.map((item) => {
-            const row = rows[item.index]!;
-            if (row.kind === 'group') return (
-              <tr key={`g-${row.name}`} style={{ height: ROW }}>
-                <th scope="rowgroup" className="sticky left-0 z-10 max-w-(--name) truncate border-b border-line bg-raised pl-6 text-left font-semibold"><span className="flex items-center gap-3">{box(`Select all in ${row.name}`, row.ids)}<span className="truncate">{row.name} <span className="font-normal text-quiet">{row.ids.length}</span></span></span></th>
-                <td colSpan={width - 1} className="border-b border-line bg-raised" />
-              </tr>
-            );
-            const { line } = row;
-            const edit = (field: Exclude<LineField, 'costGroupId'>) => ({ value: line[field], disabled: !canWrite, onSave: (to: string) => save(line, field, to) });
-            const label = (what: string) => `${what} of ${line.name}`;
-            return (
-              <tr key={line.id} style={{ height: ROW }}>
-                <th scope="row" className="sticky left-0 z-10 w-(--name) border-b border-line bg-surface pr-1 pl-6 font-normal"><span className={`flex items-center ${canWrite ? 'gap-1' : '-ml-2'}`}>{box(`Select ${line.name}`, [line.id])}<EditCell label={label('Name')} {...edit('name')} /></span></th>
-                <td className="w-[126px] border-b border-line px-1"><span className="flex items-center pl-1"><StatusDot status={line.status} /><EditCell label={label('Status')} options={LINE_STATUSES} {...edit('status')} /></span></td>
-                <td className="border-b border-line"><EditCell label={label('Start')} type="date" {...edit('startDate')} /></td>
-                <td className="border-b border-line"><EditCell label={label('End')} type="date" {...edit('endDate')} /></td>
-                <td className="border-b border-line px-1">
-                  <button type="button" onClick={() => onOpen(line.id)} className="h-8 w-full rounded px-1.5 text-left whitespace-nowrap text-slate underline decoration-line underline-offset-4 hover:bg-raised hover:decoration-current">
-                    {line.teams.length ? `${line.teams.length} ${line.teams.length === 1 ? 'team' : 'teams'}` : canWrite ? 'Assign' : 'None'}<span className="sr-only">, open {line.name}</span>
-                  </button>
-                </td>
-                {line.costs && <td className="border-b border-line px-2 text-right font-medium" title={moneyExact(line.costs.total)}>{money(line.costs.total)}</td>}
-                {months.map((m) => <MonthCell key={m} month={m} line={line} peak={peak} today={today} />)}
-              </tr>
-            );
-          })}
-          {after > 0 && <tr aria-hidden><td colSpan={width} style={{ height: after }} /></tr>}
-        </tbody>
-        {costs && (
-          <tfoot><tr>
-            <th scope="row" className={`${foot} left-0 z-30! pl-6! text-left!`}>Total</th><td colSpan={4} className={foot} />
-            <td className={foot} title={moneyExact(costs.total)}>{money(costs.total)}</td>
-            {months.map((m) => <td key={m} className={`${foot} border-l`} title={costs.months[m] && moneyExact(costs.months[m])}>{costs.months[m] ? money(costs.months[m]) : ''}</td>)}
-          </tr></tfoot>
-        )}
-      </table>
-    </div>
-  );
-}
-
-/** The line's bar, drawn to the day, with its cost written on it. Darker means costlier. */
-function MonthCell({ month, line, peak, today }: { month: string; line: LineView; peak: number; today: string }) {
-  const first = line.startDate.slice(0, 7);
-  const last = line.endDate.slice(0, 7);
-  const active = month >= first && month <= last;
-  const days = daysIn(month);
-  const cost = line.costs?.months[month];
-  const left = month === first ? ((Number(line.startDate.slice(8)) - 1) / days) * 100 : 0;
-  const right = month === last ? (1 - Number(line.endDate.slice(8)) / days) * 100 : 0;
-  const [l, r] = [month === first ? '4px' : 0, month === last ? '4px' : 0];
-  const strength = cost ? 35 + 65 * (Number(cost) / peak) : 35;
-  return (
-    <td className="relative border-b border-l border-line p-0 text-right" title={cost && moneyExact(cost)}>
-      {today.startsWith(month) && <span aria-hidden className="absolute inset-y-0 w-0.5 bg-eye" style={{ left: `${((Number(today.slice(8)) - 0.5) / days) * 100}%` }} />}
-      {active && <span aria-hidden className="absolute inset-y-1.5" style={{
-        left: `${left}%`, right: `${right}%`, marginLeft: month === first ? 0 : -1,
-        background: line.status === 'Cancelled' ? 'var(--line)' : `color-mix(in srgb, var(--bar) ${strength}%, var(--surface))`,
-        borderRadius: `${l} ${r} ${r} ${l}`,
-      }} />}
-      {line.milestones.filter((m) => m.targetDate.startsWith(month)).map((m) => (
-        <span key={m.id} title={`${m.name}, ${date(m.targetDate)}, ${m.status}`} className="absolute top-[28px] z-[1] size-2 -translate-x-1/2 rotate-45 border border-surface box-content" style={{ left: `${((Number(m.targetDate.slice(8)) - 0.5) / days) * 100}%`, background: statusColour(m.status) }}>
-          <span className="sr-only">Milestone: {m.name}, {date(m.targetDate)}, {m.status}</span>
-        </span>
-      ))}
-      <span className="relative px-2 text-[13px]">{cost && Number(cost) ? money(cost) : active && <span className="sr-only">Active</span>}</span>
-    </td>
-  );
-}
-
-function BulkChange({ planId, costGroups, lines, reload, onDone, onClear }: { planId: string; costGroups: CostGroupView[]; lines: LineView[]; reload: () => Promise<void>; onDone: () => Promise<void>; onClear: () => void }) {
-  const [dates, setDates] = useState({ startDate: '', endDate: '' });
+function BulkChange({ planId, costGroups, workstreams, lines, reload, onDone, onClear }: { planId: string; costGroups: CostGroupView[]; workstreams: string[]; lines: LineView[]; reload: () => Promise<void>; onDone: () => Promise<void>; onClear: () => void }) {
   /** Empty means leave as it is. */
-  const [group, setGroup] = useState('');
-  const notify = useNotify();
-  const run = async () => {
+  const [to, setTo] = useState({ startDate: '', endDate: '', workstream: '', status: '', group: '' });
+  const notify = useNotify(), many = plural(lines.length, 'line'), archived = lines.every((l) => l.archived);
+  const send = async (change: object, done: string) => {
     try {
-      await api('POST', `/plans/${planId}/lines/change`, { lines: lines.map(({ id, startDate, endDate, costGroupId }) => ({ id, startDate, endDate, costGroupId })), ...(dates.startDate && { startDate: dates.startDate }), ...(dates.endDate && { endDate: dates.endDate }), ...(group && { costGroupId: group === 'none' ? null : group }) });
+      await api('POST', `/plans/${planId}/lines/change`, { lines: lines.map(({ id, startDate, endDate, costGroupId, workstream, status }) => ({ id, startDate, endDate, costGroupId, workstream, status })), ...change });
       await onDone();
-      notify({ message: `Changed ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}` });
+      notify({ message: done });
     } catch (e) { if (e instanceof ApiFailure && e.status === 409) await reload(); notify({ message: messageOf(e), bad: true }); }
   };
-  const field = (key: 'startDate' | 'endDate', label: string) => <label className="flex items-center gap-2">{label}<input type="date" className="control w-36!" value={dates[key]} onChange={(e) => setDates({ ...dates, [key]: e.target.value })} /></label>;
+  const { group, ...rest } = to, change = { ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v.trim())), ...(group && { costGroupId: group === 'none' ? null : group }) };
+  const set = (key: keyof typeof to) => (e: { target: { value: string } }) => setTo({ ...to, [key]: e.target.value });
+  const day = (key: 'startDate' | 'endDate', label: string) => <label className="flex items-center gap-2">{label}<input type="date" className="control w-36!" value={to[key]} onChange={set(key)} /></label>;
   return (
     <div role="group" aria-label="Change selected lines" className="flex flex-wrap items-center gap-3 border-t border-line bg-raised px-6 py-2">
       <strong className="mr-2 font-semibold">{lines.length} selected</strong>
-      {field('startDate', 'New start')}{field('endDate', 'New end')}
-      {costGroups.length > 0 && <label className="flex items-center gap-2">New cost group<select className="control w-40!" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Leave as it is</option>{groupOptions(costGroups).map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}<option value="none">None</option></select></label>}
-      <Button variant="main" disabled={!dates.startDate && !dates.endDate && !group} onClick={run}>Change lines</Button>
+      {day('startDate', 'New start')}{day('endDate', 'New end')}
+      <label className="flex items-center gap-2">New status<select className="control w-40!" value={to.status} onChange={set('status')}><option value="">Leave as it is</option>{LINE_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
+      <label className="flex items-center gap-2">New workstream<input list="bulk-workstreams" autoComplete="off" maxLength={120} placeholder="Leave as it is" className="control w-40!" value={to.workstream} onChange={set('workstream')} /></label><datalist id="bulk-workstreams">{workstreams.map((w) => <option key={w} value={w} />)}</datalist>
+      {costGroups.length > 0 && <label className="flex items-center gap-2">New cost group<select className="control w-40!" value={group} onChange={set('group')}><option value="">Leave as it is</option>{groupOptions(costGroups).map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}<option value="none">None</option></select></label>}
+      <Button variant="main" disabled={!Object.keys(change).length} onClick={() => send(change, `Changed ${many}`)}>Change lines</Button>
+      <Button onClick={() => send({ archived: !archived }, archived ? `Restored ${many}` : `Archived ${many}`)}>{archived ? 'Restore lines' : 'Archive lines'}</Button>
       <Button variant="quiet" onClick={onClear}>Clear selection</Button>
     </div>
   );

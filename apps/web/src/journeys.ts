@@ -35,8 +35,9 @@ export const JOURNEYS: Journey[] = [
   { id: 'build', title: 'Build a plan', lane: 'Plan manager', stage: 2, leadsTo: ['staff', 'commit', 'budget'], why: 'A plan is lines of work with dates. Give each line a delivery team, and Falcon works out the cost by month.', steps: [
     { to: '/plans', does: 'Choose [Create plan]. Use [Copy setup from] to start with the teams and rates of another plan.', write: 'plan.plans' },
     { to: '/plans/$plan/teams', does: 'Choose [Add role] and give each role a rate. Then choose [Add team] and say how many of each role it needs.', write: 'plan.teams', tip: 'Set the [Organisation team] too, or this work is left out of demand.' },
-    { to: '/plans/$plan/project', does: 'Choose [Add line] for each piece of work, with its workstream and dates.', write: 'plan.project' },
-    { to: '/plans/$plan/project', does: 'Open a line and choose [Assign team]. Use [Add other cost] for licences, travel and the like.', write: 'plan.project' },
+    { to: '/plans/$plan/project', does: 'Type in [Add a line] under a workstream and press Enter. Its dates can be typed, or drawn on the timeline.', write: 'plan.project', tip: '[Add a workstream] is at the bottom. [Add line] opens a form instead.' },
+    { to: '/plans/$plan/project', does: 'Under [Starts after], choose the work each line waits for. Drag a bar to move it, and check what else changes before you agree.', write: 'plan.project', tip: 'Work that starts too early is shown in red.' },
+    { to: '/plans/$plan/project', does: 'Assign a team under [Teams]. In [Open details], use [Add other cost] for licences, travel and the like.', write: 'plan.project' },
     { to: '/plans/$plan/milestones', does: 'Choose [Add milestone] for the dates that matter. They appear on the timeline.', write: 'plan.milestones' },
   ] },
   { id: 'pi', title: 'Plan a PI', lane: 'Capacity manager', stage: 3, leadsTo: ['demand'], why: 'A PI is a stretch of sprints. Skip this if you do not work in sprints: days, months and quarters work without it.', steps: [

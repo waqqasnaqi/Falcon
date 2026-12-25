@@ -1,38 +1,48 @@
 import { calculateCosts, monthsBetween } from '@falcon/engine';
-import type { CatalogueFilter, CatalogueView, HistoryFilter, HistoryView, LineFilter, ProjectView, RateView } from '@falcon/shared';
+import type { CatalogueFilter, CatalogueView, HistoryFilter, HistoryView, LineFilter, MovePreview, MovedLine, ProjectView, RateView } from '@falcon/shared';
 import type { Db } from '../db.ts';
 import { planHistory } from '../modules/audit/index.ts';
 import { getCostItems, getExchange, getRates, groupsFor, loadCostModel, toCosts } from '../modules/cost/index.ts';
 import { getUnits } from '../modules/people/index.ts';
-import { countArchived, getCatalogue, getCostGroups, getLineMilestones, getLines, getPlan, getWorkstreams, listVersions } from '../modules/plan/index.ts';
+import { countArchived, getCatalogue, getCostGroups, getDependencies, getLineMilestones, getLines, getPlan, getWorkstreams, listVersions, planMove } from '../modules/plan/index.ts';
 
 /** One consistent picture of the plan, even while others are saving. */
 export const projectView = (db: Db, planId: string, filter: LineFilter, withCosts: boolean): Promise<ProjectView> =>
   db.transaction().execute(async (tx) => {
     const plan = await getPlan(tx, planId);
     const [only, items, costGroups] = [await groupsFor(tx, planId, filter.group), await getCostItems(tx, planId), await getCostGroups(tx, planId)];
-    const [{ teams }, all, workstreams, archivedCount, milestones] = await Promise.all([getCatalogue(tx, planId), getLines(tx, planId, filter), getWorkstreams(tx, planId), countArchived(tx, planId), getLineMilestones(tx, planId)]);
+    const [{ teams }, all, workstreams, archivedCount, milestones, links, current] = await Promise.all([getCatalogue(tx, planId), getLines(tx, planId, filter), getWorkstreams(tx, planId), countArchived(tx, planId), getLineMilestones(tx, planId), getDependencies(tx, planId), getLines(tx, planId)]);
     // A line belongs in a group when it, one of its teams or one of its other costs does. Only those costs are then counted.
     const inGroups = only ? all.filter((l) => [...l.teams, ...(items.get(l.id) ?? [])].some((x) => only.has(x.costGroupId ?? l.costGroupId)) || only.has(l.costGroupId)) : all;
     const byLine = Map.groupBy(milestones, (m) => m.lineId);
     const model = withCosts ? await loadCostModel(tx, planId, filter) : undefined;
-    let costs = model && calculateCosts(model, filter, only), lines = inGroups;
+    let costs = model && calculateCosts(model, filter, only), lines = filter.early ? inGroups.filter((l) => links.after.get(l.id)?.some((d) => d.early)) : inGroups;
     // A range of costs would tell someone who may not see them what they are, so it is ignored without permission.
     if (costs && (filter.costFrom !== undefined || filter.costTo !== undefined)) {
       const { lines: totals } = costs;
-      lines = inGroups.filter((l) => { const { total } = totals.get(l.id)!; return (filter.costFrom === undefined || total.gte(filter.costFrom)) && (filter.costTo === undefined || total.lte(filter.costTo)); });
-      costs = calculateCosts({ ...model!, lines: model!.lines.filter((l) => lines.some((x) => x.id === l.id)) }, filter, only);
+      lines = lines.filter((l) => { const { total } = totals.get(l.id)!; return (filter.costFrom === undefined || total.gte(filter.costFrom)) && (filter.costTo === undefined || total.lte(filter.costTo)); });
     }
+    if (model && lines.length < inGroups.length) { const shown = new Set(lines.map((l) => l.id)); costs = calculateCosts({ ...model, lines: model.lines.filter((l) => shown.has(l.id)) }, filter, only); }
     const from = filter.from && filter.from > plan.startDate ? filter.from : plan.startDate;
     const to = filter.to && filter.to < plan.endDate ? filter.to : plan.endDate;
     return {
-      plan, costGroups, workstreams, teams: teams.map(({ id, name }) => ({ id, name })), archivedCount, months: monthsBetween(from, to),
+      plan, costGroups, workstreams, teams: teams.map(({ id, name }) => ({ id, name })), archivedCount, choices: current.map(({ id, name, workstream }) => ({ id, name, workstream })), months: monthsBetween(from, to),
       lines: lines.map((line) => ({
-        ...line, milestones: (byLine.get(line.id) ?? []).map(({ lineId: _, ...m }) => m),
+        ...line, milestones: (byLine.get(line.id) ?? []).map(({ lineId: _, ...m }) => m), after: links.after.get(line.id) ?? [], before: links.before.get(line.id) ?? [],
         ...(costs && { costs: toCosts(costs.lines.get(line.id)!), costItems: (items.get(line.id) ?? []).map((i) => ({ ...i, total: costs.items.get(i.id)!.total.toFixed(2) })) }),
       })),
       ...(costs && { costs: toCosts(costs) }),
     };
+  });
+
+/** Shown before a move is confirmed: the lines it touches and what it does to the plan's cost. */
+export const movePreview = (db: Db, planId: string, lineId: string, to: MovedLine['to'] | undefined, withCosts: boolean): Promise<MovePreview> =>
+  db.transaction().execute(async (tx) => {
+    const plan = await getPlan(tx, planId), move = await planMove(tx, plan, lineId, to);
+    if (!withCosts) return move;
+    const model = await loadCostModel(tx, planId);
+    const total = (moves: MovedLine[]) => { const at = new Map(moves.map((m) => [m.id, m.to])); return calculateCosts({ ...model, lines: model.lines.map((l) => ({ ...l, ...at.get(l.id) })) }).total.toFixed(2); };
+    return { ...move, costs: { now: total([]), alone: total([move.line]), together: total([move.line, ...move.following]) } };
   });
 
 /** The links to organisation teams belong to Capacity, so they are shown only to people who can open it. */

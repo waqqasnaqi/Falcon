@@ -152,6 +152,19 @@ it('refuses a backup whose leave or PIs were edited into something impossible', 
   expect(await refused((b) => { const r = b.get('Sprints')!; r[1]![at(r, 'End date')] = '46900'; })).toMatch(/outside the dates of PI 1/);
   expect(await refused((b) => { const r = b.get('Team allocations')!; r.push(r[1]!.with(at(r, 'Id'), '11111111-1111-4111-8111-111111111112').with(at(r, 'Team id'), '')); })).toMatch(/more than 100%/);
 });
+it('restores a backup made before lines could wait for each other, and refuses lines that wait in a circle', async () => {
+  const base = `/api/plans/${p.plan}`, line = async (name: string) => (await s.admin('POST', `${base}/lines`, { name, workstream: 'Order', startDate: '2027-02-01', endDate: '2027-02-10' })).body.id as string;
+  const first = await line('First'), second = await line('Second');
+  expect((await s.admin('POST', `${base}/dependencies`, { lineId: second, afterId: first })).status).toBe(200);
+  const file = await download(s, '/api/backup/file');
+  const circle = edit(file, (b) => { const r = b.get('Dependencies')!; r.push(r[1]!.with(at(r, 'Id'), '11111111-1111-4111-8111-111111111114').with(at(r, 'Line id'), first).with(at(r, 'After id'), second)); });
+  expect((await upload(s, 'restore', circle)).body.message).toMatch(/First waits for work that waits for it in turn/);
+  const fresh = await start();
+  expect((await upload(fresh, 'restore', edit(file, (b) => { b.delete('Dependencies'); b.set('About', b.get('About')!.filter((r) => !r.includes('Dependencies'))); }))).body.message).toBeUndefined();
+  expect((await fresh.admin('GET', `${base}/project`)).body.lines.find((l: any) => l.name === 'Second').after).toEqual([]);
+  await fresh.close();
+  for (const id of [first, second]) await s.admin('DELETE', `${base}/lines/${id}`);
+});
 it('can go back to the copy made before a restore', async () => {
   const file = await download(s, '/api/backup/file');
   await manager('PATCH', `/api/plans/${p.plan}`, { changes: { sponsor: { from: '', to: 'Noor' } } });

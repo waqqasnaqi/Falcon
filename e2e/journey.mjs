@@ -15,7 +15,10 @@ const ready = async () => { for (let i = 0; i < 100; i++) { if (await fetch(`${U
 const launch = () => spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'apps/server/dist/main.js'], { env: { ...process.env, DATA_DIR: data, PORT, SETUP_CODE: 'e2e', INSECURE_COOKIES: 'true' }, stdio: ['ignore', 'ignore', 'inherit'] });
 let server = launch();
 const browser = await chromium.launch();
-const step = async (name, work) => { await work(); console.log(`ok  ${name}`); };
+const step = async (name, work) => {
+  try { await work(); } catch (e) { if (shots) for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: `${shots}/failed-${i}.png` }).catch(() => {}); throw e; }
+  console.log(`ok  ${name}`);
+};
 
 const open = async (options = {}) => {
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 860 }, ...options })).newPage();
@@ -144,7 +147,7 @@ try {
     await accessible(maya, 'timeline');
   });
   await step('duplicate and archive lines, then move dates together', async () => {
-    const panel = async (name) => maya.getByRole('button', { name: new RegExp(`open ${name}$`) }).click();
+    const panel = (name) => menu(maya, `Actions for ${name}`, 'Open details');
     await panel('Card rails');
     await press(maya, 'Duplicate');
     await maya.getByLabel('Name of Card rails (copy)').waitFor();
@@ -160,13 +163,90 @@ try {
     await press(maya, 'Change lines');
     await maya.waitForFunction(() => document.querySelector('[aria-label="End of Card rails"]').value === '2027-04-30');
     await maya.getByText('selected').waitFor({ state: 'detached' });
-    await panel('Card rails \\(copy\\)');
+    await panel('Card rails (copy)');
     await press(maya, 'Archive');
     await maya.getByLabel('Name of Card rails (copy)').waitFor({ state: 'detached' });
     await maya.getByLabel('Show').selectOption({ label: 'Archived (1)' });
     await maya.getByLabel('Name of Card rails (copy)').waitFor();
     await press(maya, 'Clear filters');
     await maya.getByLabel('Name of Card rails', { exact: true }).waitFor();
+  });
+  await step('add, link and move lines in the grid, and always be asked before dates move', async () => {
+    const row = (name) => maya.locator('tr[data-line]', { has: maya.getByLabel(`Name of ${name}`, { exact: true }) });
+    const day = (name, which) => maya.getByLabel(`${which} of ${name}`, { exact: true }).inputValue();
+    const dialog = maya.getByRole('dialog', { name: 'Change the dates of Card rails?' });
+    // Drags one part of a bar sideways, by some days.
+    const drag = async (name, grip, days) => {
+      await row(name).scrollIntoViewIfNeeded();
+      const bar = row(name).locator('[data-bar]').first(); await bar.hover();
+      const box = await (grip ? row(name).locator(`[data-grip=${grip}]`) : bar).boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+      const px = (await maya.locator('th[data-month="2027-04"]').boundingBox()).width / 30;
+      await maya.mouse.move(x, y); await maya.mouse.down(); await maya.mouse.move(x + 6, y); await maya.mouse.move(x + px * days, y, { steps: 5 }); await maya.mouse.up();
+    };
+    // Type a workstream and two lines without leaving the grid.
+    await maya.getByLabel('New workstream').fill('Launch'); await maya.keyboard.press('Enter');
+    await maya.getByLabel('New line in Launch', { exact: true }).waitFor();
+    await maya.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'New line in Launch');
+    for (const [name, from, to] of [['Rehearsal', '2027-05-01', '2027-05-14'], ['Go live week', '2027-05-15', '2027-05-21']]) {
+      await maya.getByLabel('New line in Launch', { exact: true }).fill(name);
+      await maya.getByLabel('Start of the new line in Launch').fill(from); await maya.getByLabel('End of the new line in Launch').fill(to);
+      if (name === 'Rehearsal') await accessible(maya, 'grid-new-line');
+      await maya.getByLabel('New line in Launch', { exact: true }).press('Enter');
+      await maya.getByLabel(`Name of ${name}`).waitFor();
+      assert.equal(await day(name, 'Start'), from);
+    }
+    // Rehearsal waits for Card rails, and Go live week waits for Rehearsal.
+    await maya.getByRole('button', { name: /what Rehearsal starts after/ }).click();
+    await maya.getByLabel('Work that comes before Rehearsal').selectOption({ label: 'Card rails' }); await press(maya, 'Add earlier work');
+    await maya.getByRole('button', { name: 'Remove the link to Card rails' }).waitFor();
+    await maya.getByLabel('Work that comes after Rehearsal').selectOption({ label: 'Go live week' }); await press(maya, 'Add later work');
+    await maya.getByRole('button', { name: 'Remove the link to Go live week' }).waitFor();
+    await accessible(maya, 'grid-links');
+    await maya.keyboard.press('Escape');
+    await maya.waitForFunction(() => document.querySelectorAll('path[data-link]').length === 2);
+    // A drag asks first, and Cancel changes nothing.
+    await drag('Card rails', '', 10);
+    await dialog.getByText('Also move the 2 lines after it').waitFor();
+    await maya.waitForTimeout(200); await accessible(maya, 'move-confirm');
+    assert.equal((await dialog.getByRole('row', { name: /^Starts/ }).getByRole('cell').allTextContents())[1], 'Apr 11, 2027');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await maya.reload(); await maya.getByLabel('Name of Rehearsal').waitFor();
+    assert.equal(await day('Card rails', 'Start'), '2027-04-01');
+    // Pulling the end moves what follows, and one Undo puts all of it back.
+    await drag('Card rails', 'end', 5);
+    await dialog.getByRole('button', { name: 'Move 3 lines' }).click();
+    await maya.getByText('3 lines moved').waitFor();
+    assert.deepEqual([await day('Card rails', 'Start'), await day('Card rails', 'End'), await day('Rehearsal', 'Start'), await day('Go live week', 'End')], ['2027-04-01', '2027-05-05', '2027-05-06', '2027-05-26']);
+    await press(maya, 'Undo');
+    await maya.getByText('Dates put back').waitFor();
+    assert.deepEqual([await day('Card rails', 'End'), await day('Go live week', 'End')], ['2027-04-30', '2027-05-21']);
+    // A typed date that others depend on asks too. Moving only this line marks the next one.
+    await maya.getByLabel('End of Card rails', { exact: true }).fill('2027-05-03'); await maya.keyboard.press('Enter');
+    await dialog.getByLabel(/Also move the 2 lines/).uncheck();
+    await dialog.getByRole('button', { name: 'Change dates' }).click();
+    await maya.getByRole('button', { name: /starts too early, what Rehearsal starts after/ }).click();
+    await press(maya, 'Move it later');
+    await maya.getByRole('dialog', { name: 'Change the dates of Rehearsal?' }).getByRole('button', { name: 'Move 2 lines' }).click();
+    await maya.getByText('2 lines moved').waitFor();
+    assert.equal(await day('Rehearsal', 'Start'), '2027-05-04');
+    // Drawing an arrow asks as well. A circle is refused.
+    await row('Go live week').scrollIntoViewIfNeeded(); await row('Go live week').locator('[data-bar]').first().hover();
+    const [from, to] = [await row('Go live week').locator('[data-grip=link]').boundingBox(), await row('Card rails').boundingBox()];
+    await maya.mouse.move(from.x + 7, from.y + 7); await maya.mouse.down(); await maya.mouse.move(from.x + 20, from.y); await maya.mouse.move(from.x + 20, to.y + 20, { steps: 4 }); await maya.mouse.up();
+    await maya.getByRole('dialog', { name: 'Start Card rails after Go live week?' }).getByRole('button', { name: 'Link lines' }).click();
+    await maya.getByText(/go round in a circle/).waitFor();
+    await press(maya, 'Cancel');
+    // Teams from the grid, the timeline on its own, and back.
+    await maya.getByRole('button', { name: 'Assign on Rehearsal' }).click(); await press(maya, 'Add Squad'); await maya.getByLabel('Allocation of Squad').waitFor();
+    await accessible(maya, 'grid-teams'); await press(maya, 'Remove Squad'); await maya.getByText('No teams assigned yet.').waitFor(); await maya.keyboard.press('Escape');
+    await press(maya, 'Timeline only'); await press(maya, 'Weeks'); await maya.waitForTimeout(200); await accessible(maya, 'timeline-weeks');
+    await press(maya, 'Months'); await press(maya, 'All columns');
+    for (const name of ['Rehearsal', 'Go live week']) { await menu(maya, `Actions for ${name}`, 'Delete'); await maya.getByRole('dialog').getByRole('button', { name: 'Delete line' }).click(); await maya.getByLabel(`Name of ${name}`).waitFor({ state: 'detached' }); }
+    await maya.getByLabel('End of Card rails', { exact: true }).fill('2027-04-30'); await maya.keyboard.press('Enter');
+    await maya.waitForFunction(() => document.querySelector('[aria-label="End of Card rails"]').getAttribute('aria-busy') === 'false');
+    await maya.getByRole('dialog').waitFor({ state: 'detached' });
+    assert.deepEqual(maya.problems, []);
   });
   await step('fill places, see what is open, and transfer someone', async () => {
     const rana = await signIn('rana');
@@ -455,7 +535,7 @@ try {
     await press(maya, 'Cancel');
     // Put the line in a group, and give it a licence that counts towards another one.
     await maya.goto(projectUrl);
-    await maya.getByRole('button', { name: /open Card network$/ }).click();
+    await menu(maya, 'Actions for Card network', 'Open details');
     await maya.getByLabel('Cost group', { exact: true }).last().selectOption({ label: '\u00a0\u00a0\u00a0Cards' });
     await press(maya, 'Add other cost');
     await fill(maya, { 'What it is': 'Fraud licences', Amount: '1,000' });
@@ -630,7 +710,7 @@ try {
     await viewer.goto(projectUrl);
     await viewer.getByLabel('Name of Card network').waitFor();
     await accessible(viewer, 'viewer');
-    await viewer.getByRole('button', { name: /open Card network/ }).click();
+    await menu(viewer, /^Actions for Card network/, 'Open details');
     await viewer.getByRole('cell', { name: 'Squad' }).waitFor();
     await viewer.keyboard.press('Escape');
     await viewer.getByRole('link', { name: 'Teams and rates' }).click();

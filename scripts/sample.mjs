@@ -38,6 +38,9 @@ for (let i = 0; i < Number(count); i++) {
   lines.push(id);
   await call('POST', `/plans/${plan}/lines/${id}/teams`, { teamId: teams[t], allocation });
 }
+// What starts after what. Observability starts before Dispute handling has ended, so there is something to put right.
+for (const [line, after, gapDays] of [[2, 0, 14], [6, 4, 0], [13, 5, 0], [9, 7, 0], [10, 7, 4], [8, 3, 0]])
+  if (lines[line] && lines[after]) await call('POST', `/plans/${plan}/dependencies`, { lineId: lines[line], afterId: lines[after], gapDays });
 for (const [name, targetDate, status, line, owner] of [['Pilot cards live', '2026-12-14', 'Achieved', 0, 0], ['Card launch', '2027-03-15', 'At Risk', 0, 0], ['Regulator approval', '2027-02-10', 'Planned', 4, 2], ['Public launch', '2027-04-26', 'Planned', 4, 2], ['Vendor contract signed', '2026-11-30', 'Planned', 5, 1], ['Ledger cutover', '2027-06-20', 'Planned', 7, 3], ['Board review', '2027-01-20', 'Planned', undefined, 0]])
   await call('POST', `/plans/${plan}/milestones`, { name, targetDate, status, lineId: lines[line] ?? null, ownerId: people[owner] });
 const assign = (planId, person, team, roleId, startDate, endDate, allocation, confirmed = false) => call('POST', `/plans/${planId}/resourcing`, { personId: people[person], teamId: team, roleId, startDate, endDate, allocation, confirmed });

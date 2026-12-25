@@ -12,15 +12,22 @@ export interface LineView {
   costGroupId: string | null;
   teams: { id: string; teamId: string; teamName: string; allocation: string; costExcluded: boolean; /** Null follows the line. */ costGroupId: string | null }[];
   milestones: { id: string; name: string; targetDate: string; status: string }[];
+  /** What it starts after, and what starts after it. */
+  after: DependencyView[]; before: DependencyView[];
   archived: boolean;
   costs?: Costs;
   /** Costs other than people. Hidden like `costs`. */
   costItems?: CostItemView[];
 }
+/** `lineId` is the line at the other end. `early`: the later line starts before the earlier one ends. */
+export interface DependencyView { id: string; lineId: string; name: string; archived: boolean; gapDays: number; early: boolean }
+export interface MovedLine { id: string; name: string; from: { startDate: string; endDate: string }; to: { startDate: string; endDate: string } }
+/** What moving a line would do. `blocked`: why the later lines cannot move with it. `costs` are plan totals. */
+export interface MovePreview { line: MovedLine; following: MovedLine[]; blocked?: string; costs?: { now: string; alone: string; together: string } }
 export interface CostItemView { id: string; name: string; amount: string; currency: string; quantity: string; unit: 'month' | 'year' | 'once'; yearlyIncrease: string; costGroupId: string | null; total: string }
 export interface CostGroupView { id: string; name: string; parentId: string | null }
 export interface MoneyValue { amount: string; currency: string }
-export interface ProjectView { plan: PlanSummary; costGroups: CostGroupView[]; months: string[]; workstreams: string[]; teams: Choice[]; archivedCount: number; lines: LineView[]; costs?: Costs }
+export interface ProjectView { plan: PlanSummary; costGroups: CostGroupView[]; months: string[]; workstreams: string[]; teams: Choice[]; archivedCount: number; lines: LineView[]; /** Every current line, whatever the filters, to choose from. */ choices: (Choice & { workstream: string })[]; costs?: Costs }
 export interface RateView { id: string; startDate: string; amount: string; currency: string; unit: string }
 export interface RoleView { id: string; name: string; grade: number; typeId: string; type: string; rates?: RateView[] }
 export interface CatalogueView { plan: PlanSummary; roleTypes: { id: string; name: string }[]; roles: RoleView[]; teams: { id: string; name: string; organisationTeamId: string | null; roles: { roleId: string; roleName: string; quantity: string }[] }[]; /** Empty for people who cannot open Capacity. */ organisationTeams: { id: string; name: string }[]; exchange: { currency: string; value: string }[]; /** Ids of what the filters leave. */ shown: { teams: string[]; roles: string[] } }

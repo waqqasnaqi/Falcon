@@ -2,28 +2,22 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ITEM_UNITS, type CatalogueView, type CostGroupView, type CostItemView, type Explanation, type LineField, type LineFilter, type LineView, type PlanSummary } from '@falcon/shared';
-import { ApiFailure, api, get, messageOf, toQuery } from '../api.ts';
+import { api, get, messageOf, toQuery } from '../api.ts';
 import { date, money, moneyExact, number } from '../format.ts';
 import { groupOptions } from './costGroups.ts';
+import { Dependencies, type DependencyTools } from './Dependencies.tsx';
 import { EditCell } from './EditCell.tsx';
+import { useSaver, type Saver } from './useSaver.ts';
 import { Working } from './Working.tsx';
 import { Button, Dialog, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from './ui.tsx';
 
-interface Props { line: LineView; plan: PlanSummary; costGroups: CostGroupView[]; canWrite: boolean; filter: LineFilter; onClose: () => void; reload: () => Promise<void>; save: (l: LineView, f: LineField, to: string) => Promise<boolean> }
+interface Props { line: LineView; plan: PlanSummary; costGroups: CostGroupView[]; canWrite: boolean; filter: LineFilter; onClose: () => void; reload: () => Promise<void>; save: (l: LineView, f: LineField, to: string) => Promise<boolean>; tools: DependencyTools }
 
-export function LinePanel({ line, plan, costGroups, canWrite, filter, onClose, reload, save }: Props) {
+export function LinePanel({ line, plan, costGroups, canWrite, filter, onClose, reload, save, tools }: Props) {
   const notify = useNotify();
   const [deleting, setDeleting] = useState(false);
   const catalogue = useQuery({ queryKey: ['catalogue', plan.id], queryFn: () => get<CatalogueView>(`/plans/${plan.id}/catalogue`), enabled: canWrite });
-  const run = async (work: Promise<unknown>, done: string) => {
-    try { await work; await reload(); notify({ message: done }); return true; } catch (e) {
-      // Shows the newer value, so it can be judged before trying again.
-      const newer = e instanceof ApiFailure && e.status === 409;
-      if (newer) await reload();
-      notify({ message: newer ? 'Someone else changed this first, so yours was not saved. Their value is shown now.' : messageOf(e), bad: true });
-      return false;
-    }
-  };
+  const run = useSaver(reload);
   const base = `/plans/${plan.id}`;
   const groups = groupOptions(costGroups);
   return (
@@ -59,6 +53,8 @@ export function LinePanel({ line, plan, costGroups, canWrite, filter, onClose, r
           ) : <p className="mt-2">This plan has no delivery teams. <Link to="/plans/$plan/teams" params={{ plan: plan.id }} className="text-slate underline">Create one first</Link></p>)}
         </section>
 
+        <section><h2 className="mb-2">Order of work</h2><Dependencies line={line} canWrite={canWrite} tools={tools} /></section>
+
         {line.costItems && (canWrite || line.costItems.length > 0) && <OtherCosts line={line} plan={plan} costGroups={costGroups} canWrite={canWrite} currencies={catalogue.data?.exchange.map((e) => e.currency) ?? [plan.currency]} run={run} reload={reload} />}
 
         {line.milestones.length > 0 && <section>
@@ -86,7 +82,7 @@ export function LinePanel({ line, plan, costGroups, canWrite, filter, onClose, r
 
 const CHARGED = { month: 'Every month', year: 'Every year', once: 'Once' };
 /** Licences, equipment, travel: anything the line needs that is not a team. */
-function OtherCosts({ line, plan, costGroups, canWrite, currencies, run, reload }: { line: LineView; plan: PlanSummary; costGroups: CostGroupView[]; canWrite: boolean; currencies: string[]; run: (w: Promise<unknown>, done: string) => Promise<boolean>; reload: () => Promise<void> }) {
+function OtherCosts({ line, plan, costGroups, canWrite, currencies, run, reload }: { line: LineView; plan: PlanSummary; costGroups: CostGroupView[]; canWrite: boolean; currencies: string[]; run: Saver; reload: () => Promise<void> }) {
   const [editing, setEditing] = useState<CostItemView | 'new'>();
   const notify = useNotify();
   const base = `/plans/${plan.id}`, items = line.costItems!, item = editing === 'new' ? undefined : editing;

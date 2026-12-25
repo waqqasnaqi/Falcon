@@ -469,3 +469,19 @@ Help is one page, `/help`, with the jobs people do kept as data in `apps/web/src
 - **It opens where it is needed.** The Help link picks the job that uses the page someone is on.
 - **It is kept true by tests.** Every button, field and filter it names has to exist in the source, each starting role has to be able to do its own jobs, and the browser test opens every link.
 - **No screenshots or videos.** They go out of date without anyone noticing.
+
+## 26. Editing in the project plan grid
+
+This covers R12: working in the grid, the order of work, and moving lines by dragging. Migration 009 adds `line_dependency`.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Links between lines | One kind: a line starts after another has ended, with a gap in days. A minus gap lets them overlap | It covers how plans are described in practice. The other three classic kinds are rarely used and easily misread |
+| Links never move work by themselves | A line that starts too early is marked in the grid, on the overview and in a filter | Dates carry cost. A plan that rearranges itself is hard to trust |
+| Moving a line | `move/preview` works out the dates, cost and later lines. `move` saves what was shown, and refuses if anything changed since | The person agrees to exactly what is saved |
+| When it asks | Every drag. Typed dates only if other lines wait for the line | A drag is easy to do by accident; a typed date is deliberate |
+| Later lines | Moved only as far as they must, keeping their length. Lines in progress, complete or cancelled stay | Free time between lines is kept |
+| Undo | One request puts back every line of a move | |
+| Touch | Bars do not drag with a finger; dates are typed | A finger on the timeline has to scroll it |
+| Keyboard and screen readers | Everything a drag does is also in the cells, "Starts after" and the row menu | Dragging cannot be the only way |
+| Code | `timeline.ts` holds the date arithmetic with tests, `PlanGrid.tsx` the grid, `MoveDialog.tsx` the question, `Dependencies.tsx` the links | |
