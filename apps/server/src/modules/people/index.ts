@@ -16,16 +16,16 @@ export * from './types.ts';
 
 export const getPersonNames = (db: Db | Tx): Promise<PersonName[]> => db.selectFrom('person').select(['id', 'name', 'active']).orderBy(sql`fold(name)`).execute();
 
-export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string; inCapacity: boolean; countryId: string | null }
+export interface PersonDetails { id: string; name: string; active: boolean; startDate: string | null; endDate: string | null; typeId: string; type: string; employer: string; location: string; inCapacity: boolean; countryId: string | null; erased: boolean }
 /** Never includes contact details. */
 export const getPeople = (db: Db | Tx): Promise<PersonDetails[]> => db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id')
-  .select(['person.id', 'person.name', 'active', 'start_date as startDate', 'end_date as endDate', 'type_id as typeId', 'worker_type.name as type', 'employer', 'location', 'in_capacity as inCapacity', 'country_id as countryId']).orderBy(sql`fold(person.name)`).execute();
+  .select(['person.id', 'person.name', 'active', 'start_date as startDate', 'end_date as endDate', 'type_id as typeId', 'worker_type.name as type', 'employer', 'location', 'in_capacity as inCapacity', 'country_id as countryId', 'erased']).orderBy(sql`fold(person.name)`).execute();
 
 /** `withLogin` comes from the access module: this module does not know about accounts. */
 export async function listPeople(db: Db, filter: PersonFilter, withLogin: string[], today: string): Promise<PeopleView> {
   let query = db.selectFrom('person').innerJoin('worker_type', 'worker_type.id', 'person.type_id').select([
     'person.id', 'person.name', 'type_id as typeId', 'worker_type.name as type', 'active', 'start_date as startDate', 'end_date as endDate',
-    'employee_id as employeeId', 'employer', 'location', 'country_id as countryId', 'email', 'phone']);
+    'employee_id as employeeId', 'employer', 'location', 'country_id as countryId', 'erased', 'email', 'phone']);
   if (filter.q) query = query.where(sql<boolean>`instr(fold(person.name || ' ' || coalesce(employee_id, '')), fold(${filter.q})) > 0`);
   if (filter.type) query = query.where('type_id', 'in', filter.type);
   if (filter.status) query = query.where('active', '=', filter.status === 'active');
@@ -87,6 +87,7 @@ export const createPerson = (db: Db, actor: Actor, { confirmed, ...input }: z.ou
 export const updatePerson = (db: Db, actor: Actor, id: string, changes: Changes<PersonField>) => db.transaction().execute(async (tx) => {
   const row = await tx.selectFrom('person').selectAll().where('id', '=', id).executeTakeFirst();
   if (!row) throw notFound('person');
+  if (row.erased) throw invalid('Their personal details were erased, so this record can no longer be changed');
   const saved = Object.fromEntries(Object.entries(COLUMN).map(([f, c]) => [f, row[c as keyof typeof row]]));
   const { next, changed, log } = applyChanges(personFields, saved, changes);
   datesInOrder(next);
@@ -94,3 +95,20 @@ export const updatePerson = (db: Db, actor: Actor, id: string, changes: Changes<
   await tx.updateTable('person').set(columnsFor(COLUMN, changed, next)).where('id', '=', id).execute();
   await audit(tx, actor, { record: 'person', recordId: id, label: next.name, action: 'change', changes: await withCountry(tx, withoutContacts(log)) });
 });
+
+export async function findPerson(tx: Tx, id: string): Promise<PersonDetails> {
+  const person = (await getPeople(tx)).find((p) => p.id === id);
+  if (!person) throw notFound('person');
+  return person;
+}
+/** `usedBy` lets other modules object, since this one does not know about plans, leave or logins. */
+export const deletePerson = (db: Db, actor: Actor, id: string, usedBy: (tx: Tx) => Promise<string | undefined>) => db.transaction().execute(async (tx) => {
+  const { name } = await findPerson(tx, id), use = await usedBy(tx);
+  if (use) throw invalid(`${name} has ${use}, so they cannot be deleted. If they have left, make them inactive instead.`);
+  await tx.deleteFrom('team_allocation').where('person_id', '=', id).execute();
+  await tx.deleteFrom('person').where('id', '=', id).execute();
+  await audit(tx, actor, { record: 'person', recordId: id, label: name, action: 'delete' });
+});
+/** Dates, type, country and teams stay, because past figures are worked out from them. */
+export const scrubPerson = (tx: Tx, id: string, name: string, endDate: string | null) => tx.updateTable('person')
+  .set({ name, erased: true, active: false, employee_id: null, email: null, phone: null, employer: '', location: '', ...(endDate && { end_date: endDate }) }).where('id', '=', id).execute();

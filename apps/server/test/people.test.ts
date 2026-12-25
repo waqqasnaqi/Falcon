@@ -47,8 +47,8 @@ describe('directory', () => {
     expect((await add({ name: 'Backwards', startDate: '2027-02-01', endDate: '2027-01-01' })).status).toBe(422);
     const lina = (await resource('GET', '/api/people?q=lina')).body.people[0];
     const { users } = (await s.admin('GET', '/api/users')).body;
-    expect((await s.admin('PATCH', `/api/users/${users[0].id}`, { personId: lina.id })).status).toBe(200);
+    expect((await s.admin('PATCH', `/api/users/${users[0].id}`, { changes: { personId: { from: null, to: lina.id } } })).status).toBe(200);
     expect(await find('login=yes')).toEqual(['Lina']);
-    expect((await s.admin('PATCH', `/api/users/${users[1].id}`, { personId: lina.id })).body.message).toMatch(/already has a login/);
+    expect((await s.admin('PATCH', `/api/users/${users[1].id}`, { changes: { personId: { from: null, to: lina.id } } })).body.message).toMatch(/already has a login/);
   });
 });

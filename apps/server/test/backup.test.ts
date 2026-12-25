@@ -28,7 +28,7 @@ beforeAll(async () => {
   person = (await resource('POST', '/api/people', { name: 'Lina Aziz', typeId, employeeId: '00042', email: 'lina@example.com', phone: '+971 50 000 0000' })).body.id;
   await resource('POST', `/api/plans/${p.plan}/resourcing`, { personId: person, teamId: p.team, roleId: p.dev, startDate: '2027-04-01', endDate: '2027-04-30', allocation: 33.33 });
   await manager('POST', `/api/plans/${p.plan}/milestones`, { name: '=HYPERLINK("x") <Go live>', targetDate: '2027-04-30', lineId: p.line, ownerId: person, notes: 'One\nTwo 😀' });
-  await manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', value: '3.6725' });
+  await manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', from: null, value: '3.6725' });
   // Long enough that the saved version cannot fit in one Excel cell.
   for (let i = 0; i < 25; i++) await manager('POST', `/api/plans/${p.plan}/lines`, { name: `Line ${i}`, workstream: 'Long', startDate: '2027-05-01', endDate: '2027-05-31', description: '😀'.repeat(900) });
   // Groups, other costs, a budget and actuals.
@@ -42,12 +42,12 @@ beforeAll(async () => {
   // Leave and capacity, with one PI closed so its kept figures are covered too.
   const made = async (path: string, body: object) => { const r = await s.admin('POST', path, body); expect(r.body.message).toBeUndefined(); return r.body.id as string; };
   const area = await made('/api/organisation/units', { kind: 'area', name: 'Retail' }), unit = await made('/api/organisation/units', { kind: 'team', name: 'Cards', parentId: area });
-  await made('/api/organisation/placements', { personIds: [person], startDate: '2027-01-01', teams: [{ teamId: unit, share: 62.5 }] });
-  await made('/api/organisation/placements', { personIds: [person], startDate: '2027-06-01', teams: [] });
+  await made('/api/organisation/placements', { people: [{ id: person, teams: [] }], startDate: '2027-01-01', teams: [{ teamId: unit, share: 62.5 }] });
+  await made('/api/organisation/placements', { people: [{ id: person, teams: [{ teamId: unit, share: 62.5 }] }], startDate: '2027-06-01', teams: [] });
   await s.admin('PATCH', `/api/plans/${p.plan}/teams/${p.team}`, { changes: { organisationTeamId: { from: null, to: unit } } });
   await made('/api/capacity/holidays', { lines: '2027-04-05, Spring holiday' });
   const country = await made('/api/capacity/countries', { name: 'Egypt', weekend: [5, 6], copyFrom: 'standard' });
-  await made('/api/organisation/country', { personIds: [person], countryId: country });
+  await made('/api/organisation/country', { people: [{ id: person, countryId: null }], countryId: country });
   // One plan follows the country, and another keeps its own calendar and hours.
   for (const [name, calendar, hoursPerDay] of [['Follows Egypt', country, '8'], ['On its own', 'own', '7.5']] as const) {
     const id = await saved(manager('POST', '/api/plans', { name, currency: 'AED', startDate: '2027-01-01', endDate: '2027-12-31' }));
@@ -61,7 +61,7 @@ beforeAll(async () => {
   await s.admin('PATCH', `/api/capacity/pis/${pi}/sprints/${sprint}/people/${person}`, { changes: { adjustment: { from: null, to: -0.5 } }, reason: 'Course' });
   for (const status of ['Active', 'Closed']) await made(`/api/capacity/pis/${pi}/status`, { status });
   const { users } = (await s.admin('GET', '/api/users')).body;
-  await s.admin('PATCH', `/api/users/${users.find((u: any) => u.username === 'user1').id}`, { personId: person });
+  await s.admin('PATCH', `/api/users/${users.find((u: any) => u.username === 'user1').id}`, { changes: { personId: { from: null, to: person } } });
 });
 afterAll(() => s.close());
 

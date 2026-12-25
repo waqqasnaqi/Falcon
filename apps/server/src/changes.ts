@@ -17,6 +17,13 @@ export function applyChanges<S extends z.ZodType<Record<string, unknown>>>(schem
   const changed = wanted.map(([f]) => f).filter((f) => !same(next[f], saved[f]));
   return { next, changed, log: Object.fromEntries(changed.map((f) => [f, { from: saved[f], to: next[f] }])) };
 }
+/** The browser may list the same choices in another order, which is not a change. */
+export const sortedList = (changes: Changes<string>, field: string): Changes<string> => {
+  const sorted = (v: unknown) => (Array.isArray(v) ? [...new Set(v)].sort() : v), c = changes[field];
+  return c ? { ...changes, [field]: { from: sorted(c.from), to: sorted(c.to) } } : changes;
+};
+/** For a change to several records at once, or to something that is not a list of fields. `what` names what no longer is as it was shown. */
+export const outOfDate = (what: string[]) => new AppError(409, { code: 'conflict', message: `Someone else changed ${what.length > 3 ? `${what.slice(0, 3).join(', ')} and ${what.length - 3} more` : what.join(' and ')} while you were editing, so nothing was saved.` });
 /** Picks the database columns for the fields that changed. */
 export const columnsFor = (columns: Record<string, string>, changed: string[], next: Record<string, unknown>) =>
   Object.fromEntries(changed.map((f) => [columns[f]!, next[f]]));

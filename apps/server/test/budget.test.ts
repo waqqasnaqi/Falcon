@@ -109,7 +109,7 @@ describe('budget and actuals', () => {
     const p = await budgetPlan();
     const usd = { place: p.cards, month: '2027-04', from: null, to: aed('100', 'USD') };
     expect(await refused(p.record(usd))).toBe('Add an exchange rate for USD first');
-    await ok(t.admin('PUT', `${p.base}/exchange`, { currency: 'USD', value: '3.67' }));
+    await ok(t.admin('PUT', `${p.base}/exchange`, { currency: 'USD', from: null, value: '3.67' }));
     await ok(p.record(usd));
     expect((await p.row(p.cards)).cells[3]).toMatchObject({ actual: '367.00', entry: aed('100', 'USD') });
     expect(await refused(t.admin('DELETE', `${p.base}/exchange/USD`))).toBe('Some actuals are in USD. Change them first.');
@@ -151,18 +151,19 @@ describe('other costs and cost groups on lines', () => {
   it('lets a team count towards another group, and moves many lines at once', async () => {
     const p = await budgetPlan();
     const { lines } = await ok(manager('GET', `${p.base}/project`));
-    await ok(manager('PATCH', `${p.base}/assignments/${lines[0].teams[0].id}`, { costGroupId: p.fraud }));
+    await ok(manager('PATCH', `${p.base}/assignments/${lines[0].teams[0].id}`, { changes: { costGroupId: { from: null, to: p.fraud } } }));
     expect([(await p.row(p.cards)).total.forecast, (await p.row(p.fraud)).total.forecast]).toEqual(['0.00', '27500.00']);
-    await ok(manager('POST', `${p.base}/lines/change`, { ids: [p.line], costGroupId: '' }));
+    await ok(manager('POST', `${p.base}/lines/change`, { lines: [{ ...lines[0], costGroupId: p.cards }], costGroupId: '' }));
     expect((await p.row(p.fraud)).total.forecast).toBe('27500.00');
-    await ok(manager('PATCH', `${p.base}/assignments/${lines[0].teams[0].id}`, { costGroupId: null }));
+    await ok(manager('PATCH', `${p.base}/assignments/${lines[0].teams[0].id}`, { changes: { costGroupId: { from: p.fraud, to: '' } } }));
     expect((await p.row('rest')).total.forecast).toBe('27500.00');
     const { entries } = await ok(t.admin('GET', `${p.base}/history?record=project line`));
     expect(entries[0].changes).toEqual({ costGroup: { from: 'Cards', to: null } });
   });
   it('shows a group’s own costs when it also has subgroups', async () => {
     const p = await budgetPlan();
-    await ok(manager('POST', `${p.base}/lines/change`, { ids: [p.line], costGroupId: p.payments }));
+    const { lines } = await ok(manager('GET', `${p.base}/project`));
+    await ok(manager('POST', `${p.base}/lines/change`, { lines, costGroupId: p.payments }));
     await ok(p.record(set(p.cards, '2027-04', '9'), set(`${p.payments}:rest`, '2027-04', '27000')));
     expect((await p.view()).rows.map((r) => [r.name, r.total.actual, r.total.variance])).toEqual([['Whole plan', '27009.00', '-491.00'], ['Payments', '27009.00', '-491.00'], ['Cards', '9.00', '9.00'], ['Fraud', null, null], ['Not in a subgroup', '27000.00', '-500.00']]);
   });
@@ -190,7 +191,7 @@ describe('versions, copies, permissions and backup', () => {
   it('keeps an exchange rate that a recorded actual still needs', async () => {
     const p = await budgetPlan();
     const { id: version } = await ok(t.admin('POST', `${p.base}/versions`, { name: 'Before USD' }));
-    await ok(t.admin('PUT', `${p.base}/exchange`, { currency: 'USD', value: '3.67' }));
+    await ok(t.admin('PUT', `${p.base}/exchange`, { currency: 'USD', from: null, value: '3.67' }));
     await ok(p.record({ place: p.cards, month: '2027-04', from: null, to: aed('100', 'USD') }));
     await ok(t.admin('POST', `${p.base}/versions/${version}/restore`, {}));
     expect((await p.view()).whole.actual).toBe('367.00');

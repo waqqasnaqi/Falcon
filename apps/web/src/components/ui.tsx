@@ -66,6 +66,7 @@ export function Form({ action, submit, anyway, children, onCancel }: { action: (
     } catch (error) {
       setAsked(!!anyway && needsConfirming(error));
       const conflicts = error instanceof ApiFailure ? error.body.conflicts : undefined;
+      if (error instanceof ApiFailure && error.body.code === 'conflict' && !conflicts) { void queryClient.invalidateQueries(); setFailure({ message: `${error.message} Close this and open it again to see them.`, fields: {} }); return; }
       if (conflicts) {
         void queryClient.invalidateQueries();
         setFailure({ message: 'Someone else changed this first, so nothing was saved. Close this and open it again to see their change.', fields: Object.fromEntries(conflicts.map((c) => [c.field, 'Changed by someone else'])) });

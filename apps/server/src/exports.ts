@@ -6,7 +6,7 @@ import type { Cell, Column, Sheet, Table, Value } from './excel.ts';
 /** Page data has already had hidden fields removed, so a sheet must cope with costs and contacts being absent. */
 export interface ExportContext { filters: Record<string, string | string[] | undefined>; timeZone: string; startMonth: number; now: Date; username: string }
 
-const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', group: 'Cost group', none: 'Not in a cost group', from: 'From', to: 'To', roleType: 'Role type', leaveType: 'Leave type', on: 'Around', min: 'At least (days)', max: 'At most (days)', pi: 'PI', plan: 'Including plan', when: 'Dates', show: 'Showing', hidden: 'Archived', dates: 'Dates', split: 'Split by', costFrom: 'Cost from', costTo: 'Cost to', rateFrom: 'Rate from', rateTo: 'Rate to' };
+const FILTER: Record<string, string> = { q: 'Search', by: 'Shown by', group: 'Cost group', none: 'Not in a cost group', from: 'From', to: 'To', roleType: 'Role type', leaveType: 'Leave type', on: 'Around', min: 'At least (days)', max: 'At most (days)', pi: 'PI', plan: 'Including plan', only: 'Only plans', when: 'Dates', show: 'Showing', hidden: 'Archived', dates: 'Dates', split: 'Split by', costFrom: 'Cost from', costTo: 'Cost to', rateFrom: 'Rate from', rateTo: 'Rate to' };
 const CHOICE: Record<string, string> = { none: 'None', yes: 'Yes', no: 'No', 'this-year': 'This financial year', sprint: 'Current sprint', pi: 'Current PI' };
 const sentence = (s: string) => { const words = s.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`); return words.charAt(0).toUpperCase() + words.slice(1); };
 const text = (...headers: string[]): Column[] => headers.map((header) => ({ header }));

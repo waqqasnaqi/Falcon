@@ -9,7 +9,7 @@ import { date, moneyExact, number } from '../format.ts';
 import { useAccess } from '../session.ts';
 
 type Team = CatalogueView['teams'][number];
-type Open = { kind: 'role'; role?: RoleView } | { kind: 'rate'; role: RoleView; rate?: RateView } | { kind: 'team'; team?: Team } | { kind: 'exchange'; currency?: string } | { kind: 'delete'; title: string; note: string; path: string };
+type Open = { kind: 'role'; role?: RoleView } | { kind: 'rate'; role: RoleView; rate?: RateView } | { kind: 'team'; team?: Team } | { kind: 'exchange'; currency?: string; value?: string } | { kind: 'delete'; title: string; note: string; path: string };
 const link = 'text-slate underline decoration-line underline-offset-3 hover:decoration-current';
 
 export function Teams() {
@@ -79,7 +79,7 @@ export function Teams() {
         {exchange.length > 1 ? <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
           <thead><tr><th>Currency</th><th>Worth</th>{editRates && <th><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{exchange.filter((e) => e.currency !== plan.currency).map((e) => <tr key={e.currency}><td className="font-medium">1 {e.currency}</td><td>{worth(e.value)} {plan.currency}</td>
-            {editRates && <td className="num py-1!"><RowMenu label={`Actions for ${e.currency}`} items={[{ label: 'Change rate', run: () => setOpen({ kind: 'exchange', currency: e.currency }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${e.currency}?`, note: 'Rates can no longer be entered in it.', path: `${base}/exchange/${e.currency}` }) }]} /></td>}</tr>)}</tbody></table></div>
+            {editRates && <td className="num py-1!"><RowMenu label={`Actions for ${e.currency}`} items={[{ label: 'Change rate', run: () => setOpen({ kind: 'exchange', currency: e.currency, value: e.value }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${e.currency}?`, note: 'Rates can no longer be entered in it.', path: `${base}/exchange/${e.currency}` }) }]} /></td>}</tr>)}</tbody></table></div>
           : <p className="text-quiet">Everything is in {plan.currency}. Add a currency to enter rates in it or to change the plan's currency.</p>}
       </section>}
 
@@ -113,11 +113,11 @@ export function Teams() {
       {open?.kind === 'exchange' && <Dialog title={open.currency ? `Change the ${open.currency} rate` : 'Add currency'} description="Changing a rate updates every cost in that currency." onClose={close}>
         <Form submit={open.currency ? 'Save rate' : 'Add currency'} onCancel={close} action={async (v) => {
           const typed = Number(v.value);
-          await api('PUT', `${base}/exchange`, { currency: open.currency ?? v.currency, value: planValue === 1 || !Number.isFinite(typed) ? v.value : String(Number((typed * planValue).toFixed(8))) });
+          await api('PUT', `${base}/exchange`, { currency: open.currency ?? v.currency, from: open.value ?? null, value: planValue === 1 || !Number.isFinite(typed) ? v.value : String(Number((typed * planValue).toFixed(8))) });
           await done('Exchange rate saved');
         }}>
           {!open.currency && <Field label="Currency" name="currency" maxLength={3} placeholder="USD" />}
-          <Field label={`One unit is worth how many ${plan.currency}?`} name="value" inputMode="decimal" defaultValue={open.currency && worth(exchange.find((e) => e.currency === open.currency)!.value)} />
+          <Field label={`One unit is worth how many ${plan.currency}?`} name="value" inputMode="decimal" defaultValue={open.currency && worth(open.value!)} />
         </Form></Dialog>}
       {open?.kind === 'delete' && <Confirm title={open.title} action="Delete" danger onClose={close} run={async () => { await api('DELETE', open.path); await done('Deleted'); }}>{open.note}</Confirm>}
     </main>

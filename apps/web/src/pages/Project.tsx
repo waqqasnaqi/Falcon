@@ -75,7 +75,7 @@ export function Project() {
           {canWrite && <Button variant="main" onClick={() => setAdding(true)}>Add line</Button>}
         </div>
       </div>
-      {selected.length > 0 && <BulkChange planId={planId} costGroups={data.costGroups} ids={selected.map((l) => l.id)} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
+      {selected.length > 0 && <BulkChange planId={planId} costGroups={data.costGroups} lines={selected} reload={reload} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
       {data.lines.length ? (
         <Grid chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} save={save} onOpen={setOpenId} stale={view.isPlaceholderData} />
       ) : (
@@ -210,22 +210,22 @@ function MonthCell({ month, line, peak, today }: { month: string; line: LineView
   );
 }
 
-function BulkChange({ planId, costGroups, ids, onDone, onClear }: { planId: string; costGroups: CostGroupView[]; ids: string[]; onDone: () => Promise<void>; onClear: () => void }) {
+function BulkChange({ planId, costGroups, lines, reload, onDone, onClear }: { planId: string; costGroups: CostGroupView[]; lines: LineView[]; reload: () => Promise<void>; onDone: () => Promise<void>; onClear: () => void }) {
   const [dates, setDates] = useState({ startDate: '', endDate: '' });
   /** Empty means leave as it is. */
   const [group, setGroup] = useState('');
   const notify = useNotify();
   const run = async () => {
     try {
-      await api('POST', `/plans/${planId}/lines/change`, { ids, ...(dates.startDate && { startDate: dates.startDate }), ...(dates.endDate && { endDate: dates.endDate }), ...(group && { costGroupId: group === 'none' ? null : group }) });
+      await api('POST', `/plans/${planId}/lines/change`, { lines: lines.map(({ id, startDate, endDate, costGroupId }) => ({ id, startDate, endDate, costGroupId })), ...(dates.startDate && { startDate: dates.startDate }), ...(dates.endDate && { endDate: dates.endDate }), ...(group && { costGroupId: group === 'none' ? null : group }) });
       await onDone();
-      notify({ message: `Changed ${ids.length} ${ids.length === 1 ? 'line' : 'lines'}` });
-    } catch (e) { notify({ message: messageOf(e), bad: true }); }
+      notify({ message: `Changed ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}` });
+    } catch (e) { if (e instanceof ApiFailure && e.status === 409) await reload(); notify({ message: messageOf(e), bad: true }); }
   };
   const field = (key: 'startDate' | 'endDate', label: string) => <label className="flex items-center gap-2">{label}<input type="date" className="control w-36!" value={dates[key]} onChange={(e) => setDates({ ...dates, [key]: e.target.value })} /></label>;
   return (
     <div role="group" aria-label="Change selected lines" className="flex flex-wrap items-center gap-3 border-t border-line bg-raised px-6 py-2">
-      <strong className="mr-2 font-semibold">{ids.length} selected</strong>
+      <strong className="mr-2 font-semibold">{lines.length} selected</strong>
       {field('startDate', 'New start')}{field('endDate', 'New end')}
       {costGroups.length > 0 && <label className="flex items-center gap-2">New cost group<select className="control w-40!" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Leave as it is</option>{groupOptions(costGroups).map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}<option value="none">None</option></select></label>}
       <Button variant="main" disabled={!dates.startDate && !dates.endDate && !group} onClick={run}>Change lines</Button>

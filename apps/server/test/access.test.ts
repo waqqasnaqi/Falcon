@@ -50,17 +50,17 @@ describe('administration', () => {
   const find = async (username: string) => (await s.admin('GET', '/api/users')).body.users.find((u: any) => u.username === username);
   it('protects the last active SuperAdmin', async () => {
     const admin = await find('Admin');
-    for (const change of [{ active: false }, { superAdmin: false }]) {
-      expect((await s.admin('PATCH', `/api/users/${admin.id}`, change)).body.message).toMatch(/last active SuperAdmin/);
+    for (const change of [{ active: { from: true, to: false } }, { superAdmin: { from: true, to: false } }]) {
+      expect((await s.admin('PATCH', `/api/users/${admin.id}`, { changes: change })).body.message).toMatch(/last active SuperAdmin/);
     }
   });
   it('applies permission changes and deactivation to the next request', async () => {
     const user = await s.member('Plan viewers');
     const { id } = await find('user1');
     expect((await user('GET', '/api/plans')).status).toBe(200);
-    await s.admin('PATCH', `/api/users/${id}`, { groupIds: [] });
+    await s.admin('PATCH', `/api/users/${id}`, { changes: { groupIds: { from: (await find('user1')).groupIds, to: [] } } });
     expect((await user('GET', '/api/plans')).status).toBe(403);
-    await s.admin('PATCH', `/api/users/${id}`, { active: false });
+    await s.admin('PATCH', `/api/users/${id}`, { changes: { active: { from: true, to: false } } });
     expect((await user('GET', '/api/plans')).status).toBe(401);
   });
   it('refuses writes sent from another site', async () => {

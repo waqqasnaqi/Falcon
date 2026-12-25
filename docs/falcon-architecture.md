@@ -89,7 +89,7 @@ db/migrations     SQL
 - Permanent IDs (UUID) everywhere, including sprints (D12).
 - Business dates are stored as dates without times. "Today" uses one workspace time zone.
 - Money keeps its original amount and currency.
-- People, organisation teams and PIs are deactivated or soft-deleted, not erased.
+- People, organisation teams and PIs are deactivated or soft-deleted, not erased. A person's details can be erased on request (section 23).
 
 **Main tables**
 
@@ -111,7 +111,7 @@ db/migrations     SQL
 | One rate per role and start date | Unique constraint |
 | Unique usernames regardless of case | Unique index on the name in lower case |
 | Referenced records cannot be deleted | Foreign keys |
-| Audit cannot be edited | Triggers refuse changes and deletions |
+| Audit cannot be edited | Triggers refuse deletions always, and changes except to the wording of an entry while someone is being erased |
 
 Rules spanning several rows are checked inside the save, and saves run one at a time, so two people cannot pass the same check together. These include cost-group cycles, overlapping actuals, 100% team allocation and the last active SuperAdmin.
 
@@ -158,7 +158,8 @@ These timings exclude database reads, leave lookups and sending results, so trea
 1. The browser sends only the changed fields, with the value each had when loaded.
 2. The server saves if those fields are unchanged since then. Edits to other fields by other people do not matter.
 3. If a field has changed, nothing is saved. The user sees both values and can reload and reapply.
-4. The change, its audit entry and the new plan revision are saved together.
+4. A change to several records sends each one as it was shown. If any is newer, none is saved.
+5. The change, its audit entry and the new plan revision are saved together.
 
 Every plan page checks the revision number every 30 seconds and refreshes only when idle. Live co-editing would add complexity that the brief does not ask for.
 
@@ -225,7 +226,7 @@ The design exposed gaps in the brief. These defaults apply unless you change the
 | A2 | Actuals are monthly, so they cannot be split by day | Budget and forecast filters use whole months only |
 | A3 | "Today" depends on location | One workspace time zone, set by a SuperAdmin |
 | A4 | Restoring an old plan version could exceed someone's 100% allocation if the plan is Committed | Show the same warning and confirmation as committing a plan |
-| A5 | Plan versions may refer to people who have left | People are deactivated, never erased, unless an erasure request requires it; their name is then anonymised everywhere |
+| A5 | Plan versions may refer to people who have left | People are deactivated, never erased, unless an erasure request requires it; their name is then anonymised everywhere. Built: section 23 |
 
 ## 13. Main risks
 
@@ -256,7 +257,7 @@ Decisions made while building it:
 | Restoring a version | The current plan is saved as a version first. Status and Committed stay as they are now | A restore can be undone, and does not change what counts towards allocation |
 | Versions and copies | Each module adds its own part through `registerPlanPart`. New plan tables must be added to the snapshot | One mechanism serves versions, duplicates and "copy setup from" |
 | People with the same name | Allowed after a confirmation. Employee IDs and emails must be unique | Two people can share a name, but most repeats are mistakes |
-| Contact details | Never written to the audit history, only that they changed | History cannot be edited, so the details could not be erased on request |
+| Contact details | Never written to the audit history, only that they changed | Nobody needs them there, and what is not stored cannot leak |
 | Directory access | Plan managers read; resource and capacity managers write; others none | The agreed starting roles did not cover the directory. SuperAdmins can change this under Users and access |
 
 ## 16. Third stage: file storage, resourcing, Excel and backup
@@ -420,3 +421,20 @@ This closes the gaps found by checking the build against the brief. A fifth migr
 | Plan pages in a second bar | Like Capacity and Admin. Ten pages no longer fitted beside the plan's name, and the main pages stay one click away | |
 
 **Limits to know about.** The Excel backup leaves out logins, roles and groups on purpose; safety copies on the server hold them. If a role is changed while Falcon is restored from a workbook, the role stays as it is now. A current sprint or PI can be chosen as a date range only by people who can open PIs, and only while there is one.
+
+## 23. Stale saves, demand filters and removing people
+
+A sixth migration adds the mark for erased people and the one exception to closed history.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Stale saves | Access, team allocation, exchange rates, placements, countries and changes to several lines now say what they replace, like every other edit | A dialog left open could give back access that had just been removed |
+| Demand filters | Chosen plans, and chosen delivery teams. Available days stay whole | The question is what this work needs. The page says that other work is left out, so spare days are not misread |
+| Deleting a person | Only while no assignment, milestone, saved version, leave, sprint change, closed PI or login refers to them | It is for mistakes. Everyone else is made inactive |
+| Erasing a person | SuperAdmins only, for someone inactive without an active login. The record stays, as "Former person" and a number | Past cost and capacity must not change because someone left |
+| What goes | Name and earlier names, employee ID, contact details, employer, location, leave notes and sprint change reasons, in the record and in history | |
+| History | Only the wording of an entry can change, and only inside an erasure. A trigger checks that who, what and when stay the same | The evidence stays, without the name |
+| Restoring an older backup | Everyone erased since is erased again, inside the restore. History remembers who, and a restore never removes history | Otherwise one restore would undo a promise to someone |
+| Deleted text in the file | `secure_delete` overwrites it | The name would otherwise stay readable in unused parts of the file |
+
+**Limits to know about.** An erasure does not reach usernames, names typed into notes or as a plan's manager or sponsor, Excel files already downloaded, or safety copies. Copies clear out within 90 days, and can be deleted from the folder sooner. Where someone else has the same name, history entries that could mean either of them stay as they are. An older backup restored into a different Falcon, which has no record of the erasure, brings the details back.

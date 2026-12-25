@@ -140,7 +140,7 @@ describe('overview', () => {
 it('finds plans by budget in their own currency, without revealing budgets to others', async () => {
   const make = async (name: string, amount?: string, currency = 'AED') => {
     const { id } = await ok(manager('POST', '/api/plans', { name, currency: 'AED', startDate: '2030-01-01', endDate: '2030-12-31' }));
-    if (currency !== 'AED') await ok(manager('PUT', `/api/plans/${id}/exchange`, { currency, value: '3.5' }));
+    if (currency !== 'AED') await ok(manager('PUT', `/api/plans/${id}/exchange`, { currency, from: null, value: '3.5' }));
     if (amount) await ok(manager('PUT', `/api/plans/${id}/budget`, { from: null, to: { amount, currency } }));
   };
   await make('Small', '1000'); await make('Dollars', '1000', 'USD'); await make('Large', '9000'); await make('None');

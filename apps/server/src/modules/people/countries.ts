@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import { countryFields, type CountryView } from '@falcon/shared';
-import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
+import { applyChanges, columnsFor, outOfDate, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
@@ -42,9 +42,13 @@ export const deleteCountry = (db: Db, actor: Actor, id: string, usedElsewhere: (
   await audit(tx, actor, { record: 'country', recordId: id, label: country.name, action: 'delete' });
 });
 
-export const setCountry = (db: Db, actor: Actor, personIds: string[], countryId: string | null) => db.transaction().execute(async (tx) => {
+export const setCountry = (db: Db, actor: Actor, shown: { id: string; countryId: string | null }[], countryId: string | null) => db.transaction().execute(async (tx) => {
+  const personIds = [...new Set(shown.map((p) => p.id))];
   const people = await namesOf(tx, personIds);
   const to = countryId ? (await find(tx, countryId)).name : null;
+  const saved = new Map((await tx.selectFrom('person').select(['id', 'country_id']).where('id', 'in', personIds).execute()).map((p) => [p.id, p.country_id]));
+  const newer = shown.filter((p) => saved.get(p.id) !== p.countryId && saved.get(p.id) !== countryId);
+  if (newer.length) throw outOfDate([`the country of ${newer.length > 3 ? `${newer.length} people` : newer.map((p) => people.get(p.id)).join(' and ')}`]);
   await tx.updateTable('person').set({ country_id: countryId }).where('id', 'in', personIds).execute();
   await audit(tx, actor, ...personIds.map((id) => ({ record: 'person', recordId: id, label: people.get(id)!, action: 'change', changes: { country: to } })));
 });

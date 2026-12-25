@@ -4,7 +4,7 @@ import { useSearch } from '@tanstack/react-router';
 import { canAccess, hasPermission, type PeopleView, type PersonView } from '@falcon/shared';
 import { ApiFailure, api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
-import { Button, Dialog, Empty, Failed, Field, Form, Loading, saveChanges, useNotify, ExportButton } from '../components/ui.tsx';
+import { Button, Confirm, Dialog, Empty, Failed, Field, Form, Loading, saveChanges, useNotify, ExportButton } from '../components/ui.tsx';
 import { date } from '../format.ts';
 import { useAccess } from '../session.ts';
 import { countryField } from './Capacity.tsx';
@@ -41,7 +41,7 @@ export function People() {
               <td className="whitespace-nowrap">{p.startDate && p.endDate ? `${date(p.startDate)} to ${date(p.endDate)}` : p.startDate ? `From ${date(p.startDate)}` : p.endDate ? `Until ${date(p.endDate)}` : ''}</td>
               {contacts && <td>{p.contact?.email}{p.contact?.phone && <span className="block text-quiet">{p.contact.phone}</span>}</td>}
               <td>{p.hasLogin ? 'Yes' : <span className="text-quiet">No</span>}</td><td>{p.active ? 'Active' : <span className="text-quiet">Inactive</span>}</td>
-              {canWrite && <td className="num"><button type="button" className="text-slate underline underline-offset-3" aria-label={`Edit ${p.name}`} onClick={() => setOpen(p)}>Edit</button></td>}
+              {canWrite && <td className="num">{!p.erased && <button type="button" className="text-slate underline underline-offset-3" aria-label={`Edit ${p.name}`} onClick={() => setOpen(p)}>Edit</button>}</td>}
             </tr>))}</tbody></table></div>
       )}
       {open && <PersonDialog view={view.data} person={open === 'new' ? undefined : open} contacts={contacts} onClose={() => setOpen(undefined)} onDone={async (message) => { await refresh(); setOpen(undefined); notify({ message }); }} />}
@@ -51,6 +51,12 @@ export function People() {
 
 export function PersonDialog({ view, person: p, contacts, onClose, onDone }: { view: PeopleView; person?: PersonView; contacts: boolean; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const [twin, setTwin] = useState<string>();
+  const [removing, setRemoving] = useState<'delete' | 'erase'>();
+  const { superAdmin } = useAccess();
+  if (p && removing === 'delete') return <Confirm title={`Delete ${p.name}?`} action="Delete person" danger onClose={() => setRemoving(undefined)} run={async () => { await api('DELETE', `/people/${p.id}`); await onDone(`${p.name} deleted`); }}>For someone added by mistake. It works only while they have no assignments, leave, login or other records. If they have left, make them inactive instead.</Confirm>;
+  if (p && removing === 'erase') return <Confirm title={`Erase the personal details of ${p.name}?`} action="Erase for good" danger onClose={() => setRemoving(undefined)} run={async () => { await api('POST', `/people/${p.id}/erase`); await onDone('Personal details erased'); }}>
+    <p>This cannot be undone. Their name becomes “Former person” and a number everywhere, history included. Their contact details, employee ID, employer, location and leave notes are removed. Dates, cost and capacity stay as they are.</p>
+    <p className="mt-3">It does not reach their username, names typed into notes or as a plan’s manager or sponsor, or Excel files already downloaded. If someone else has the same name, a few history entries that could mean either of them stay. Safety copies on the server keep the old details until they are cleared out, but restoring one does not bring them back.</p></Confirm>;
   return (
     <Dialog title={p ? `Edit ${p.name}` : 'Add person'} onClose={onClose}>
       <Form submit={p ? 'Save person' : twin ? 'Add anyway' : 'Add person'} onCancel={onClose} action={async (v, data) => {
@@ -70,6 +76,7 @@ export function PersonDialog({ view, person: p, contacts, onClose, onDone }: { v
         </div>
         <datalist id="employers">{view.employers.map((e) => <option key={e} value={e} />)}</datalist><datalist id="locations">{view.locations.map((l) => <option key={l} value={l} />)}</datalist>
         {p && <label className="flex items-center gap-2"><input type="checkbox" name="active" defaultChecked={p.active} className="size-4 accent-(--slate)" />Active. Clear this when someone leaves; their history stays.</label>}
+        {p && <div className="flex flex-wrap gap-x-2 border-t border-line pt-3"><Button variant="danger" className="-ml-3.5" onClick={() => setRemoving('delete')}>Delete person</Button>{superAdmin && <Button variant="danger" onClick={() => setRemoving('erase')}>Erase personal details</Button>}</div>}
       </Form>
     </Dialog>
   );

@@ -77,7 +77,7 @@ export function Organisation() {
         </Form></Dialog>}
       {open?.kind === 'delete' && <Confirm title={`Delete ${open.unit.name}?`} action="Delete" danger onClose={close} run={async () => { await api('DELETE', `/organisation/units/${open.unit.id}`); await done(`${open.unit.name} deleted`); }}>This works only while nothing uses it.</Confirm>}
       {open?.kind === 'country' && <Dialog title={`Set the country for ${open.people.length === 1 ? open.people[0]!.name : plural(open.people.length, 'person', 'people')}`} description="Their capacity and leave are worked out again with its holidays and weekend, for past dates too. Closed PIs stay as they were." onClose={close}>
-        <Form submit="Set country" onCancel={close} action={async ({ countryId }) => { await api('POST', '/organisation/country', { personIds: open.people.map((p) => p.id), countryId }); await done('Country set'); }}>
+        <Form submit="Set country" onCancel={close} action={async ({ countryId }) => { await api('POST', '/organisation/country', { people: open.people.map(({ id, countryId: was }) => ({ id, countryId: was })), countryId }); await done('Country set'); }}>
           <Field label="Country" name="countryId" defaultValue={countries.find((c) => c.name === open.people[0]!.country)?.id ?? ''}><option value="">None, follows the standard calendar</option>{countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Field></Form></Dialog>}
       {open?.kind === 'place' && <PlaceDialog people={open.people} teams={teams} onClose={close} onDone={done} />}
     </main>
@@ -88,6 +88,8 @@ function RowMenuButton({ onAdd }: { onAdd: (kind: UnitKind) => void }) {
   return <div className="flex"><Button variant="quiet" className="px-2!" onClick={() => onAdd('team')}>Add team</Button><RowMenu label="Add another level" items={[{ label: 'Add area', run: () => onAdd('area') }, { label: 'Add portfolio', run: () => onAdd('portfolio') }]} /></div>;
 }
 
+/** The teams someone is shown in on a day. Their first teams also apply before that. */
+const teamsOn = (p: MemberView, day: string) => (p.sets.findLast((s) => s.startDate <= day) ?? p.sets[0])?.teams ?? [];
 function PlaceDialog({ people, teams, onClose, onDone }: { people: MemberView[]; teams: Unit[]; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const one = people.length === 1 ? people[0]! : undefined;
   const start = one?.current.map((t, key) => ({ key, teamId: t.teamId, share: String(t.share) })) ?? [];
@@ -97,7 +99,7 @@ function PlaceDialog({ people, teams, onClose, onDone }: { people: MemberView[];
   const sum = rows.filter((r) => r.teamId).reduce((n, r) => n + (Number(r.share) || 0), 0);
   return (
     <Dialog title={one ? `Change teams for ${one.name}` : `Change teams for ${plural(people.length, 'person', 'people')}`} description="This replaces the teams they are in, from the date you choose." onClose={onClose}>
-      <Form submit="Change teams" onCancel={onClose} action={async ({ startDate }) => { await api('POST', '/organisation/placements', { personIds: people.map((p) => p.id), startDate, teams: rows.filter((r) => r.teamId).map(({ teamId, share }) => ({ teamId, share })) }); await onDone('Teams changed'); }}>
+      <Form submit="Change teams" onCancel={onClose} action={async ({ startDate }) => { await api('POST', '/organisation/placements', { people: people.map((p) => ({ id: p.id, teams: teamsOn(p, startDate!).map(({ teamId, share }) => ({ teamId, share })) })), startDate, teams: rows.filter((r) => r.teamId).map(({ teamId, share }) => ({ teamId, share })) }); await onDone('Teams changed'); }}>
         <Field label="From" name="startDate" type="date" defaultValue={localToday()} hint={one && !one.sets.length ? 'Their first teams also apply to earlier dates.' : undefined} />
         <div className="grid gap-2">{rows.map((r) => <div key={r.key} className="grid grid-cols-[1fr_5rem_auto] items-end gap-2">
           <label className="grid gap-1 font-medium">Team<select className="control font-normal" value={r.teamId} onChange={(e) => set(r.key, { teamId: e.target.value })}><option value="">No team</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>

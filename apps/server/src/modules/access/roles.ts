@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import { CAPABILITY_NAMES, PAGES, PAGE_NAMES, PERMISSIONS, PERMISSION_NAMES, accessGroupFields, accessRoleFields, type AccessGroupView, type AccessRoleView, type Capability, type Level, type Page, type Permission, type RoleGrant } from '@falcon/shared';
-import { applyChanges, type Changes } from '../../changes.ts';
+import { applyChanges, sortedList, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
@@ -120,9 +120,7 @@ export const createGroup = (db: Db, actor: Actor, { name, roleIds }: z.output<ty
 export const updateGroup = (db: Db, actor: Actor, id: string, changes: Changes<string>) => db.transaction().execute(async (tx) => {
   const groups = await getGroups(tx), group = groups.find((g) => g.id === id);
   if (!group) throw notFound('group');
-  const sorted = (v: unknown) => (Array.isArray(v) ? [...new Set(v)].sort() : v);
-  const wanted = Object.fromEntries(Object.entries(changes).map(([f, c]) => [f, f === 'roleIds' && c ? { from: sorted(c.from), to: sorted(c.to) } : c]));
-  const { next, changed } = applyChanges(accessGroupFields, { name: group.name, roleIds: sorted(group.roleIds) }, wanted);
+  const { next, changed } = applyChanges(accessGroupFields, { name: group.name, roleIds: group.roleIds.toSorted() }, sortedList(changes, 'roleIds'));
   if (!changed.length) return;
   differs(groups, next.name, id);
   const log = { ...(changed.includes('name') && { name: { from: group.name, to: next.name } }), ...(changed.includes('roleIds') && { roles: { from: await roleNames(tx, group.roleIds), to: await roleNames(tx, next.roleIds) } }) };

@@ -16,8 +16,9 @@ export function Demand() {
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { periods, teams, available, demand, unlinked, plans, counted, from, to } = view.data;
+  const { periods, teams, available, demand, unlinked, plans, counted, included, deliveryTeams, from, to } = view.data;
   const short = teams.filter((t) => t.demand.some((d, i) => d - t.available[i]! > 0.005)).length;
+  const narrowed = !!(filter.only || filter.deliveryTeam);
   const toggle = (id: string) => { const next = new Set(shown); if (!next.delete(id)) next.add(id); setShown(next); };
   const figures = (have: number[], need: number[], name: string, strong = false) => have.map((h, i) => {
     const gap = h - need[i]!, bad = gap < -0.005;
@@ -29,14 +30,15 @@ export function Demand() {
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
         <div><h1>Demand against capacity</h1>
-          <p className="max-w-[110ch] text-quiet">Days needed by {plural(counted, filter.plan ? 'plan' : 'Committed plan')} out of the days each team has, {dateRange(from, to)}. {short > 0 && <strong className="font-semibold text-bad">{plural(short, 'team is', 'teams are')} short.</strong>}{view.data.shortened && <span className="text-warn"> {view.data.shortened}</span>}</p></div>
+          <p className="max-w-[110ch] text-quiet">Days needed by {filter.deliveryTeam ? plural(filter.deliveryTeam.length, 'chosen delivery team') : plural(counted, filter.plan ? 'plan' : 'Committed plan')} out of the days each team has, {dateRange(from, to)}. {narrowed && 'Other work the same teams do is left out. '}{short > 0 && <strong className="font-semibold text-bad">{plural(short, 'team is', 'teams are')} short.</strong>}{view.data.shortened && <span className="text-warn"> {view.data.shortened}</span>}</p></div>
         <ExportButton path={`/capacity/demand?${query}`} />
       </div>
       <div className="px-6 pt-3 pb-4"><FilterBar filter={filter} fields={[...periodFields(view.data.pis, view.data.by), ...unitFields(view.data.units, true), { key: 'show', label: 'Show', all: 'All teams', options: [{ value: 'short', label: 'Short of people' }] },
+        ...(included.length > 1 || filter.only ? [{ key: 'only', label: 'Plans', all: 'All that count', many: true, options: included.map((p) => ({ value: p.id, label: p.name })) }] : []), ...(deliveryTeams.length || filter.deliveryTeam ? [{ key: 'deliveryTeam', label: 'Delivery team', many: true, more: true, options: deliveryTeams.map((t) => ({ value: t.id, label: t.name })) }] : []),
         ...(plans.length ? [{ key: 'plan', label: 'Try adding a plan', all: 'Committed only', options: plans.map((p) => ({ value: p.id, label: p.name })) }] : [])]} /></div>
       {unlinked.length > 0 && <div className="border-t border-line bg-surface px-6 py-3"><strong className="font-semibold text-warn">{dayCount(unlinked.reduce((n, u) => n + u.days, 0))} days are not counted</strong>, because these delivery teams have no organisation team:{' '}
         {unlinked.map((u, i) => <Fragment key={`${u.planId} ${u.team}`}>{i > 0 && ', '}<Link to="/plans/$plan/teams" params={{ plan: u.planId }} className="text-slate underline underline-offset-3">{u.team} in {u.plan}</Link></Fragment>)}.</div>}
-      {!teams.length ? <div className="border-t border-line bg-surface px-6"><Empty title={filter.show || filter.team || filter.area || filter.portfolio ? 'Nothing matches these filters' : 'Nothing to compare yet'}>{filter.show === 'short' ? 'No team is short of people in this period.' : 'Put people in teams, then choose an organisation team for each delivery team in a plan.'}</Empty></div> : (
+      {!teams.length ? <div className="border-t border-line bg-surface px-6"><Empty title={filter.show || filter.team || filter.area || filter.portfolio || narrowed ? 'Nothing matches these filters' : 'Nothing to compare yet'}>{filter.show === 'short' ? 'No team is short of people in this period.' : narrowed ? (unlinked.length ? 'The chosen work has no organisation team to compare with. Follow the link above to choose one.' : 'The chosen work needs no days in this period.') : 'Put people in teams, then choose an organisation team for each delivery team in a plan.'}</Empty></div> : (
         <PeriodGrid label="Demand against capacity by period" first="Team and plan" periods={periods} stale={view.isPlaceholderData}>
           <tr><NameCell className="h-12 pl-6 font-semibold">All teams shown</NameCell>{figures(available, demand, 'all teams', true)}</tr>
           {teams.map((t) => { const open = shown.has(t.id); return <Fragment key={t.id}>

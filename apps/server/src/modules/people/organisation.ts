@@ -2,7 +2,7 @@ import { sql } from 'kysely';
 import type { z } from 'zod';
 import type { TeamShare } from '@falcon/engine';
 import { unitFields, type UnitKind, type UnitView, type newUnit, type placement } from '@falcon/shared';
-import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
+import { applyChanges, columnsFor, outOfDate, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
@@ -66,9 +66,13 @@ export const deleteUnit = (db: Db, actor: Actor, id: string, usedBy: (tx: Tx) =>
 });
 
 /** Puts everyone chosen in the same teams from one date on, or changes nobody. Later dates already planned stay. */
-export const placePeople = (db: Db, actor: Actor, { personIds, startDate, teams }: z.output<typeof placement>) => db.transaction().execute(async (tx) => {
+export const placePeople = (db: Db, actor: Actor, { people: shown, startDate, teams }: z.output<typeof placement>) => db.transaction().execute(async (tx) => {
+  const personIds = [...new Set(shown.map((p) => p.id))];
   const people = await namesOf(tx, personIds);
   const units = new Map((await getUnits(tx)).map((u) => [u.id, u.name]));
+  const now = await getPlacements(tx), key = (list: { teamId: string | null; share: number }[]) => list.flatMap((t) => (t.teamId ? [`${t.teamId} ${t.share}`] : [])).sort().join();
+  const newer = shown.filter((p) => { const saved = key(teamsOn(now.get(p.id), startDate)); return saved !== key(p.teams) && saved !== key(teams); });
+  if (newer.length) throw outOfDate([`the teams of ${newer.length > 3 ? `${newer.length} people` : newer.map((p) => people.get(p.id)).join(' and ')}`]);
   await tx.deleteFrom('team_allocation').where('person_id', 'in', personIds).where('start_date', '=', startDate).execute();
   const rows = personIds.flatMap((person_id) => (teams.length ? teams.map((t) => ({ person_id, start_date: startDate, team_id: t.teamId as string | null, share: t.share })) : [{ person_id, start_date: startDate, team_id: null, share: 100 }]));
   for (let i = 0; i < rows.length; i += 1000) await tx.insertInto('team_allocation').values(rows.slice(i, i + 1000)).execute();

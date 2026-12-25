@@ -70,3 +70,14 @@ export const deleteLeave = (db: Db, who: Booker, id: string) => db.transaction()
   const label = (await getPeople(tx)).find((p) => p.id === row.personId)!.name;
   await audit(tx, who.actor, { record: 'leave', recordId: id, label, action: 'delete', changes: { startDate: row.startDate, endDate: row.endDate } });
 });
+
+/** What Capacity holds about someone, in words, or nothing. */
+export async function usedInCapacity(tx: Tx, personId: string): Promise<string | undefined> {
+  const has = async (table: 'leave' | 'sprint_override' | 'pi_record') => !!(await tx.selectFrom(table).select('person_id').where('person_id', '=', personId).executeTakeFirst());
+  return (await has('leave')) ? 'leave' : (await has('sprint_override')) ? 'a change to their days in a sprint' : (await has('pi_record')) ? 'figures in a closed PI' : undefined;
+}
+/** Notes and reasons are free text that may say who someone is or why they were away. */
+export async function forgetInCapacity(tx: Tx, personId: string): Promise<void> {
+  await tx.updateTable('leave').set({ note: '' }).where('person_id', '=', personId).execute();
+  await tx.updateTable('sprint_override').set({ reason: 'Erased' }).where('person_id', '=', personId).execute();
+}

@@ -7,8 +7,9 @@ import { AppError, invalid } from './errors.ts';
 import { UnreadableFile, readExcel, writeExcel, type Sheet } from './excel.ts';
 import { audit, type Actor } from './modules/audit/index.ts';
 import { checkLeave, checkPis } from './modules/capacity/index.ts';
-import { checkOrganisation, getPersonNames } from './modules/people/index.ts';
+import { checkOrganisation, getPeople, getPersonNames } from './modules/people/index.ts';
 import { getPlanNames, runChecks } from './modules/plan/index.ts';
+import { eraseAgain } from './removal.ts';
 
 const FORMAT = 'Falcon backup 1';
 /** What a backup holds, in an order that respects links between tables. Each sheet is one table. */
@@ -18,7 +19,7 @@ export const BACKED_UP = {
   delivery_team: 'Teams', delivery_team_role: 'Team roles', project_line: 'Lines', line_team: 'Line teams', cost_item: 'Other costs', actual: 'Actuals', milestone: 'Milestones', resource_assignment: 'Assignments', plan_version: 'Versions', audit_entry: 'History',
 } as const;
 /** Left out on purpose: a spreadsheet must never be able to carry passwords or grant access. Safety copies on the server hold these. */
-export const NOT_BACKED_UP = ['user_account', 'session', 'sign_in_throttle', 'access_role', 'role_capability_level', 'role_page_level', 'role_permission', 'access_group', 'group_role', 'group_member', 'schema_migration'];
+export const NOT_BACKED_UP = ['user_account', 'session', 'sign_in_throttle', 'access_role', 'role_capability_level', 'role_page_level', 'role_permission', 'access_group', 'group_role', 'group_member', 'schema_migration', 'erasing'];
 type Name = keyof typeof BACKED_UP;
 const TABLES = Object.keys(BACKED_UP) as Name[];
 /** Shown beside an id so people can follow the sheet. Ignored when restoring. */
@@ -184,6 +185,7 @@ async function apply(db: Db, actor: Actor, source: Source, rehearse: boolean, ex
       if (expected !== undefined && latest !== expected) throw new AppError(409, { code: 'busy', message: 'Someone saved a change while the safety copy was being made, so nothing was restored. Try again.' });
       const count = async (t: string) => (await sql<{ n: number }>`select count(*) as n from ${sql.table(t)}`.execute(tx)).rows[0]!.n;
       const before = Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await count(t)] as const)));
+      const left = new Map((await getPeople(tx)).filter((p) => p.erased).map((p) => [p.id, p.endDate]));
       await sql`pragma defer_foreign_keys = on`.execute(tx);
       // Leave types start out filled, and nobody could book leave without them.
       const kept = (t: Name) => t === 'leave_type' && source.absent.includes(t);
@@ -202,8 +204,11 @@ async function apply(db: Db, actor: Actor, source: Source, rehearse: boolean, ex
       if (!source.rows.plan!.length) throw invalid('The Plans sheet has no plans. Falcon needs at least one.');
 
       const key = (r: Row) => JSON.stringify([r.at, r.username, r.record, r.record_id ?? null, r.action, r.label, r.changes]);
-      const known = new Set((await rawRows(tx, 'audit_entry', await columnsOf(tx, 'audit_entry'))).map(key));
-      const missing = source.rows.audit_entry!.filter((r) => !known.has(key(r)));
+      const present = await rawRows(tx, 'audit_entry', await columnsOf(tx, 'audit_entry')), known = new Set(present.map(key));
+      // Entries reworded by an erasure are here already, though the source still has the old words.
+      const event = (r: Row) => JSON.stringify([r.at, r.username, r.record, r.record_id ?? null, r.action]);
+      const reworded = new Set(present.filter((r) => /Former person \d|"erased"/.test(`${r.label}${r.changes}`)).map(event));
+      const missing = source.rows.audit_entry!.filter((r) => !known.has(key(r)) && !reworded.has(event(r)));
       for (const { id: _, ...row } of missing) await insert(tx, 'audit_entry', row);
 
       // Logins stay as they are, linked again to the same person where the source knows the link.
@@ -215,6 +220,7 @@ async function apply(db: Db, actor: Actor, source: Source, rehearse: boolean, ex
       await tx.updateTable('user_account').set({ person_id: null }).execute();
       for (const [id, person_id] of link) if (person_id && !taken.has(person_id)) { taken.add(person_id); await tx.updateTable('user_account').set({ person_id }).where('id', '=', id).execute(); }
 
+      await eraseAgain(tx, left);
       const broken = (await sql<{ table: Name; rowid: number; parent: Name }>`select "table", rowid, parent from pragma_foreign_key_check limit 20`.execute(tx)).rows;
       if (broken.length) {
         const problems = new Problems();

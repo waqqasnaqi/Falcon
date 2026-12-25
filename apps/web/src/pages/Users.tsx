@@ -74,14 +74,14 @@ export function Users() {
       {open?.kind === 'user' && <Dialog title={open.user ? `Change access for ${open.user.username}` : 'Add user'} {...(open.user && { description: 'Changes apply from their next click.' })} onClose={close}>
         <Form submit={open.user ? 'Save access' : 'Add user'} onCancel={close} action={async (v, data) => {
           const shared = { groupIds: data.getAll('groupIds'), personId: v.personId || null };
-          if (open.user) await api('PATCH', `/users/${open.user.id}`, { ...shared, active: data.has('active'), superAdmin: data.has('superAdmin') }); else await api('POST', '/users', { ...shared, username: v.username, password: v.password });
+          if (open.user) { const { active, superAdmin, groupIds, personId } = open.user; await saveChanges(`/users/${open.user.id}`, { active, superAdmin, groupIds, personId }, { ...shared, active: data.has('active'), superAdmin: data.has('superAdmin') }); } else await api('POST', '/users', { ...shared, username: v.username, password: v.password });
           await done(open.user ? 'Access saved' : `${v.username} added`);
         }}>
           {open.user ? <><label className="flex items-center gap-2"><input type="checkbox" name="active" defaultChecked={open.user.active} className="size-4 accent-(--slate)" />Active, can sign in</label>
             <label className="flex items-center gap-2"><input type="checkbox" name="superAdmin" defaultChecked={open.user.superAdmin} className="size-4 accent-(--slate)" />SuperAdmin, full access to everything</label></>
             : <><Field label="Username" name="username" autoComplete="off" /><Field label="Password" name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Share it privately; they can change it after signing in." /></>}
           <Field label="Person in the directory" name="personId" defaultValue={open.user?.personId ?? ''} hint="Optional. Links this login to one person.">
-            <option value="">Not linked</option>{people.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="">Not linked</option>{people.data?.filter((p) => p.active || p.id === open.user?.personId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Field>
           <Ticks legend="Groups" name="groupIds" options={groups} chosen={open.user?.groupIds ?? []} />
         </Form></Dialog>}

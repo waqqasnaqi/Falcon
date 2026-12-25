@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ITEM_UNITS, type CatalogueView, type CostGroupView, type CostItemView, type Explanation, type LineField, type LineFilter, type LineView, type PlanSummary } from '@falcon/shared';
-import { api, get, messageOf, toQuery } from '../api.ts';
+import { ApiFailure, api, get, messageOf, toQuery } from '../api.ts';
 import { date, money, moneyExact, number } from '../format.ts';
 import { groupOptions } from './costGroups.ts';
 import { EditCell } from './EditCell.tsx';
@@ -16,7 +16,13 @@ export function LinePanel({ line, plan, costGroups, canWrite, filter, onClose, r
   const [deleting, setDeleting] = useState(false);
   const catalogue = useQuery({ queryKey: ['catalogue', plan.id], queryFn: () => get<CatalogueView>(`/plans/${plan.id}/catalogue`), enabled: canWrite });
   const run = async (work: Promise<unknown>, done: string) => {
-    try { await work; await reload(); notify({ message: done }); return true; } catch (e) { notify({ message: messageOf(e), bad: true }); return false; }
+    try { await work; await reload(); notify({ message: done }); return true; } catch (e) {
+      // Shows the newer value, so it can be judged before trying again.
+      const newer = e instanceof ApiFailure && e.status === 409;
+      if (newer) await reload();
+      notify({ message: newer ? 'Someone else changed this first, so yours was not saved. Their value is shown now.' : messageOf(e), bad: true });
+      return false;
+    }
   };
   const base = `/plans/${plan.id}`;
   const groups = groupOptions(costGroups);
@@ -34,9 +40,9 @@ export function LinePanel({ line, plan, costGroups, canWrite, filter, onClose, r
           {line.teams.length ? (
             <table className="table"><thead><tr><th>Team</th><th className="pl-5! whitespace-nowrap">Allocation %</th><th>Cost</th>{groups.length > 0 && <th className="pl-5!">Cost group</th>}{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>{line.teams.map((t) => (
-                <tr key={t.id}><td>{t.teamName}</td><td className="w-28 py-0.5! align-middle!"><EditCell label={`Allocation of ${t.teamName}`} value={number(t.allocation)} disabled={!canWrite} onSave={(to) => run(api('PATCH', `${base}/assignments/${t.id}`, { allocation: to }), 'Allocation changed')} /></td>
-                  <td>{canWrite ? <label className="flex items-center gap-2 whitespace-nowrap"><input type="checkbox" className="size-4 accent-(--slate)" checked={!t.costExcluded} onChange={(e) => run(api('PATCH', `${base}/assignments/${t.id}`, { costExcluded: !e.target.checked }), e.target.checked ? 'Included in cost' : 'Excluded from cost')} />Include</label> : t.costExcluded ? 'Excluded' : 'Included'}</td>
-                  {groups.length > 0 && <td className="w-40 py-0.5! align-middle!"><EditCell label={`Cost group of ${t.teamName}`} options={[{ value: '', label: 'Same as the line' }, ...groups]} value={t.costGroupId ?? ''} disabled={!canWrite} onSave={(to) => run(api('PATCH', `${base}/assignments/${t.id}`, { costGroupId: to }), 'Cost group changed')} /></td>}
+                <tr key={t.id}><td>{t.teamName}</td><td className="w-28 py-0.5! align-middle!"><EditCell label={`Allocation of ${t.teamName}`} value={number(t.allocation)} disabled={!canWrite} onSave={(to) => run(api('PATCH', `${base}/assignments/${t.id}`, { changes: { allocation: { from: t.allocation, to } } }), 'Allocation changed')} /></td>
+                  <td>{canWrite ? <label className="flex items-center gap-2 whitespace-nowrap"><input type="checkbox" className="size-4 accent-(--slate)" checked={!t.costExcluded} onChange={(e) => run(api('PATCH', `${base}/assignments/${t.id}`, { changes: { costExcluded: { from: t.costExcluded, to: !e.target.checked } } }), e.target.checked ? 'Included in cost' : 'Excluded from cost')} />Include</label> : t.costExcluded ? 'Excluded' : 'Included'}</td>
+                  {groups.length > 0 && <td className="w-40 py-0.5! align-middle!"><EditCell label={`Cost group of ${t.teamName}`} options={[{ value: '', label: 'Same as the line' }, ...groups]} value={t.costGroupId ?? ''} disabled={!canWrite} onSave={(to) => run(api('PATCH', `${base}/assignments/${t.id}`, { changes: { costGroupId: { from: t.costGroupId ?? '', to } } }), 'Cost group changed')} /></td>}
                   {canWrite && <td className="num"><button type="button" className="text-bad underline underline-offset-3" aria-label={`Remove ${t.teamName}`} onClick={() => run(api('DELETE', `${base}/assignments/${t.id}`), `${t.teamName} removed`)}>Remove</button></td>}
                 </tr>
               ))}</tbody></table>

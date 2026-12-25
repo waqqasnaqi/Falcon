@@ -269,7 +269,52 @@ try {
     await maya.getByRole('button', { name: /^Cards/ }).click();
     await maya.getByRole('link', { name: 'Payments 2027' }).waitFor();
     await accessible(maya, 'demand');
+    // Counting only one delivery team keeps its demand.
+    await press(maya, 'More filters');
+    await maya.getByRole('button', { name: /^Delivery team/ }).click();
+    await maya.getByRole('menuitemcheckbox', { name: 'Squad in Payments 2027' }).click();
+    await maya.keyboard.press('Escape');
+    await maya.getByText('Other work the same teams do is left out').waitFor();
+    await maya.getByRole('button', { name: /^Cards/ }).waitFor();
+    await accessible(maya, 'demand-team');
     assert.deepEqual(cara.problems, []);
+  });
+  await step('refuse a stale save, delete a mistake and erase someone', async () => {
+    const save = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m, ...(b && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }) })).json(), [method, path, body]);
+    await admin.goto(`${URL_}/users`);
+    await menu(admin, 'Actions for sam', 'Change access');
+    const sam = (await save(admin, 'GET', '/users')).users.find((u) => u.username === 'sam');
+    await save(admin, 'PATCH', `/users/${sam.id}`, { changes: { groupIds: { from: sam.groupIds, to: [] } } });
+    await admin.getByRole('dialog').getByLabel('Plan viewers').check();
+    await press(admin, 'Save access');
+    await admin.getByRole('dialog').getByText(/changed/).first().waitFor();
+    await accessible(admin, 'stale-access');
+    await press(admin, 'Cancel');
+    await save(admin, 'PATCH', `/users/${sam.id}`, { changes: { groupIds: { from: [], to: sam.groupIds } } });
+
+    await admin.goto(`${URL_}/people`);
+    const dialog = admin.getByRole('dialog'), add = async (name) => { await press(admin, 'Add person'); await fill(admin, { Name: name, Employer: 'Umbrella' }); await dialog.getByRole('button', { name: 'Add person' }).click(); await press(admin, `Edit ${name}`); };
+    await add('Typed Twice');
+    await press(admin, 'Delete person');
+    await accessible(admin, 'delete-person');
+    await press(admin, 'Delete person');
+    await admin.getByText('Typed Twice deleted').waitFor();
+    await add('Greta Vance');
+    await press(admin, 'Erase personal details');
+    await press(admin, 'Erase for good');
+    await admin.getByText(/Greta Vance is still active/).waitFor();
+    await press(admin, 'Cancel');
+    await fill(admin, { 'End date': '2027-06-30' });
+    await dialog.getByLabel(/^Active/).uncheck();
+    await press(admin, 'Save person');
+    await press(admin, 'Edit Greta Vance');
+    await press(admin, 'Erase personal details');
+    await accessible(admin, 'erase-person');
+    await press(admin, 'Erase for good');
+    await admin.getByRole('cell', { name: 'Former person 1' }).waitFor();
+    await admin.goto(`${URL_}/history`);
+    await admin.getByText('had personal details erased').first().waitFor();
+    assert(!(await admin.locator('main').innerText()).includes('Greta'), 'History still names someone who was erased');
   });
   await step('book leave, and keep its type and note private', async () => {
     await admin.goto(`${URL_}/users`);

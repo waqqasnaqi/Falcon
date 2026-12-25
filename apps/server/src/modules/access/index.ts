@@ -1,12 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { sql } from 'kysely';
-import { LEVELS, PAGES, PERMISSIONS, resolveAccess, type Access, type Capability, type Level, type OwnAccessView, type Page, type Permission, type RoleGrant, type UserFilter, type UsersView, type userChange } from '@falcon/shared';
-import type { z } from 'zod';
+import { LEVELS, PAGES, PERMISSIONS, resolveAccess, type Access, type Capability, type Level, type OwnAccessView, type Page, type Permission, type RoleGrant, type UserFilter, type UsersView, userFields } from '@falcon/shared';
+import { applyChanges, sortedList, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
-import { getPersonNames } from '../people/index.ts';
+import { findPerson, getPersonNames } from '../people/index.ts';
 import { getGroups, getRoles } from './roles.ts';
 
 export * from './roles.ts';
@@ -160,11 +160,13 @@ export async function ownAccess(db: Db, user: SignedInUser): Promise<OwnAccessVi
   };
 }
 const personName = async (db: Db | Tx, id: string | null) => (id ? (await getPersonNames(db)).find((p) => p.id === id)?.name ?? null : null);
+const mustBeKnown = async (tx: Tx, personId: string | null) => { if (personId && (await findPerson(tx, personId)).erased) throw invalid('The personal details of this person were erased, so a login cannot say who they are', { personId: 'Choose someone else' }); };
 const groupNames = async (tx: Tx, ids: string[]) => (await getGroups(tx)).filter((g) => ids.includes(g.id)).map((g) => g.name).join(', ');
 
 export async function createUser(db: Db, actor: Actor, input: { username: string; password: string; groupIds: string[]; personId: string | null }): Promise<string> {
   const password_hash = await hash(input.password);
   return db.transaction().execute(async (tx) => {
+    await mustBeKnown(tx, input.personId);
     const { id } = await tx.insertInto('user_account').values({ username: input.username, password_hash, person_id: input.personId }).returning('id').executeTakeFirstOrThrow();
     if (input.groupIds.length) await tx.insertInto('group_member').values(input.groupIds.map((group_id) => ({ group_id, user_id: id }))).execute();
     await audit(tx, actor, { record: 'user', recordId: id, label: input.username, action: 'create', changes: { groups: await groupNames(tx, input.groupIds), person: await personName(tx, input.personId) } });
@@ -172,28 +174,32 @@ export async function createUser(db: Db, actor: Actor, input: { username: string
   });
 }
 
-export async function changeUser(db: Db, actor: Actor, id: string, change: z.output<typeof userChange>): Promise<void> {
+/** Someone else may have taken access away since this was opened, so every field says what it was. */
+export async function changeUser(db: Db, actor: Actor, id: string, changes: Changes<string>): Promise<void> {
   await db.transaction().execute(async (tx) => {
     const user = await tx.selectFrom('user_account').selectAll().where('id', '=', id).executeTakeFirst();
     if (!user) throw notFound('user');
-    const next = { active: change.active ?? user.active, super_admin: change.superAdmin ?? user.super_admin, person_id: change.personId === undefined ? user.person_id : change.personId };
-    if (user.active && user.super_admin && !(next.active && next.super_admin)) {
+    const before = (await tx.selectFrom('group_member').select('group_id').where('user_id', '=', id).execute()).map((m) => m.group_id).sort();
+    const saved = { active: user.active, superAdmin: user.super_admin, groupIds: before, personId: user.person_id };
+    const { next, changed } = applyChanges(userFields, saved, sortedList(changes, 'groupIds'));
+    if (!changed.length) return;
+    if (changed.includes('personId')) await mustBeKnown(tx, next.personId);
+    if (user.active && user.super_admin && !(next.active && next.superAdmin)) {
       const other = await tx.selectFrom('user_account').select('id').where('active', '=', true).where('super_admin', '=', true).where('id', '!=', id).executeTakeFirst();
       if (!other) throw invalid('This is the last active SuperAdmin. Appoint another one first.');
     }
-    const before = (await tx.selectFrom('group_member').select('group_id').where('user_id', '=', id).execute()).map((m) => m.group_id), after = change.groupIds ?? before;
-    const was = { active: user.active, superAdmin: user.super_admin, groups: await groupNames(tx, before), person: await personName(tx, user.person_id) };
-    const is = { active: next.active, superAdmin: next.super_admin, groups: await groupNames(tx, after), person: await personName(tx, next.person_id) };
-    const log = Object.fromEntries((Object.keys(is) as (keyof typeof is)[]).filter((k) => was[k] !== is[k]).map((k) => [k, { from: was[k], to: is[k] }]));
-    if (!Object.keys(log).length) return;
-    await tx.updateTable('user_account').set(next).where('id', '=', id).execute();
+    const inWords = async (v: typeof saved) => ({ active: v.active, superAdmin: v.superAdmin, groups: await groupNames(tx, v.groupIds), person: await personName(tx, v.personId) });
+    const was = await inWords(saved), is = await inWords(next);
+    await tx.updateTable('user_account').set({ active: next.active, super_admin: next.superAdmin, person_id: next.personId }).where('id', '=', id).execute();
     if (!next.active) await tx.deleteFrom('session').where('user_id', '=', id).execute();
-    if (change.groupIds) {
+    if (changed.includes('groupIds')) {
       await tx.deleteFrom('group_member').where('user_id', '=', id).execute();
-      if (change.groupIds.length) await tx.insertInto('group_member').values([...new Set(change.groupIds)].map((group_id) => ({ group_id, user_id: id }))).execute();
+      if (next.groupIds.length) await tx.insertInto('group_member').values([...new Set(next.groupIds)].map((group_id) => ({ group_id, user_id: id }))).execute();
     }
-    await audit(tx, actor, { record: 'user', recordId: id, label: user.username, action: 'change', changes: log });
+    await audit(tx, actor, { record: 'user', recordId: id, label: user.username, action: 'change', changes: Object.fromEntries((Object.keys(is) as (keyof typeof is)[]).filter((k) => was[k] !== is[k]).map((k) => [k, { from: was[k], to: is[k] }])) });
   });
 }
 
+export const loginOf = (tx: Tx, personId: string) => tx.selectFrom('user_account').select(['username', 'active']).where('person_id', '=', personId).executeTakeFirst();
+export const unlinkPerson = (tx: Tx, personId: string) => tx.updateTable('user_account').set({ person_id: null }).where('person_id', '=', personId).execute();
 export const peopleWithLogin = async (db: Db) => (await db.selectFrom('user_account').select('person_id').where('person_id', 'is not', null).execute()).map((u) => u.person_id!);

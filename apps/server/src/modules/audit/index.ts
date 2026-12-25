@@ -14,6 +14,37 @@ export async function audit(tx: Tx, actor: Actor, ...entries: Change[]): Promise
   }))).execute();
 }
 
+/**
+ * Replaces the name of someone being erased. Entries tied to them by id always change. Others are found by the name itself,
+ * unless a namesake is still in the directory, because their history must stay theirs.
+ */
+export async function redact(tx: Tx, { id, ids, name, namesakes, to }: { id: string; ids: string[]; name: string; /** Names that belong to someone else too. */ namesakes: ReadonlySet<string>; to: string }): Promise<void> {
+  const rows = await tx.selectFrom('audit_entry').select(['id', 'record', 'record_id', 'label', 'changes']).execute();
+  const own = new Set(ids), names = new Set([name]);
+  // Names they had before are in the history of their own record.
+  for (const r of rows) if (r.record === 'person' && r.record_id === id) for (const v of [r.changes.name].flatMap((n) => (n && typeof n === 'object' ? Object.values(n) : [n]))) if (typeof v === 'string' && v) names.add(v);
+  await tx.insertInto('erasing').values({ person_id: id }).execute();
+  for (const r of rows) {
+    const mine = own.has(r.record_id ?? ''), known = [...names].filter((n) => mine || !namesakes.has(n.toLowerCase()));
+    const swap = (v: unknown): unknown => (typeof v === 'string' ? (known.includes(v) ? to : v) : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v);
+    const start = PERSON_LABELS.includes(r.record) ? known.find((n) => r.label === n || r.label.startsWith(`${n} as `) || r.label.startsWith(`${n}, `)) : undefined;
+    const label = start ? to + r.label.slice(start.length) : r.label;
+    const changes = Object.fromEntries(Object.entries(r.changes).flatMap(([k, v]) => {
+      if (r.record_id === id && r.record === 'person' && ['name', 'employeeId', 'employer', 'location'].includes(k)) return v ? [[k, 'erased']] : [];
+      if (r.record === 'capacity override' && start && k === 'reason') return [[k, 'erased']];
+      return [[k, ['person', 'owner'].includes(k) ? swap(v) : v]];
+    }));
+    if (label !== r.label || JSON.stringify(changes) !== JSON.stringify(r.changes)) await tx.updateTable('audit_entry').set({ label, changes: JSON.stringify(changes) }).where('id', '=', r.id).execute();
+  }
+  await tx.deleteFrom('erasing').execute();
+}
+const ERASE = 'erase personal details';
+/** Everyone ever erased, with the name they were given. Read from history, because a restore can bring the person back but never removes history. */
+export const erasures = (tx: Tx) => tx.selectFrom('audit_entry').select(['record_id as id', 'label as name']).where('record', '=', 'person').where('action', '=', ERASE).execute();
+export const recordErasure = (tx: Tx, actor: Actor, id: string, name: string) => audit(tx, actor, { record: 'person', recordId: id, label: name, action: ERASE });
+/** Records whose label starts with a person's name. */
+const PERSON_LABELS = ['person', 'person assignment', 'team allocation', 'leave', 'capacity override'];
+
 /** Records whose detail is money. It travels in `costs`, which the guard hides without permission. */
 const MONEY_RECORDS = ['rate', 'exchange rate', 'other cost', 'budget', 'actual'];
 

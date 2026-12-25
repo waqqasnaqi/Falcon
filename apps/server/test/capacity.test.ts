@@ -9,7 +9,12 @@ const ok = async (r: ReturnType<Client>) => { const x = await r; expect(x.body?.
 const no = async (r: ReturnType<Client>, status = 422) => { const x = await r; expect(x.status, JSON.stringify(x.body)).toBe(status); return x.body.message as string; };
 const person = async (name = `Person ${++n}`, extra: object = {}) => (await ok(s.admin('POST', '/api/people', { name, typeId, ...extra }))).id as string;
 const unit = async (kind: string, name: string, parentId: string | null = null) => (await ok(manager('POST', '/api/organisation/units', { kind, name, parentId }))).id as string;
-const place = (personIds: string[], startDate: string, teams: object[], c = manager) => c('POST', '/api/organisation/placements', { personIds, startDate, teams });
+/** Sends what the page would: the teams each person is shown in on that date. */
+const place = async (personIds: string[], startDate: string, teams: object[], c = manager) => {
+  const shown = new Map<string, any>((await ok(manager('GET', '/api/organisation'))).people.map((p: any) => [p.id, p]));
+  const teamsOn = (id: string) => { const sets = shown.get(id)?.sets ?? []; return ((sets.findLast((x: any) => x.startDate <= startDate) ?? sets[0])?.teams ?? []).map(({ teamId, share }: any) => ({ teamId, share })); };
+  return c('POST', '/api/organisation/placements', { people: personIds.map((id) => ({ id, teams: teamsOn(id) })), startDate, teams });
+};
 const days = async (query: string, c = manager) => ok(c('GET', `/api/capacity/days?${query}`));
 const leave = (body: object, c = manager) => c('POST', '/api/leave', { typeId: types['Annual leave'], ...body });
 const people = (rows: any[]): any[] => rows.flatMap((r) => (r.kind === 'person' ? [r] : people(r.children)));
@@ -20,7 +25,7 @@ beforeAll(async () => {
   types = Object.fromEntries((await ok(manager('GET', '/api/capacity/settings'))).types.map((t: any) => [t.name, t.id]));
   [me, colleague] = [await person('Maryam'), await person('Omar')];
   const account = (await ok(s.admin('GET', '/api/users'))).users.find((u: any) => u.username === 'user2');
-  await ok(s.admin('PATCH', `/api/users/${account.id}`, { personId: me }));
+  await ok(s.admin('PATCH', `/api/users/${account.id}`, { changes: { personId: { from: null, to: me } } }));
 });
 afterAll(() => s.close());
 
@@ -182,12 +187,19 @@ it('sets what Committed plans need against what teams have', async () => {
   await ok(planner('PATCH', `/api/plans/${p.plan}/teams/${p.team}`, { changes: { organisationTeamId: { from: team, to: null } } }));
   expect((await demand()).unlinked).toMatchObject([{ team: 'Squad', days: 33 }]);
   await no(member('GET', '/api/capacity/demand'), 403);
+  // Narrowed to chosen plans and delivery teams, on the page and in Excel.
+  const narrow = async (query: string) => { const v = await demand(query); return [v.counted, v.unlinked.map((u: any) => u.team)]; };
+  const other = '00000000-0000-4000-8000-000000000000';
+  expect(await narrow(`only=${p.plan}&deliveryTeam=${p.team}`)).toEqual([1, ['Squad']]);
+  expect([await narrow(`only=${other}`), await narrow(`deliveryTeam=${other}`)]).toEqual([[0, []], [1, []]]);
+  expect((await demand(`only=${other}`)).teams).toEqual([]);
+  expect((await demand()).deliveryTeams).toEqual([{ id: p.team, name: 'Squad in Payments' }]);
   const viewer = await s.member('Plan viewers');
   expect((await ok(viewer('GET', `/api/plans/${p.plan}/catalogue`))).organisationTeams).toEqual([]);
 });
 it('gives each country its own holidays and weekend, and leaves everyone else as they were', async () => {
   const country = (body: object, c = manager) => c('POST', '/api/capacity/countries', body);
-  const set = (personIds: string[], countryId: string | null, c = manager) => c('POST', '/api/organisation/country', { personIds, countryId });
+  const set = async (ids: string[], countryId: string | null, c = manager) => { const shown = new Map<string, any>((await ok(manager('GET', '/api/organisation'))).people.map((p: any) => [p.id, p.countryId])); return c('POST', '/api/organisation/country', { people: ids.map((id) => ({ id, countryId: shown.get(id) ?? null })), countryId }); };
   await ok(manager('POST', '/api/capacity/holidays', { lines: '2031-09-23, Shared holiday' }));
   const { id: india } = await ok(country({ name: 'India', weekend: [6, 7] }));
   const { id: egypt } = await ok(country({ name: 'Egypt', weekend: [5, 6], copyFrom: 'standard' }));

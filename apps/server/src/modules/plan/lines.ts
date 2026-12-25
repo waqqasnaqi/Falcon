@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import type { z } from 'zod';
-import { lineFields, type LineField, type LineFilter, type bulkChange, type lineTeamChange, type newLine, type newLineTeam } from '@falcon/shared';
-import { applyChanges, columnsFor, type Changes } from '../../changes.ts';
+import { lineFields, lineTeamFields, type LineField, type LineFilter, type bulkChange, type newLine, type newLineTeam } from '@falcon/shared';
+import { applyChanges, columnsFor, outOfDate, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import type { Actor } from '../audit/index.ts';
@@ -44,10 +44,15 @@ export const updateLine = (db: Db, actor: Actor, planId: string, lineId: string,
 });
 
 /** Changes every chosen line or none of them. Teams and other costs with their own cost group keep it. */
-export const changeLines = (db: Db, actor: Actor, planId: string, { ids, startDate, endDate, costGroupId }: z.output<typeof bulkChange>) => changePlan(db, actor, planId, async (tx, plan) => {
-  const unique = [...new Set(ids)];
+export const changeLines = (db: Db, actor: Actor, planId: string, { lines, startDate, endDate, costGroupId }: z.output<typeof bulkChange>) => changePlan(db, actor, planId, async (tx, plan) => {
+  const shown = new Map(lines.map((l) => [l.id, l])), unique = [...shown.keys()];
   const rows = await tx.selectFrom('project_line').selectAll().where('plan_id', '=', planId).where('id', 'in', unique).execute();
   if (rows.length !== unique.length) throw notFound('line');
+  const newer = rows.filter((r) => {
+    const was = shown.get(r.id)!, differs = (to: unknown, saved: unknown, from: unknown) => to !== undefined && saved !== from && saved !== to;
+    return differs(startDate, r.start_date, was.startDate) || differs(endDate, r.end_date, was.endDate) || differs(costGroupId, r.cost_group_id, was.costGroupId);
+  });
+  if (newer.length) throw outOfDate(newer.map((r) => r.name));
   const entries = [];
   for (const row of rows) {
     const next = { startDate: startDate ?? row.start_date, endDate: endDate ?? row.end_date, costGroupId: costGroupId === undefined ? row.cost_group_id : costGroupId };
@@ -95,13 +100,16 @@ export const assignTeam = (db: Db, actor: Actor, planId: string, lineId: string,
   const { id } = await tx.insertInto('line_team').values({ plan_id: planId, line_id: lineId, team_id: input.teamId, allocation: input.allocation }).returning('id').executeTakeFirstOrThrow();
   return { entries: [{ record: 'team assignment', recordId: id, label: (await describe(tx, planId, id)).label, action: 'create', changes: { allocation: input.allocation } }], result: id };
 });
-export const updateAssignment = (db: Db, actor: Actor, planId: string, id: string, input: z.output<typeof lineTeamChange>) => changePlan(db, actor, planId, async (tx) => {
+export const updateAssignment = (db: Db, actor: Actor, planId: string, id: string, changes: Changes<string>) => changePlan(db, actor, planId, async (tx) => {
   const row = await describe(tx, planId, id);
-  const next = { allocation: input.allocation ?? Number(row.allocation), cost_excluded: input.costExcluded ?? row.cost_excluded, cost_group_id: input.costGroupId === undefined ? row.cost_group_id : input.costGroupId };
-  const group = next.cost_group_id !== row.cost_group_id ? await groupChange(tx, planId, row.cost_group_id, next.cost_group_id) : {};
-  await tx.updateTable('line_team').set(next).where('id', '=', id).execute();
-  const log = { ...(next.allocation !== Number(row.allocation) && { allocation: { from: row.allocation, to: next.allocation } }), ...(next.cost_excluded !== row.cost_excluded && { costExcluded: { from: row.cost_excluded, to: next.cost_excluded } }), ...group };
-  return { entries: Object.keys(log).length ? [{ record: 'team assignment', recordId: id, label: row.label, action: 'change', changes: log }] : [], result: undefined };
+  // 50, "50" and "50.0" are the same allocation.
+  const plain = (v: unknown) => (v === '' || v === null || Number.isNaN(Number(v)) ? v : Number(v)), c = changes.allocation;
+  const { next, changed, log } = applyChanges(lineTeamFields, { allocation: Number(row.allocation), costExcluded: row.cost_excluded, costGroupId: row.cost_group_id }, c ? { ...changes, allocation: { from: plain(c.from), to: plain(c.to) } } : changes);
+  if (!changed.length) return { entries: [], result: undefined };
+  const { costGroupId: moved, ...rest } = log;
+  const group = moved ? await groupChange(tx, planId, row.cost_group_id, next.costGroupId) : {};
+  await tx.updateTable('line_team').set({ allocation: next.allocation, cost_excluded: next.costExcluded, cost_group_id: next.costGroupId }).where('id', '=', id).execute();
+  return { entries: [{ record: 'team assignment', recordId: id, label: row.label, action: 'change', changes: { ...rest, ...group } }], result: undefined };
 });
 export const unassignTeam = (db: Db, actor: Actor, planId: string, id: string) => changePlan(db, actor, planId, async (tx) => {
   const { label } = await describe(tx, planId, id);

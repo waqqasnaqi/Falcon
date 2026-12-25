@@ -2,7 +2,7 @@
 
 Plans, staffing and cost for delivery teams. The requirements are in `docs/falcon-rebuild-brief.md` and the design in `docs/falcon-architecture.md`.
 
-Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, roles and groups, a history of every change, workspace settings, Excel exports from every page, and backup and restore.
+Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, roles and groups, a history of every change, workspace settings, Excel exports from every page, backup and restore, and erasing a former colleague's personal details on request.
 
 ## Run it
 
@@ -96,7 +96,9 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 - Change a plan only through `changePlan`. It checks, audits and updates the revision together.
 - A new table that belongs to a plan must also be saved in versions and copies. See `modules/plan/snapshot.ts`.
 - A new table must also be added to `BACKED_UP` or `NOT_BACKED_UP` in `backup.ts`, and a new page to `exports.ts`. A test fails if a table is forgotten.
-- Never write contact details, or the type or note of someone's leave, to the audit history: it cannot be edited or erased.
+- Never write contact details, or the type or note of someone's leave, to the audit history: only names can be erased from it.
+- A new place that stores someone's name or free text about them must be cleared in `removal.ts`, and must stop `removePerson`. `removal.test.ts` searches every table for traces.
+- A save must say what it replaces: use `applyChanges`, or `outOfDate` when it covers several records.
 - A plan's working days come from `getPlanCalendar`, never from `plan_holiday` directly: most plans follow a Capacity calendar. Changing one must call `CalendarChanged`, so plans that follow it get a new revision.
 - A person's holidays and weekend come from `calendarsOf(settings)(person.countryId)`. Never use the standard calendar for a person directly.
 - Every capacity figure comes from `getCapacity`, day by day. Add up its days rather than working a figure out another way, or totals stop agreeing.

@@ -56,11 +56,11 @@ describe('plans', () => {
     const p = await referencePlan(manager);
     const toUsd = () => manager('PATCH', `/api/plans/${p.plan}`, { changes: { currency: { from: 'AED', to: 'USD' } } });
     expect((await toUsd()).body.message).toBe('Add an exchange rate for USD first');
-    await ok(manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', value: '4' }));
+    await ok(manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', from: null, value: '4' }));
     await ok(toUsd());
     expect((await project(p.plan)).costs.total).toBe('6875.00');
     expect((await manager('DELETE', `/api/plans/${p.plan}/exchange/AED`)).body.message).toMatch(/Some rates are in AED/);
-    expect((await manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', value: '0' })).status).toBe(422);
+    expect((await manager('PUT', `/api/plans/${p.plan}/exchange`, { currency: 'USD', from: null, value: '0' })).status).toBe(422);
   });
   it('viewers cannot commit, duplicate or delete', async () => {
     const p = await referencePlan(manager);
@@ -84,16 +84,16 @@ describe('lines', () => {
     expect(view.lines.map((l: any) => l.name).sort()).toEqual(['Card rails', 'Card rails (copy)']);
     expect(view.costs.total).toBe('55000.00');
     const assignment = view.lines[0].teams[0].id;
-    await ok(manager('PATCH', `/api/plans/${p.plan}/assignments/${assignment}`, { allocation: 100 }));
+    await ok(manager('PATCH', `/api/plans/${p.plan}/assignments/${assignment}`, { changes: { allocation: { from: '50', to: '100' } } }));
     expect((await project(p.plan)).costs.total).toBe('82500.00');
-    await ok(manager('PATCH', `/api/plans/${p.plan}/assignments/${assignment}`, { costExcluded: true }));
+    await ok(manager('PATCH', `/api/plans/${p.plan}/assignments/${assignment}`, { changes: { costExcluded: { from: false, to: true } } }));
     view = await project(p.plan);
     expect(view.costs.total).toBe('27500.00');
   });
   it('moves all chosen lines or none', async () => {
     const p = await referencePlan(manager);
     const { id: late } = await ok(manager('POST', `/api/plans/${p.plan}/lines`, { name: 'Late', workstream: 'Build', startDate: '2027-10-01', endDate: '2027-11-30' }));
-    const move = (body: object) => manager('POST', `/api/plans/${p.plan}/lines/change`, { ids: [p.line, late], ...body });
+    const move = (body: object) => manager('POST', `/api/plans/${p.plan}/lines/change`, { lines: [{ id: p.line, startDate: '2027-04-01', endDate: '2027-04-30', costGroupId: null }, { id: late, startDate: '2027-10-01', endDate: '2027-11-30', costGroupId: null }], ...body });
     expect((await move({ endDate: '2027-06-30' })).body.message).toMatch(/^Late: .*No lines were changed/);
     expect((await project(p.plan)).lines.map((l: any) => l.endDate)).toEqual(['2027-04-30', '2027-11-30']);
     expect(await ok(move({ startDate: '2027-03-01', endDate: '2027-06-30' }))).toEqual({ changed: 2 });

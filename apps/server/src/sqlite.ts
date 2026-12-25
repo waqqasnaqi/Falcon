@@ -27,9 +27,10 @@ function open(file: string): DatabaseSync {
   db.function('new_id', () => randomUUID());
   db.function('fold', { deterministic: true }, (v) => (typeof v === 'string' ? v.toLowerCase() : v));
   // Exclusive: one Falcon per file, which also lets the write-ahead log work without shared memory.
+  // Secure delete: what is removed is overwritten, so an erased name is not left in unused parts of the file.
   // Full: each save waits until it is physically on the disk, so a power cut cannot undo something shown as saved.
   try {
-    db.exec('pragma locking_mode = exclusive; pragma journal_mode = wal; pragma synchronous = full; pragma foreign_keys = on; begin immediate; commit');
+    db.exec('pragma locking_mode = exclusive; pragma journal_mode = wal; pragma synchronous = full; pragma secure_delete = on; pragma foreign_keys = on; begin immediate; commit');
   } catch (error) {
     db.close();
     if ((error as { errcode?: number }).errcode === 5) throw new Error(`Another Falcon is already using ${file}. Stop it first.`, { cause: error });

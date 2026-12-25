@@ -204,7 +204,7 @@ export const explainCapacity = (db: Db, q: CapacityQuestion, directory: boolean)
 export const demandView = (db: Db, filter: DemandFilter, today: string): Promise<DemandView> => snapshot(db, async (tx) => {
   const all = await getPlanNames(tx), committed = new Set((await getPlanNames(tx, { committed: true })).map((p) => p.id));
   const plans = [];
-  for (const plan of all.filter((p) => committed.has(p.id) || p.id === filter.plan)) plans.push({ plan, settings: await getPlanCalendar(tx, plan.id) });
+  for (const plan of all.filter((p) => (committed.has(p.id) || p.id === filter.plan) && (!filter.only || filter.only.includes(p.id)))) plans.push({ plan, settings: await getPlanCalendar(tx, plan.id) });
   const { units, everyone, view } = await rangeOf(tx, filter, today, plans.map((p) => p.settings.weekend));
   const { periods, from, to } = view, empty = () => periods.map(() => 0);
   const scope = scopeOf(units, filter), byId = new Map(units.map((u) => [u.id, u]));
@@ -213,13 +213,16 @@ export const demandView = (db: Db, filter: DemandFilter, today: string): Promise
     const column = columnOf(periods);
     for (const d of days) { const i = column(d.day); if (i >= 0) for (const t of d.teams) if (t.teamId) { if (!supply.has(t.teamId)) supply.set(t.teamId, empty()); supply.get(t.teamId)![i]! += available(d) * (t.share / 100); } }
   }
+  const deliveryTeams: DemandView['deliveryTeams'] = [], narrowed = !!(filter.only || filter.deliveryTeam);
   const sources = new Map<string, DemandRow['sources']>(), unlinked: DemandView['unlinked'] = [];
   for (const { plan, settings } of plans) {
     const [catalogue, lines] = [await getCatalogue(tx, plan.id), await getLines(tx, plan.id)];
+    deliveryTeams.push(...catalogue.teams.map((t) => ({ id: t.id, name: `${t.name} in ${plan.name}` })));
     if (!periods.length) continue;
     const calendar = new WorkCalendar(toDay(from), toDay(to), settings.weekend, settings.holidays);
     const working = lines.filter((l) => l.status !== 'Cancelled');
     for (const team of catalogue.teams) {
+      if (filter.deliveryTeam && !filter.deliveryTeam.includes(team.id)) continue;
       const size = team.roles.reduce((n, r) => n + Number(r.quantity), 0);
       const share = working.map((l) => ({ from: toDay(l.startDate), to: toDay(l.endDate), size: size * (l.teams.filter((t) => t.teamId === team.id).reduce((n, t) => n + Number(t.allocation), 0) / 100) })).filter((l) => l.size);
       const demand = periods.map((p) => share.reduce((n, l) => n + calendar.count(Math.max(l.from, toDay(p.from)), Math.min(l.to, toDay(p.to))) * l.size, 0));
@@ -230,11 +233,11 @@ export const demandView = (db: Db, filter: DemandFilter, today: string): Promise
     }
   }
   const add = (lists: number[][]) => lists.reduce((sum, l) => sum.map((v, i) => v + l[i]!), empty()).map(round);
-  const teams = units.filter((u) => u.kind === 'team' && (!scope || scope.has(u.id)) && (supply.has(u.id) || sources.has(u.id))).map((u): DemandRow => {
+  const teams = units.filter((u) => u.kind === 'team' && (!scope || scope.has(u.id)) && (sources.get(u.id)?.length || (!narrowed && (supply.has(u.id) || sources.has(u.id))))).map((u): DemandRow => {
     const [have, need] = [(supply.get(u.id) ?? empty()).map(round), add((sources.get(u.id) ?? []).map((s) => s.demand))];
     return { id: u.id, name: u.name, area: byId.get(u.parentId ?? '')?.name ?? '', available: have, demand: need, total: { available: round(have.reduce((a, b) => a + b, 0)), demand: round(need.reduce((a, b) => a + b, 0)) }, sources: sources.get(u.id) ?? [] };
   }).filter((t) => filter.show !== 'short' || t.demand.some((d, i) => d - t.available[i]! > 0.005));
-  return { ...view, teams, available: add(teams.map((t) => t.available)), demand: add(teams.map((t) => t.demand)), unlinked, plans: all.filter((p) => !committed.has(p.id)), counted: committed.size + (filter.plan && !committed.has(filter.plan) && all.some((p) => p.id === filter.plan) ? 1 : 0) };
+  return { ...view, teams, available: add(teams.map((t) => t.available)), demand: add(teams.map((t) => t.demand)), unlinked, plans: all.filter((p) => !committed.has(p.id)), counted: plans.length, included: all.filter((p) => committed.has(p.id) || p.id === filter.plan), deliveryTeams };
 });
 
 // Organisation --------------------------------------------------------------------
@@ -243,7 +246,7 @@ export const organisationView = (db: Db, filter: OrganisationFilter, today: stri
   const byId = new Map(units.map((u) => [u.id, u])), countries = await countryChoices(tx), countryNames = new Map(countries.map((c) => [c.id, c.name]));
   const chosen = new Set(everyone.filter((p) => includes(p.name, filter.q) && fromCountry(p, filter) && (!filter.type || filter.type.includes(p.typeId)) && (!directory || !filter.location || filter.location.includes(p.location))).map((p) => p.id));
   const named = (shares: { teamId: string | null; share: number }[]) => shares.flatMap((s) => (s.teamId ? [{ teamId: s.teamId, name: byId.get(s.teamId)!.name, share: s.share }] : []));
-  const people = everyone.map((p) => ({ id: p.id, name: p.name, type: p.type, included: p.inCapacity, country: countryNames.get(p.countryId ?? '') ?? '', current: named(teamsOn(placements.get(p.id), today)), sets: (placements.get(p.id) ?? []).map((s) => ({ startDate: s.from, teams: named(s.shares) })) }));
+  const people = everyone.map((p) => ({ id: p.id, name: p.name, type: p.type, included: p.inCapacity, country: countryNames.get(p.countryId ?? '') ?? '', countryId: p.countryId, current: named(teamsOn(placements.get(p.id), today)), sets: (placements.get(p.id) ?? []).map((s) => ({ startDate: s.from, teams: named(s.shares) })) }));
   const inTeam = Map.groupBy(people.flatMap((p) => p.current.map((t) => ({ team: t.teamId, id: p.id }))), (x) => x.team);
   const members = (id: string): Set<string> => new Set([...(inTeam.get(id) ?? []).map((x) => x.id), ...units.filter((u) => u.parentId === id).flatMap((u) => [...members(u.id)])]);
   return {

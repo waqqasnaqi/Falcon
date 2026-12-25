@@ -69,3 +69,11 @@ export async function listMilestones(db: Db | Tx, planId: string, filter: Milest
   const owners = new Set(owned.map((o) => o.owner_id));
   return { plan, total: owned.length, lines, owners: everyone.filter((p) => owners.has(p.id)).map(({ id, name }) => ({ id, name })), milestones: rows.map((m) => ({ ...m, overdue: Boolean(m.overdue), ownerName: names.get(m.ownerId ?? '') ?? null })) };
 }
+
+/** What in a plan or a saved version names this person, in words, or nothing. Restoring that version would otherwise fail. */
+export async function planNaming(tx: Tx, personId: string): Promise<string | undefined> {
+  const owned = await tx.selectFrom('milestone').select('name').where('owner_id', '=', personId).executeTakeFirst();
+  if (owned) return `the milestone ${owned.name}`;
+  const version = await tx.selectFrom('plan_version').innerJoin('plan', 'plan.id', 'plan_version.plan_id').select(['plan_version.name', 'plan.name as plan']).where(sql<boolean>`instr(plan_version.snapshot, ${personId}) > 0`).executeTakeFirst();
+  return version && `a place in the saved version ${version.name} of ${version.plan}`;
+}

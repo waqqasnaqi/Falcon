@@ -21,7 +21,8 @@ export interface Schema {
   plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp; sponsor: Generated<string>; manager: Generated<string>; department: Generated<string>; notes: Generated<string>; own_calendar: Generated<boolean>; country_id: string | null };
   plan_holiday: { plan_id: string; date: string; name: string };
   worker_type: { id: Id; name: string };
-  person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp; in_capacity: Generated<boolean>; country_id: string | null };
+  person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp; in_capacity: Generated<boolean>; erased: Generated<boolean>; country_id: string | null };
+  erasing: { person_id: string };
   milestone: { id: Id; plan_id: string; name: string; target_date: string; status: Generated<string>; owner_id: string | null; notes: Generated<string>; line_id: string | null };
   resource_assignment: { id: Id; plan_id: string; person_id: string; team_id: string; role_id: string; start_date: string; end_date: string; allocation: ColumnType<string, string | number, string | number> };
   plan_version: { id: Id; plan_id: string; name: string; created_at: Timestamp; created_by: string; revision: number; line_count: number; snapshot: ColumnType<unknown, string, never> };
@@ -46,7 +47,7 @@ export interface Schema {
   sprint: { id: Id; pi_id: string; name: string; start_date: string; end_date: string; active_capacity: ColumnType<string | null, string | number | null, string | number | null> };
   sprint_override: { sprint_id: string; person_id: string; allocation: ColumnType<string | null, string | number | null, string | number | null>; adjustment: ColumnType<string | null, string | number | null, string | number | null>; reason: string };
   pi_record: { pi_id: string; person_id: string; days: ColumnType<unknown, string, string> };
-  audit_entry: { id: Generated<number>; at: Timestamp; user_id: string | null; username: string; plan_id: string | null; record: string; record_id: string | null; action: string; label: Generated<string>; changes: ColumnType<Record<string, unknown>, string, never> };
+  audit_entry: { id: Generated<number>; at: Timestamp; user_id: string | null; username: string; plan_id: string | null; record: string; record_id: string | null; action: string; label: Generated<string>; changes: ColumnType<Record<string, unknown>, string, string> };
 }
 export type Db = Kysely<Schema>;
 export type Tx = Transaction<Schema>;

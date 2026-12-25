@@ -79,7 +79,7 @@ describe('groups and roles', () => {
     expect((await s.admin('POST', '/api/roles', { ...role, name: 'MILESTONE KEEPER' })).status).toBe(422);
     expect((await s.admin('POST', '/api/roles', { ...role, name: 'Bad', capabilities: { plan: 'owner' } })).status).toBe(422);
     expect((await s.admin('POST', '/api/groups', { name: 'Ghosts', roleIds: [crypto.randomUUID()] })).status).toBe(404);
-    await ok(s.admin('PATCH', `/api/users/${userId}`, { groupIds: [] }));
+    await ok(s.admin('PATCH', `/api/users/${userId}`, { changes: { groupIds: { from: [groupId], to: [] } } }));
     await ok(s.admin('DELETE', `/api/groups/${groupId}`)); await ok(s.admin('DELETE', `/api/roles/${roleId}`));
   });
   it('is only for SuperAdmins', async () => {
