@@ -2,14 +2,16 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
+import { fiscalYearBounds, periodsIn, toDay, toIso, type Grouping, type Period } from '@falcon/engine';
 import type { DatePreset, DatesView } from '@falcon/shared';
 import { get } from '../api.ts';
-import { dateRange } from '../format.ts';
+import { date, dateRange, daysIn, monthName } from '../format.ts';
 import { Button } from './ui.tsx';
 
+interface Whole { startDate: string; endDate: string }
 type Option = string | { value: string; label: string };
 export type Filter = Record<string, string | string[] | undefined>;
-export interface FilterField { key: string; label: string; /** `dates` offers named ranges, or a first and last date. */ type?: 'search' | 'number' | 'date' | 'dates'; options?: readonly Option[]; /** Takes several values, and shows what matches any of them. */ many?: boolean; all?: string; /** Kept behind "More filters" until used. */ more?: boolean; /** Changes the view rather than what is included, so clearing filters leaves it. */ view?: boolean; /** Months to choose from, on pages that work in whole months. */ months?: { value: string; label: string }[] }
+export interface FilterField { key: string; label: string; /** `dates` offers named ranges, or a first and last date. */ type?: 'search' | 'number' | 'date' | 'dates'; options?: readonly Option[]; /** Takes several values, and shows what matches any of them. */ many?: boolean; all?: string; /** Kept behind "More filters" until used. */ more?: boolean; /** Changes the view rather than what is included, so clearing filters leaves it. */ view?: boolean; /** Dates are chosen by financial year, quarter or month of this plan. */ plan?: Whole }
 const DATE_KEYS = ['dates', 'from', 'to'];
 const NAMES: Record<DatePreset, string> = { today: 'Today', 'this-month': 'This month', 'last-month': 'Last month', 'next-month': 'Next month', 'this-quarter': 'This quarter', 'last-quarter': 'Last quarter', 'next-quarter': 'Next quarter', 'this-year': 'This financial year', sprint: 'Current sprint', pi: 'Current PI' };
 /** What the named date ranges mean today, and when the financial year starts. */
@@ -38,7 +40,8 @@ export function FilterBar({ filter, fields, keep = [] }: { filter: Filter; field
       <Button className="sm:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>{active ? `Filters (${active})` : 'Filters'}</Button>
       <div className={`flex-wrap items-end gap-2 max-sm:w-full max-sm:grid-cols-2 sm:flex ${open ? 'max-sm:grid' : 'max-sm:hidden'}`}>
       {fields.filter((f) => !f.more || expanded).map((f) => (
-        f.type === 'dates' ? <Dates key={f.key} field={f} preset={one('dates')} from={one('from')} to={one('to')} onChange={set} />
+        f.plan ? <PlanDates key={f.key} label={f.label} plan={f.plan} preset={one('dates') as DatePreset | undefined} from={one('from')} to={one('to')} onChange={set} />
+          : f.type === 'dates' ? <Dates key={f.key} field={f} preset={one('dates')} from={one('from')} to={one('to')} onChange={set} />
           : f.options && f.many ? <Several key={f.key} field={f} value={[filter[f.key] ?? []].flat()} onChange={(v) => set({ [f.key]: v })} />
           : <label key={f.key} className="grid gap-1 text-[13px] text-quiet">{f.label}
             {f.options ? (
@@ -80,19 +83,18 @@ function Several({ field: { label, options = [], all = 'All' }, value, onChange 
 }
 
 /** Named ranges first, because most questions are about this quarter or next month. Exact dates are one choice away. */
-function Dates({ field: { label, all = 'Any', months }, preset, from, to, onChange }: { field: FilterField; preset: string | undefined; from: string | undefined; to: string | undefined; onChange: (change: Filter) => void }) {
+function Dates({ field: { label, all = 'Any' }, preset, from, to, onChange }: { field: FilterField; preset: string | undefined; from: string | undefined; to: string | undefined; onChange: (change: Filter) => void }) {
   const ranges = useDates()?.ranges ?? [];
   const [custom, setCustom] = useState(false);
   const exact = custom || !!from || !!to, value = exact ? 'custom' : preset ?? '';
   // Clearing the filters elsewhere also puts this back, but emptying one date does not take the boxes away.
   useEffect(() => { if (preset) setCustom(false); }, [preset]);
   const choose = (next: string) => {
-    if (next === 'custom') { const now = ranges.find((r) => r.key === preset); setCustom(true); onChange({ dates: '', ...(now && { from: months ? now.from.slice(0, 7) : now.from, to: months ? now.to.slice(0, 7) : now.to }) }); }
+    if (next === 'custom') { const now = ranges.find((r) => r.key === preset); setCustom(true); onChange({ dates: '', ...(now && { from: now.from, to: now.to }) }); }
     else { setCustom(false); onChange({ dates: next, from: '', to: '' }); }
   };
   const end = (key: 'from' | 'to', name: string, v: string | undefined) => <label className="grid gap-1 text-[13px] text-quiet">{name}
-    {months ? <select className="control w-32! max-sm:w-full!" value={v ?? ''} onChange={(e) => { setCustom(true); onChange({ [key]: e.target.value }); }}><option value="">{key === 'from' ? 'Plan start' : 'Plan end'}</option>{months.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>
-      : <DateInput label={name} value={v} onChange={(x) => { setCustom(true); onChange({ [key]: x }); }} />}</label>;
+    <DateInput label={name} value={v} onChange={(x) => { setCustom(true); onChange({ [key]: x }); }} /></label>;
   return <>
     <label className="grid gap-1 text-[13px] text-quiet">{label}
       <select className="control w-44! max-sm:w-full!" value={value} onChange={(e) => choose(e.target.value)}>
@@ -102,6 +104,41 @@ function Dates({ field: { label, all = 'Any', months }, preset, from, to, onChan
         <option value="custom">Choose dates</option>
       </select></label>
     {exact && <>{end('from', 'From', from)}{end('to', 'To', to)}</>}
+  </>;
+}
+
+/** A plan is read by financial year. Choosing one offers its quarters and months beside it. */
+function PlanDates({ label, plan, preset, from, to, onChange }: { label: string; plan: Whole; preset: DatePreset | undefined; from: string | undefined; to: string | undefined; onChange: (change: Filter) => void }) {
+  const dates = useDates();
+  if (!dates) return <label className="grid gap-1 text-[13px] text-quiet">{label}<select disabled className="control w-36! max-sm:w-full!"><option>{preset || from || to ? 'Loading' : 'Whole plan'}</option></select></label>;
+  const { startMonth } = dates, bounds = (day: string) => fiscalYearBounds(toDay(day), startMonth);
+  const [first, last] = [toIso(bounds(plan.startDate).first), toIso(bounds(plan.endDate).last)];
+  const meets = (p: { from: string; to: string }) => p.to >= plan.startDate && p.from <= plan.endDate;
+  const split = (by: Grouping) => periodsIn(first, last, by, startMonth).filter(meets);
+  const years = split('year'), quarters = split('quarter'), months = split('month');
+  // Pages that work in whole months keep only the month in the address.
+  const start = from?.length === 7 ? `${from}-01` : from, end = to?.length === 7 ? `${to}-${daysIn(to)}` : to;
+  const same = (p: Period) => p.from === start && p.to === end;
+  const part = [...quarters, ...months].find(same), year = years.find((y) => same(y) || (part && part.from >= y.from && part.to <= y.to));
+  const now = dates.ranges.filter((r) => r.key === preset || (['this-month', 'this-quarter', 'this-year'].includes(r.key) && meets(r)));
+  const other = start || end ? (start && end ? dateRange(start, end) : start ? `From ${date(start)}` : `Until ${date(end!)}`) : undefined;
+  const choose = (p?: Period) => onChange({ dates: '', from: p?.from, to: p?.to });
+  const inYear = (p: Period) => !!year && p.from >= year.from && p.to <= year.to;
+  return <>
+    <label className="grid gap-1 text-[13px] text-quiet">{label}
+      <select className="control w-36! max-sm:w-full!" value={other ? year?.key ?? 'other' : preset ?? ''} onChange={(e) => { const y = years.find((x) => x.key === e.target.value); if (y) choose(y); else onChange({ dates: e.target.value, from: '', to: '' }); }}>
+        <option value="">Whole plan</option>
+        {other && !year && <option value="other">{other}</option>}
+        <optgroup label="Financial years">{years.map((y) => <option key={y.key} value={y.key}>{y.label}</option>)}</optgroup>
+        {now.length > 0 && <optgroup label="Now">{now.map((r) => <option key={r.key} value={r.key}>{NAMES[r.key]}, {dateRange(r.from, r.to)}</option>)}</optgroup>}
+        {preset && !now.some((r) => r.key === preset) && <option value={preset}>{NAMES[preset]}, none today</option>}
+      </select></label>
+    {year && <label className="grid gap-1 text-[13px] text-quiet">Quarter or month
+      <select className="control w-40! max-sm:w-full!" value={part?.key ?? ''} onChange={(e) => choose([...quarters, ...months].find((p) => p.key === e.target.value) ?? year)}>
+        <option value="">Whole year</option>
+        <optgroup label="Quarters">{quarters.filter(inYear).map((q) => <option key={q.key} value={q.key}>{q.label}, {monthName(q.from.slice(0, 7))} to {monthName(q.to.slice(0, 7))}</option>)}</optgroup>
+        <optgroup label="Months">{months.filter(inYear).map((m) => <option key={m.key} value={m.key}>{monthName(m.key, 'long')} {m.key.slice(0, 4)}</option>)}</optgroup>
+      </select></label>}
   </>;
 }
 

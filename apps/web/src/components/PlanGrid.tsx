@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Link } from '@tanstack/react-router';
 import { Popover as P } from 'radix-ui';
-import { LINE_STATUSES, type LineField, type LineView, type ProjectView } from '@falcon/shared';
+import { periodsIn, type Period } from '@falcon/engine';
+import { LINE_STATUSES, type Costs, type LineField, type LineView, type ProjectView } from '@falcon/shared';
 import { api } from '../api.ts';
 import { date, dateRange, daysIn, localToday, money, moneyExact, monthName, number, plural } from '../format.ts';
-import { arrow, dayAt, daysBetween, lengthOf, mondays, pull, usualDates, xOf, type Dates, type Grip, type MonthEdge } from '../timeline.ts';
+import { arrow, dayAt, daysBetween, lengthOf, partOf, pull, usualDates, xOf, type Dates, type Edge, type Grip } from '../timeline.ts';
 import { Dependencies, type DependencyTools } from './Dependencies.tsx';
 import { EditCell } from './EditCell.tsx';
 import { RowMenu, StatusDot, statusColour, type MenuItem } from './ui.tsx';
@@ -19,17 +20,25 @@ export interface GridActions extends DependencyTools {
   open: (id: string) => void;
   menu: (line: LineView) => MenuItem[];
 }
-export interface GridView { columns: 'all' | 'timeline'; zoom: 'months' | 'weeks' }
+export interface GridView { columns: 'all' | 'timeline'; /** Quarters and years are those of the financial year. */ by: 'month' | 'quarter' | 'year' }
 interface Props { data: ProjectView; canWrite: boolean; act: GridActions; stale: boolean; view: GridView; /** New lines can be typed in. Off while filters hide part of the plan. */ adding: boolean; chosen: ReadonlySet<string>; setChosen: (ids: ReadonlySet<string>) => void }
 
 type Row = { kind: 'group'; name: string; lines: LineView[]; closed: boolean } | { kind: 'line'; line: LineView } | { kind: 'add'; stream: string } | { kind: 'stream' };
 /** What the pointer is doing: pulling a bar, drawing a link, or drawing the dates of a new line. */
 type Drag = { kind: 'bar'; id: string; dates: Dates; x: number; y: number; /** Let go, and waiting for an answer. */ asking?: boolean } | { kind: 'link'; id: string; x: number; y: number } | { kind: 'draw'; stream: string; dates: Dates; x: number; y: number };
 
-const ROW = 40, SMALL = 4, ZOOM = { months: 80, weeks: 300 };
+const ROW = 40, SMALL = 4;
+/** Wider columns for longer periods, so a part of a year does not look as long as a whole one. */
+const WIDTH = { month: { each: 80, least: 80 }, quarter: { each: 42, least: 90 }, year: { each: 15, least: 104 } };
+const monthsIn = (p: Period) => (Number(p.to.slice(0, 4)) - Number(p.from.slice(0, 4))) * 12 + Number(p.to.slice(5, 7)) - Number(p.from.slice(5, 7)) + 1;
+/** What was spent in one column. Amounts are kept by month. */
+const costIn = (costs: Costs | undefined, p: Period) => {
+  const amounts = Object.entries(costs?.months ?? {}).filter(([m]) => m >= p.from.slice(0, 7) && m <= p.to.slice(0, 7)).map(([, v]) => v);
+  return amounts.length > 1 ? String(amounts.reduce((sum, v) => sum + Number(v), 0)) : amounts[0];
+};
 
 export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, setChosen }: Props) {
-  const { months, lines, costs, plan } = data;
+  const { months, startMonth, lines, costs, plan } = data;
   const scroller = useRef<HTMLDivElement>(null), table = useRef<HTMLTableElement>(null);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   /** Workstreams typed in here that have no lines yet. */
@@ -48,28 +57,29 @@ export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, set
     ]), ...(adding ? [{ kind: 'stream' } as const] : [])];
   }, [lines, fresh, closed, adding]);
   const place = useMemo(() => new Map(rows.flatMap((r, i) => (r.kind === 'line' ? [[r.line.id, i] as const] : []))), [rows]);
-  const peak = useMemo(() => Math.max(1, ...lines.flatMap((l) => Object.values(l.costs?.months ?? {}).map(Number))), [lines]);
+  const periods = useMemo(() => (months.length ? periodsIn(`${months[0]}-01`, `${months.at(-1)}-${daysIn(months.at(-1)!)}`, view.by, startMonth) : []), [months, view.by, startMonth]);
+  const peak = useMemo(() => Math.max(1, ...lines.flatMap((l) => periods.map((p) => Number(costIn(l.costs, p) ?? 0)))), [lines, periods]);
   const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 10 });
   const items = virtual.getVirtualItems();
   const before = items[0]?.start ?? 0, after = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
 
-  // The months are measured rather than assumed, because the browser widens them to fill the page.
-  const [edges, setEdges] = useState<MonthEdge[]>([]), [head, setHead] = useState(0);
-  const measure = () => [...table.current!.querySelectorAll<HTMLElement>('th[data-month]')].map((th) => ({ month: th.dataset.month!, left: th.offsetLeft, width: th.offsetWidth }));
+  // The columns are measured rather than assumed. They share the space that the table leaves, so only the timeline stretches.
+  const [edges, setEdges] = useState<Edge[]>([]), [head, setHead] = useState(0), [room, setRoom] = useState(0);
+  const measure = () => [...table.current!.querySelectorAll<HTMLElement>('th[data-period]')].map((th) => ({ from: th.dataset.from!, to: th.dataset.to!, left: th.offsetLeft, width: th.offsetWidth }));
   useLayoutEffect(() => {
-    const read = () => { const next = measure(); setEdges((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next)); setHead(table.current!.tHead!.offsetHeight); };
+    const read = () => { const next = measure(); setEdges((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next)); setHead(table.current!.tHead!.offsetHeight); setRoom(scroller.current!.clientWidth - (next[0]?.left ?? 0)); };
     read();
     const watch = new ResizeObserver(read);
-    watch.observe(table.current!);
+    watch.observe(table.current!); watch.observe(scroller.current!);
     return () => watch.disconnect();
-  }, [months, view.zoom, view.columns, !!costs]);
+  }, [periods, view.columns, !!costs]);
   // Changing how much is shown keeps today, or the start of the plan, in sight.
   const shownBefore = useRef(view);
   useLayoutEffect(() => {
-    if (shownBefore.current.zoom === view.zoom && shownBefore.current.columns === view.columns) return;
+    if (shownBefore.current.by === view.by && shownBefore.current.columns === view.columns) return;
     shownBefore.current = view;
     const name = table.current!.querySelector<HTMLElement>('thead th')!.offsetWidth;
-    scroller.current!.scrollLeft = view.zoom === 'weeks' || !all ? Math.max(0, xOf(measure(), today) - name - 160) : 0;
+    scroller.current!.scrollLeft = !all ? Math.max(0, xOf(measure(), today) - name - 160) : 0;
   }, [view, all, today]);
 
   const choose = (ids: string[], on: boolean) => { const next = new Set(chosen); for (const id of ids) on ? next.add(id) : next.delete(id); setChosen(next); };
@@ -117,25 +127,33 @@ export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, set
   };
 
   const shownLine = (l: LineView): LineView => (drag?.kind === 'bar' && drag.id === l.id ? { ...l, ...drag.dates } : l);
-  const width = 1 + (all ? 5 + (costs ? 1 : 0) : 0) + months.length;
+  const width = 1 + (all ? 5 + (costs ? 1 : 0) : 0) + periods.length;
   const top = 'sticky top-0 z-20 border-b border-line bg-surface px-2 py-1.5 text-left align-bottom font-medium text-quiet';
   const foot = 'sticky bottom-0 z-20 h-10 border-t border-line bg-surface px-2 text-right font-semibold';
   const name = 'sticky left-0 z-10 w-(--name) max-w-(--name) border-b border-line pl-6 text-left max-sm:pl-3';
-  const month = view.zoom === 'weeks' ? 'min-w-[300px]' : 'min-w-20';
+  const widths = useMemo(() => {
+    const usual = periods.map((p) => Math.max(WIDTH[view.by].least, monthsIn(p) * WIDTH[view.by].each)), total = usual.reduce((a, b) => a + b, 0);
+    if (total >= room) return usual;
+    const wider = usual.map((w) => Math.floor((w * room) / total));
+    return wider.map((w, i) => (i ? w : w + room - wider.reduce((a, b) => a + b, 0)));
+  }, [periods, view.by, room]);
   return (
-    <div ref={scroller} tabIndex={0} role="region" aria-label="Project plan by month" onPointerDown={onPointerDown} className={`relative min-h-0 flex-1 overflow-auto border-t border-line bg-surface ${stale ? 'opacity-60' : ''} ${drag ? 'select-none' : ''}`}>
-      <table ref={table} aria-rowcount={rows.length + 1} className="relative w-max min-w-full border-separate border-spacing-0">
-        <colgroup><col style={{ width: 'var(--name)' }} />{all && <><col style={{ width: 126 }} /><col style={{ width: 106 }} /><col style={{ width: 106 }} /><col style={{ width: 136 }} /><col style={{ width: 92 }} />{costs && <col style={{ width: 104 }} />}</>}{months.map((m) => <col key={m} style={{ width: ZOOM[view.zoom] }} />)}</colgroup>
+    <div ref={scroller} tabIndex={0} role="region" aria-label={`Project plan by ${view.by}`} onPointerDown={onPointerDown} className={`relative min-h-0 flex-1 overflow-auto border-t border-line bg-surface ${stale ? 'opacity-60' : ''} ${drag ? 'select-none' : ''}`}>
+      <table ref={table} aria-rowcount={rows.length + 1} className="relative w-max border-separate border-spacing-0">
+        <colgroup><col style={{ width: 'var(--name)' }} />{all && <><col style={{ width: 126 }} /><col style={{ width: 106 }} /><col style={{ width: 106 }} /><col style={{ width: 136 }} /><col style={{ width: 92 }} />{costs && <col style={{ width: 104 }} />}</>}{periods.map((p, i) => <col key={p.key} style={{ width: widths[i] }} />)}</colgroup>
         <thead>
           <tr>
             <th className={`${top} left-0 z-30! pl-6! max-sm:pl-3!`}>Line</th>
             {all && <><th className={top}>Status</th><th className={top}>Start</th><th className={top}>End</th><th className={top}>Starts after</th><th className={top}>Teams</th>{costs && <th className={`${top} text-right!`}>Total {plan.currency}</th>}</>}
-            {months.map((m, i) => (
-              <th key={m} data-month={m} className={`${top} ${month} border-l`}>
-                {view.zoom === 'weeks' ? <><span className="block">{monthName(m)} {m.slice(0, 4)}</span><span aria-hidden className="relative block h-[18px] text-[12px] font-normal">{mondays(m).map((d) => <span key={d} className="absolute" style={{ left: `calc(${((d - 1) / daysIn(m)) * 100}% - 4px)` }}>{d}</span>)}</span></>
-                  : <><span className="block text-[12px] font-normal">{i === 0 || m.endsWith('-01') ? m.slice(0, 4) : '\u00a0'}</span>{monthName(m)}</>}
-              </th>
-            ))}
+            {periods.map((p, i) => {
+              const newYear = i === 0 || p.from.slice(5, 7) === String(startMonth).padStart(2, '0'), names = `${monthName(p.from.slice(0, 7))} to ${monthName(p.to.slice(0, 7))}`;
+              return (
+                <th key={p.key} data-period={p.key} data-from={p.from} data-to={p.to} title={dateRange(p.from, p.to)} style={{ minWidth: widths[i] }} className={`${top} border-l whitespace-nowrap`}>
+                  <span className="block text-[12px] font-normal">{view.by === 'year' ? names : newYear ? periodsIn(p.from, p.to, 'year', startMonth)[0]!.label : '\u00a0'}</span>
+                  {view.by === 'month' ? monthName(p.key) : view.by === 'year' ? p.label : <>{p.label} <span className="text-[12px] font-normal">{names}</span></>}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -156,7 +174,7 @@ export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, set
               setClosed((c) => new Set([...c].filter((x) => x !== known)));
               focusNew(known);
             }} />;
-            if (row.kind === 'add') return <NewRow key={`a-${row.stream}`} stream={row.stream} name={name} all={all} extra={costs ? 3 : 2} months={months} plan={plan}
+            if (row.kind === 'add') return <NewRow key={`a-${row.stream}`} stream={row.stream} name={name} all={all} extra={costs ? 3 : 2} periods={periods} plan={plan}
               dates={drag?.kind === 'draw' && drag.stream === row.stream ? drag.dates : draft?.stream === row.stream ? draft.dates : undefined} usual={usual}
               setDates={(dates) => setDraft(dates && { stream: row.stream, dates })} add={act.add} />;
             const line = shownLine(row.line), pulled = line !== row.line;
@@ -174,7 +192,7 @@ export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, set
                   <td className="border-b border-line px-1"><TeamsCell line={row.line} canWrite={canWrite} teams={data.teams} act={act} /></td>
                   {line.costs && <td className="border-b border-line px-2 text-right font-medium" title={moneyExact(line.costs.total)}>{money(line.costs.total)}</td>}
                 </>}
-                {months.map((m) => <MonthCell key={m} month={m} line={line} peak={peak} today={today} pulled={pulled} live={live} wide={view.zoom === 'weeks'} />)}
+                {periods.map((p, i) => <PeriodCell key={p.key} period={p} final={i === periods.length - 1} line={line} peak={peak} today={today} pulled={pulled} live={live} wide={view.by !== 'month'} />)}
               </tr>
             );
           })}
@@ -184,7 +202,7 @@ export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, set
           <tfoot><tr>
             <th scope="row" className={`${foot} left-0 z-30! pl-6! max-sm:pl-3! text-left!`}>Total{!all && <span className="ml-2 font-semibold"><span className="max-sm:hidden">{plan.currency} </span>{money(costs.total)}</span>}</th>
             {all && <><td colSpan={5} className={foot} /><td className={foot} title={moneyExact(costs.total)}>{money(costs.total)}</td></>}
-            {months.map((m) => <td key={m} className={`${foot} border-l`} title={costs.months[m] && moneyExact(costs.months[m])}>{costs.months[m] ? money(costs.months[m]) : ''}</td>)}
+            {periods.map((p) => { const cost = costIn(costs, p); return <td key={p.key} className={`${foot} border-l`} title={cost && moneyExact(cost)}>{cost && money(cost)}</td>; })}
           </tr></tfoot>
         )}
       </table>
@@ -194,8 +212,8 @@ export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, set
   );
 }
 
-/** Drawn over the months: how long each workstream runs, and an arrow from each line to the ones that follow it. */
-function Overlay({ rows, place, edges, shown: [first, last], shownLine, drag, head, height }: { rows: Row[]; place: Map<string, number>; edges: MonthEdge[]; shown: [number, number]; shownLine: (l: LineView) => LineView; drag: Drag | undefined; head: number; height: number }) {
+/** Drawn over the columns: how long each workstream runs, and an arrow from each line to the ones that follow it. */
+function Overlay({ rows, place, edges, shown: [first, last], shownLine, drag, head, height }: { rows: Row[]; place: Map<string, number>; edges: Edge[]; shown: [number, number]; shownLine: (l: LineView) => LineView; drag: Drag | undefined; head: number; height: number }) {
   const middle = (i: number) => i * ROW + ROW / 2, width = edges.at(-1)!.left + edges.at(-1)!.width;
   const lineAt = (i: number) => { const r = rows[i]!; return shownLine((r as { line: LineView }).line); };
   const links = [...place].flatMap(([id, i]) => lineAt(i).after.flatMap((d) => {
@@ -203,12 +221,12 @@ function Overlay({ rows, place, edges, shown: [first, last], shownLine, drag, he
     // Only arrows that touch what is on screen are drawn, so a long plan stays quick.
     if (j === undefined || Math.max(i, j) < first || Math.min(i, j) > last) return [];
     const from = lineAt(j), to = lineAt(i);
-    if (to.startDate.slice(0, 7) > edges.at(-1)!.month || from.endDate.slice(0, 7) < edges[0]!.month) return [];
+    if (to.startDate > edges.at(-1)!.to || from.endDate < edges[0]!.from) return [];
     return [{ key: `${id}${d.id}`, early: d.early, path: arrow({ x: xOf(edges, from.endDate, 'right'), y: middle(j) }, { x: xOf(edges, to.startDate), y: middle(i) }, ROW) }];
   }));
   const start = drag?.kind === 'link' ? lineAt(place.get(drag.id)!) : undefined;
   return (
-    <svg aria-hidden className="pointer-events-none absolute left-0 z-[2] overflow-visible" style={{ top: head }} width={width} height={height}>
+    <svg aria-hidden className="pointer-events-none absolute left-0 z-[2]" style={{ top: head }} width={width} height={height}>
       <defs>{[['later', 'var(--quiet)'], ['early', 'var(--bad)']].map(([id, colour]) => <marker key={id} id={`arrow-${id}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" fill={colour} /></marker>)}</defs>
       {rows.slice(first, last + 1).map((r, n) => {
         if (r.kind !== 'group' || !r.lines.length) return null;
@@ -222,30 +240,31 @@ function Overlay({ rows, place, edges, shown: [first, last], shownLine, drag, he
 }
 
 /** The line's bar, drawn to the day, with its cost written on it. Darker means costlier. */
-function MonthCell({ month, line, peak, today, pulled, live, wide }: { /** Room to keep the cost on a bar that ends early in the month. */ wide: boolean; month: string; line: LineView; peak: number; today: string; pulled: boolean; live: boolean }) {
-  const first = line.startDate.slice(0, 7), last = line.endDate.slice(0, 7);
-  const active = month >= first && month <= last, days = daysIn(month);
+function PeriodCell({ period: p, line, peak, today, pulled, live, wide, final }: { /** The last column, where nothing may stick out of the table. */ final: boolean; /** Room to keep the cost on a bar that ends early in the column. */ wide: boolean; period: Period; line: LineView; peak: number; today: string; pulled: boolean; live: boolean }) {
+  const holds = (day: string) => day >= p.from && day <= p.to, first = holds(line.startDate), last = holds(line.endDate);
+  const active = line.startDate <= p.to && line.endDate >= p.from;
   // While a bar is being pulled its old costs would mislead.
-  const cost = pulled ? undefined : line.costs?.months[month];
-  const left = month === first ? ((Number(line.startDate.slice(8)) - 1) / days) * 100 : 0;
-  const right = month === last ? (1 - Number(line.endDate.slice(8)) / days) * 100 : 0;
-  const [l, r] = [month === first ? '4px' : 0, month === last ? '4px' : 0];
+  const cost = pulled ? undefined : costIn(line.costs, p);
+  const left = first ? partOf(p, line.startDate) * 100 : 0;
+  const right = last ? (1 - partOf(p, line.endDate, 'right')) * 100 : 0;
+  const middle = (day: string) => `${((partOf(p, day) + partOf(p, day, 'right')) / 2) * 100}%`;
+  const [l, r] = [first ? '4px' : 0, last ? '4px' : 0];
   const strength = pulled ? 70 : cost ? 35 + 65 * (Number(cost) / peak) : 35;
   const grip = 'absolute inset-y-0 w-2 cursor-ew-resize rounded-[2px] opacity-0 group-hover/line:opacity-100 bg-slate';
   return (
     <td className="relative border-b border-l border-line p-0 text-right" title={cost && moneyExact(cost)}>
-      {today.startsWith(month) && <span aria-hidden className="absolute inset-y-0 w-0.5 bg-eye" style={{ left: `${((Number(today.slice(8)) - 0.5) / days) * 100}%` }} />}
+      {holds(today) && <span aria-hidden className="absolute inset-y-0 w-0.5 bg-eye" style={{ left: middle(today) }} />}
       {active && <span aria-hidden data-bar className={`absolute inset-y-1.5 ${live ? (pulled ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`} style={{
-        left: `${left}%`, right: `${right}%`, marginLeft: month === first ? 0 : -1,
+        left: `${left}%`, right: `${right}%`, marginLeft: first ? 0 : -1,
         background: line.status === 'Cancelled' ? 'var(--line)' : `color-mix(in srgb, var(--bar) ${strength}%, var(--surface))`,
         borderRadius: `${l} ${r} ${r} ${l}`,
       }}>
-        {live && month === first && <span data-grip="start" className={`${grip} left-0`} />}
-        {live && month === last && <><span data-grip="end" className={`${grip} right-0`} />
-          <span data-grip="link" title="Drag to the line that comes after" className="absolute top-1/2 -right-[17px] z-[4] size-3.5 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-slate bg-surface opacity-0 group-hover/line:opacity-100" /></>}
+        {live && first && <span data-grip="start" className={`${grip} left-0`} />}
+        {live && last && <><span data-grip="end" className={`${grip} right-0`} />
+          <span data-grip="link" title="Drag to the line that comes after" className={`absolute top-1/2 z-[4] ${final && line.endDate === p.to ? 'right-2.5' : '-right-[17px]'} size-3.5 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-slate bg-surface opacity-0 group-hover/line:opacity-100`} /></>}
       </span>}
-      {line.milestones.filter((m) => m.targetDate.startsWith(month)).map((m) => (
-        <span key={m.id} title={`${m.name}, ${date(m.targetDate)}, ${m.status}`} className="absolute top-[28px] z-[1] size-2 -translate-x-1/2 rotate-45 border border-surface box-content" style={{ left: `${((Number(m.targetDate.slice(8)) - 0.5) / days) * 100}%`, background: statusColour(m.status) }}>
+      {line.milestones.filter((m) => holds(m.targetDate)).map((m) => (
+        <span key={m.id} title={`${m.name}, ${date(m.targetDate)}, ${m.status}`} className="absolute top-[28px] z-[1] size-2 -translate-x-1/2 rotate-45 border border-surface box-content" style={{ left: middle(m.targetDate), background: statusColour(m.status) }}>
           <span className="sr-only">Milestone: {m.name}, {date(m.targetDate)}, {m.status}</span>
         </span>
       ))}
@@ -294,7 +313,7 @@ function TeamsCell({ line, canWrite, teams, act }: { line: LineView; canWrite: b
 
 const blank = 'border-b border-line';
 /** Type a name and press Enter. Its dates can be typed, or drawn on the timeline. */
-function NewRow({ stream, name, all, extra, months, plan, dates, usual, setDates, add }: { stream: string; name: string; all: boolean; extra: number; months: string[]; plan: Dates; dates: Dates | undefined; usual: Dates; setDates: (d: Dates | undefined) => void; add: GridActions['add'] }) {
+function NewRow({ stream, name, all, extra, periods, plan, dates, usual, setDates, add }: { stream: string; name: string; all: boolean; extra: number; periods: Period[]; plan: Dates; dates: Dates | undefined; usual: Dates; setDates: (d: Dates | undefined) => void; add: GridActions['add'] }) {
   const [text, setText] = useState(''), [busy, setBusy] = useState(false), active = !!text || !!dates, now = dates ?? usual;
   const input = useRef<HTMLInputElement>(null);
   const save = async () => {
@@ -311,9 +330,9 @@ function NewRow({ stream, name, all, extra, months, plan, dates, usual, setDates
       <th scope="row" className={`${name} bg-surface pr-1 font-normal`}><span className="flex items-center gap-1 pl-5"><input ref={input} data-new={stream} aria-label={`New line in ${stream}`} placeholder={dates ? 'Name it, then press Enter' : 'Add a line'} maxLength={200} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} onKeyDown={keys} className="cell" />
         {text.trim() && <button type="button" disabled={busy} onClick={save} className="h-7 shrink-0 rounded-[5px] bg-slate px-3 font-medium text-on-slate">Add</button>}</span></th>
       {all && (active ? <><td className={blank} /><td className={blank}>{day('startDate', 'Start')}</td><td className={blank}>{day('endDate', 'End')}</td><td colSpan={extra} className={blank} /></> : <td colSpan={3 + extra} className={blank} />)}
-      {months.map((m) => {
-        const shown = active && m >= now.startDate.slice(0, 7) && m <= now.endDate.slice(0, 7), days = daysIn(m);
-        return <td key={m} data-draw={stream} className={`relative cursor-crosshair border-l ${blank}`}>{shown && <span aria-hidden className="absolute inset-y-2 bg-bar/45" style={{ left: m === now.startDate.slice(0, 7) ? `${((Number(now.startDate.slice(8)) - 1) / days) * 100}%` : -1, right: m === now.endDate.slice(0, 7) ? `${(1 - Number(now.endDate.slice(8)) / days) * 100}%` : 0 }} />}</td>;
+      {periods.map((p) => {
+        const shown = active && now.startDate <= p.to && now.endDate >= p.from;
+        return <td key={p.key} data-draw={stream} className={`relative cursor-crosshair border-l ${blank}`}>{shown && <span aria-hidden className="absolute inset-y-2 bg-bar/45" style={{ left: now.startDate >= p.from ? `${partOf(p, now.startDate) * 100}%` : -1, right: now.endDate <= p.to ? `${(1 - partOf(p, now.endDate, 'right')) * 100}%` : 0 }} />}</td>;
       })}
     </tr>
   );

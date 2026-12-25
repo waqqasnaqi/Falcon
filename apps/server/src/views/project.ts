@@ -5,6 +5,7 @@ import { planHistory } from '../modules/audit/index.ts';
 import { getCostItems, getExchange, getRates, groupsFor, loadCostModel, toCosts } from '../modules/cost/index.ts';
 import { getUnits } from '../modules/people/index.ts';
 import { countArchived, getCatalogue, getCostGroups, getDependencies, getLineMilestones, getLines, getPlan, getWorkstreams, listVersions, planMove } from '../modules/plan/index.ts';
+import { fiscalStart } from './resourcing.ts';
 
 /** One consistent picture of the plan, even while others are saving. */
 export const projectView = (db: Db, planId: string, filter: LineFilter, withCosts: boolean): Promise<ProjectView> =>
@@ -26,7 +27,7 @@ export const projectView = (db: Db, planId: string, filter: LineFilter, withCost
     const from = filter.from && filter.from > plan.startDate ? filter.from : plan.startDate;
     const to = filter.to && filter.to < plan.endDate ? filter.to : plan.endDate;
     return {
-      plan, costGroups, workstreams, teams: teams.map(({ id, name }) => ({ id, name })), archivedCount, choices: current.map(({ id, name, workstream }) => ({ id, name, workstream })), months: monthsBetween(from, to),
+      plan, costGroups, workstreams, teams: teams.map(({ id, name }) => ({ id, name })), archivedCount, choices: current.map(({ id, name, workstream }) => ({ id, name, workstream })), months: monthsBetween(from, to), startMonth: await fiscalStart(tx),
       lines: lines.map((line) => ({
         ...line, milestones: (byLine.get(line.id) ?? []).map(({ lineId: _, ...m }) => m), after: links.after.get(line.id) ?? [], before: links.before.get(line.id) ?? [],
         ...(costs && { costs: toCosts(costs.lines.get(line.id)!), costItems: (items.get(line.id) ?? []).map((i) => ({ ...i, total: costs.items.get(i.id)!.total.toFixed(2) })) }),

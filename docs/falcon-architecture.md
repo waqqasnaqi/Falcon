@@ -485,3 +485,5 @@ This covers R12: working in the grid, the order of work, and moving lines by dra
 | Touch | Bars do not drag with a finger; dates are typed | A finger on the timeline has to scroll it |
 | Keyboard and screen readers | Everything a drag does is also in the cells, "Starts after" and the row menu | Dragging cannot be the only way |
 | Code | `timeline.ts` holds the date arithmetic with tests, `PlanGrid.tsx` the grid, `MoveDialog.tsx` the question, `Dependencies.tsx` the links | |
+| Columns | Month, quarter or year, with quarters and years of the financial year. A part of a year is drawn narrower than a whole one | The same periods as Cost, Budget and Resourcing. Weeks were removed: exact days are in the cells and shown while dragging |
+| Dates on a plan's pages | A financial year of the plan, then a quarter or month of it, or the current month, quarter or year. Older links with other dates still work | Plans are funded and reported by financial year. History keeps exact dates, because it is about when something was changed |

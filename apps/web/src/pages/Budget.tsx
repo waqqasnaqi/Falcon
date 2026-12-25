@@ -46,7 +46,6 @@ export function Budget() {
   const v = view.data, { plan, whole, rows, periods, costGroups } = v;
   const canWrite = canAccess(access, 'plan.budget', 'write');
   const recording = canWrite && v.by === 'month';
-  const months = v.months.map((m) => ({ value: m, label: `${monthName(m)} ${m.slice(0, 4)}` }));
   const done = async (message: string) => { await refresh(); setOpen(undefined); notify({ message }); };
 
   /** A block lands on the cell it was pasted into and runs right and down. Empty cells in it leave what is there. */
@@ -83,7 +82,7 @@ export function Budget() {
       </div>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-6 pt-5 pb-4">
         <FilterBar filter={filter} fields={[
-          VIEW_BY, { key: 'dates', label: 'Dates', type: 'dates', all: 'Whole plan', months },
+          VIEW_BY, { key: 'dates', label: 'Dates', type: 'dates', plan },
           ...(costGroups.length ? [{ key: 'group', label: 'Cost group', many: true, options: [...groupOptions(costGroups), { value: 'none', label: 'None' }] }] : []),
           { key: 'show', label: 'Show', options: [{ value: 'missing', label: 'Missing actuals' }, { value: 'recorded', label: 'With actuals' }, { value: 'over', label: 'Over forecast' }, { value: 'under', label: 'Under forecast' }] },
         ]} />

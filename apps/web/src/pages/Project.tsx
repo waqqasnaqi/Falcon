@@ -18,7 +18,7 @@ import type { Dates } from '../timeline.ts';
 const FIELD_NAMES: Record<string, string> = { name: 'Line', workstream: 'Workstream', startDate: 'Start', endDate: 'End', status: 'Status', description: 'Description', costGroupId: 'Cost group' };
 /** How the grid is shown is a habit rather than part of the plan, so the browser remembers it. */
 const VIEW_KEY = 'falcon.plan-view';
-const savedView = (): GridView => { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}'); return { columns: v.columns === 'timeline' ? 'timeline' : 'all', zoom: v.zoom === 'weeks' ? 'weeks' : 'months' }; } catch { return { columns: 'all', zoom: 'months' }; } };
+const savedView = (): GridView => { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}'); return { columns: v.columns === 'timeline' ? 'timeline' : 'all', by: v.by === 'quarter' || v.by === 'year' ? v.by : 'month' }; } catch { return { columns: 'all', by: 'month' }; } };
 /** A move being asked about. `done` tells the grid whether it went ahead. */
 interface Moving { line: LineView; to?: Dates; done: (moved: boolean) => void }
 
@@ -102,22 +102,22 @@ export function Project() {
         <div className="flex flex-wrap items-end gap-2">
           <FilterBar filter={filter} fields={[
             { key: 'q', label: 'Search', type: 'search' }, { key: 'workstream', label: 'Workstream', many: true, options: data.workstreams }, { key: 'status', label: 'Status', many: true, options: LINE_STATUSES },
-            { key: 'dates', label: 'Dates', type: 'dates' },
+            { key: 'dates', label: 'Dates', type: 'dates', plan: data.plan },
             ...(data.costGroups.length || filter.group ? [{ key: 'group', label: 'Cost group', many: true, options: [...groupOptions(data.costGroups), { value: 'none', label: 'None' }] }] : []),
             ...(data.teams.length || filter.team ? [{ key: 'team', label: 'Delivery team', many: true, more: true, options: data.teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
             ...(data.costs ? [{ key: 'costFrom', label: 'Cost from', type: 'number' as const, more: true }, { key: 'costTo', label: 'Cost to', type: 'number' as const, more: true }] : []),
             ...(linked || filter.early ? [{ key: 'early', label: 'Order of work', more: true, options: [{ value: 'yes', label: 'Starting too early' }] }] : []),
             ...(data.archivedCount || archived ? [{ key: 'archived', label: 'Show', all: 'Current', options: [{ value: 'yes', label: `Archived (${data.archivedCount})` }] }] : []),
           ]} />
-          <ExportButton path={`/plans/${planId}/project?${query}`} />
-          {canWrite && <Button variant="main" onClick={() => setAdding(true)}>Add line</Button>}
+          <div className="flex gap-2"><ExportButton path={`/plans/${planId}/project?${query}`} />
+            {canWrite && <Button variant="main" onClick={() => setAdding(true)}>Add line</Button>}</div>
         </div>
       </div>
       {selected.length > 0 && <BulkChange planId={planId} workstreams={data.workstreams} costGroups={data.costGroups} lines={selected} reload={reload} onDone={async () => { await reload(); setChosen(new Set()); }} onClear={() => setChosen(new Set())} />}
       {(data.lines.length > 0 || (canWrite && !filtered)) ? <>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line bg-surface px-6 py-2">
           <Segments label="Columns" value={shown.columns} options={[['all', 'All columns'], ['timeline', 'Timeline only']]} onChange={(columns) => changeView({ columns })} />
-          <Segments label="Zoom" value={shown.zoom} options={[['months', 'Months'], ['weeks', 'Weeks']]} onChange={(zoom) => changeView({ zoom })} />
+          <Segments label="View by" value={shown.by} options={[['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']]} onChange={(by) => changeView({ by })} />
           {canWrite && !archived && data.lines.length > 0 && <p className="text-[13px] text-quiet pointer-coarse:hidden max-lg:hidden">Drag a bar to move it, or an end to change its length. Drag its circle to the line that comes next.</p>}
         </div>
         <PlanGrid chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} act={act} view={shown} adding={canWrite && !filtered} stale={view.isPlaceholderData} />

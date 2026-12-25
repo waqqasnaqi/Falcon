@@ -180,7 +180,7 @@ try {
       await row(name).scrollIntoViewIfNeeded();
       const bar = row(name).locator('[data-bar]').first(); await bar.hover();
       const box = await (grip ? row(name).locator(`[data-grip=${grip}]`) : bar).boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
-      const px = (await maya.locator('th[data-month="2027-04"]').boundingBox()).width / 30;
+      const px = (await maya.locator('th[data-period="2027-04"]').boundingBox()).width / 30;
       await maya.mouse.move(x, y); await maya.mouse.down(); await maya.mouse.move(x + 6, y); await maya.mouse.move(x + px * days, y, { steps: 5 }); await maya.mouse.up();
     };
     // Type a workstream and two lines without leaving the grid.
@@ -240,8 +240,23 @@ try {
     // Teams from the grid, the timeline on its own, and back.
     await maya.getByRole('button', { name: 'Assign on Rehearsal' }).click(); await press(maya, 'Add Squad'); await maya.getByLabel('Allocation of Squad').waitFor();
     await accessible(maya, 'grid-teams'); await press(maya, 'Remove Squad'); await maya.getByText('No teams assigned yet.').waitFor(); await maya.keyboard.press('Escape');
-    await press(maya, 'Timeline only'); await press(maya, 'Weeks'); await maya.waitForTimeout(200); await accessible(maya, 'timeline-weeks');
-    await press(maya, 'Months'); await press(maya, 'All columns');
+    const heads = () => maya.locator('th[data-period]').evaluateAll((all) => all.map((th) => th.dataset.period));
+    await press(maya, 'Timeline only'); await press(maya, 'Quarter'); await maya.waitForTimeout(200); await accessible(maya, 'timeline-quarters');
+    assert.deepEqual(await heads(), ['2026/27 Q4', '2027/28 Q1', '2027/28 Q2', '2027/28 Q3']);
+    await press(maya, 'Year'); await maya.waitForTimeout(200); await accessible(maya, 'timeline-years');
+    assert.deepEqual(await heads(), ['2026/27', '2027/28']);
+    // A bar can be pulled in any view, and still asks.
+    const bar = await row('Go live week').locator('[data-bar]').first().boundingBox();
+    await maya.mouse.move(bar.x + bar.width / 2, bar.y + 9); await maya.mouse.down(); await maya.mouse.move(bar.x + 60, bar.y + 9, { steps: 4 }); await maya.mouse.up();
+    await maya.getByRole('dialog', { name: 'Change the dates of Go live week?' }).getByRole('button', { name: 'Cancel' }).click();
+    // Dates are chosen by financial year, then a quarter or month of it.
+    await maya.getByLabel('Dates').selectOption({ label: 'FY 2027/28' }); await maya.waitForURL(/from=2027-04-01&to=2028-03-31/);
+    await press(maya, 'Month'); await maya.waitForFunction(() => document.querySelector('th[data-period]').dataset.period === '2027-04');
+    await maya.getByLabel('Quarter or month').selectOption({ label: 'Q1, Apr to Jun' }); await maya.waitForURL(/to=2027-06-30/);
+    await maya.waitForFunction(() => document.querySelectorAll('th[data-period]').length === 3); await accessible(maya, 'plan-dates');
+    await maya.getByLabel('Quarter or month').selectOption({ label: 'May 2027' }); await maya.waitForURL(/from=2027-05-01&to=2027-05-31/);
+    await press(maya, 'Clear filters'); await maya.getByLabel('Quarter or month').waitFor({ state: 'detached' });
+    await press(maya, 'All columns');
     for (const name of ['Rehearsal', 'Go live week']) { await menu(maya, `Actions for ${name}`, 'Delete'); await maya.getByRole('dialog').getByRole('button', { name: 'Delete line' }).click(); await maya.getByLabel(`Name of ${name}`).waitFor({ state: 'detached' }); }
     await maya.getByLabel('End of Card rails', { exact: true }).fill('2027-04-30'); await maya.keyboard.press('Enter');
     await maya.waitForFunction(() => document.querySelector('[aria-label="End of Card rails"]').getAttribute('aria-busy') === 'false');
@@ -661,23 +676,23 @@ try {
     await tick(maya, 'Role', 'Developer', 'Tester');
     await maya.getByRole('cell', { name: 'Other costs' }).waitFor({ state: 'detached' });
     assert.match(maya.url(), /role=.+role=/);
-    await maya.getByLabel('Dates').selectOption('custom');
-    await maya.getByLabel('From', { exact: true }).fill('2027-04-01'); await maya.getByLabel('From', { exact: true }).press('Enter');
-    await maya.getByLabel('To', { exact: true }).fill('2027-06-30'); await maya.getByLabel('To', { exact: true }).press('Enter');
+    await maya.getByLabel('Dates').selectOption({ label: 'FY 2027/28' }); await maya.getByLabel('Quarter or month').selectOption({ label: 'Q1, Apr to Jun' });
     await maya.waitForURL(/to=2027-06-30/);
     await accessible(maya, 'cost');
     await maya.getByRole('link', { name: 'Budget', exact: true }).click();
     await maya.waitForURL(/from=2027-04/);
+    assert.equal(await maya.getByLabel('Quarter or month').inputValue(), '2027/28 Q1');
     await press(maya, /^Forecast for Cards, Apr 2027: 26,250/);
     await maya.getByText(/Actuals AED 26,000.50/).waitFor();
     await maya.waitForTimeout(300);
     await accessible(maya, 'budget-breakdown');
     await maya.keyboard.press('Escape');
-    // A new financial quarter is one choice, and says which dates it means.
+    // Dates that are no whole period, as in an older link, are still shown and can be cleared.
+    await maya.goto(`${maya.url().split('?')[0].replace(/budget$/, 'cost')}?from=2027-04-05&to=2027-06-20`);
+    await maya.waitForFunction(() => /Apr 5, 2027 to Jun 20, 2027/.test([...document.querySelectorAll('select')].map((s) => s.selectedOptions[0]?.text).join()));
     await press(maya, 'Clear filters');
-    await maya.getByLabel('Dates').selectOption('this-quarter');
-    await maya.waitForURL(/dates=this-quarter/);
-    await press(maya, 'Clear filters');
+    await maya.getByRole('link', { name: 'Budget', exact: true }).click();
+    await maya.getByRole('heading', { name: 'Budget', exact: true }).first().waitFor();
     assert.deepEqual(maya.problems, []);
   });
   await step('a holiday lowers the cost of a plan, and others see it without reloading', async () => {

@@ -36,7 +36,7 @@ export function Cost() {
       </div>
       <div className="px-6 pt-4 pb-4"><FilterBar filter={filter} fields={[
         { key: 'split', label: 'Split by', view: true, all: SPLITS.group, options: Object.entries(SPLITS).filter(([k]) => k !== 'group').map(([value, label]) => ({ value, label })) }, VIEW_BY,
-        { key: 'dates', label: 'Dates', type: 'dates', all: 'Whole plan' },
+        { key: 'dates', label: 'Dates', type: 'dates', plan },
         ...several('group', 'Cost group', f.groups.length ? [...groupOptions(f.groups), { value: 'none', label: 'None' }] : [], false), ...several('workstream', 'Workstream', f.workstreams, false), ...several('team', 'Delivery team', choices(f.teams), false),
         ...several('role', 'Role', choices(f.roles)), ...several('roleType', 'Role type', choices(f.types)), ...several('grade', 'Grade', f.grades), ...several('line', 'Line', choices(f.lines)), { key: 'status', label: 'Line status', many: true, more: true, options: LINE_STATUSES },
         { key: 'kind', label: 'Kind', more: true, options: [{ value: 'people', label: 'People' }, { value: 'other', label: 'Other costs' }] }, ...several('currency', 'Entered in', f.currencies),

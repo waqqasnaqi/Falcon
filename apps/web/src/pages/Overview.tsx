@@ -7,7 +7,7 @@ import { CostOutlook } from '../components/CostOutlook.tsx';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { BarRow, NameCell, PeriodGrid, VIEW_BY, periodLabel } from '../components/PeriodGrid.tsx';
 import { Button, ExportButton, Failed, Loading, StatusDot, useNotify } from '../components/ui.tsx';
-import { date, dateRange, money, moneyExact, monthName, plural } from '../format.ts';
+import { date, dateRange, money, moneyExact, plural } from '../format.ts';
 import { useAccess } from '../session.ts';
 import { EditPlan } from './Plans.tsx';
 
@@ -29,7 +29,6 @@ export function Overview() {
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const v = view.data, { plan, periods, streams, costs, staffing } = v;
-  const months = v.months.map((m) => ({ value: m, label: `${monthName(m)} ${m.slice(0, 4)}` }));
   const unfinished = v.steps.some((s) => !s.done);
   const about = [plan.manager && `managed by ${plan.manager}`, plan.sponsor && `sponsored by ${plan.sponsor}`].filter(Boolean).join(', ');
   const started = !!streams?.length || !!costs?.forecast.some((c) => Number(c)) || !!v.planMilestones.length;
@@ -64,7 +63,7 @@ export function Overview() {
 
       {started && <section aria-labelledby="time">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-6 pb-4"><h2 id="time">Work, cost and people over time</h2>
-          <FilterBar filter={filter} fields={[VIEW_BY, { key: 'dates', label: 'Dates', type: 'dates', all: 'Whole plan', months }]} /></div>
+          <FilterBar filter={filter} fields={[VIEW_BY, { key: 'dates', label: 'Dates', type: 'dates', plan }]} /></div>
         {!periods.length ? <p className="border-t border-line bg-surface px-6 py-14 text-quiet">The last month is before the first. Change the filters to see figures.</p> : (
           <PeriodGrid fill label="Work, cost and people by period" first="Workstream" periods={periods} stale={view.isPlaceholderData}>
             {streams?.map((s) => <tr key={s.name}><NameCell className="h-12 pl-6"><Link to={PAGE.project} params={{ plan: planId }} search={{ workstream: [s.name] }} title={s.name} className={`block truncate ${link}`}>{s.name}</Link><Condition s={s} /></NameCell>

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { arrow, dayAt, daysBetween, lengthOf, mondays, pull, usualDates, xOf, type MonthEdge } from '../src/timeline.ts';
+import { arrow, dayAt, daysBetween, lengthOf, partOf, pull, usualDates, xOf, type Edge } from '../src/timeline.ts';
 
-const edges: MonthEdge[] = [{ month: '2027-01', left: 100, width: 62 }, { month: '2027-02', left: 162, width: 56 }, { month: '2027-03', left: 218, width: 62 }];
+const edges: Edge[] = [{ from: '2027-01-01', to: '2027-01-31', left: 100, width: 62 }, { from: '2027-02-01', to: '2027-02-28', left: 162, width: 56 }, { from: '2027-03-01', to: '2027-03-31', left: 218, width: 62 }];
 const plan = { startDate: '2027-01-01', endDate: '2027-12-31' }, line = { startDate: '2027-02-01', endDate: '2027-02-28' };
 
 it('finds the day under a point, and the point of a day', () => {
@@ -9,6 +9,12 @@ it('finds the day under a point, and the point of a day', () => {
   expect([xOf(edges, '2026-06-01'), xOf(edges, '2028-06-01')]).toEqual([100, 280]);
   for (const day of ['2027-01-01', '2027-01-17', '2027-02-28', '2027-03-31']) expect(dayAt(edges, xOf(edges, day) + 1)).toBe(day);
   expect([dayAt(edges, -50), dayAt(edges, 9000)]).toEqual(['2027-01-01', '2027-03-31']);
+});
+it('works the same when a column is a quarter or a year', () => {
+  const quarters: Edge[] = [{ from: '2027-04-01', to: '2027-06-30', left: 0, width: 91 }, { from: '2027-07-01', to: '2027-09-30', left: 91, width: 92 }];
+  expect([xOf(quarters, '2027-05-01'), xOf(quarters, '2027-06-30', 'right'), xOf(quarters, '2027-07-02')]).toEqual([30, 91, 92]);
+  expect([dayAt(quarters, 30.5), dayAt(quarters, 91.5)]).toEqual(['2027-05-01', '2027-07-01']);
+  expect(partOf({ from: '2027-04-01', to: '2028-03-31' }, '2028-03-31', 'right')).toBe(1);
 });
 it('moves a bar without changing its length, and keeps it inside the plan', () => {
   expect(pull(line, 'move', 10, plan)).toEqual({ startDate: '2027-02-11', endDate: '2027-03-10' });
@@ -30,6 +36,5 @@ it('starts new lines today, unless today is outside the plan', () => {
 it('goes straight to the next bar when there is room, and round when there is not', () => {
   expect(arrow({ x: 10, y: 20 }, { x: 60, y: 60 }, 40)).toBe('M10 20H17V60H59');
   expect(arrow({ x: 50, y: 20 }, { x: 52, y: 60 }, 40)).toBe('M50 20H57V40H43V60H51');
-  expect(mondays('2027-02')).toEqual([1, 8, 15, 22]);
   expect(daysBetween('2027-03-27', '2027-03-29')).toBe(2);
 });

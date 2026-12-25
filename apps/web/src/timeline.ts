@@ -1,7 +1,7 @@
-import { daysIn } from './format.ts';
-
-/** Where each month is drawn, in pixels from the left of the table. */
-export interface MonthEdge { month: string; left: number; width: number }
+/** One column of the timeline: a month, or a quarter or year of the financial year. */
+export interface Span { from: string; to: string }
+/** Where a column is drawn, in pixels from the left of the table. */
+export interface Edge extends Span { left: number; width: number }
 export interface Dates { startDate: string; endDate: string }
 export type Grip = 'move' | 'start' | 'end';
 
@@ -11,19 +11,20 @@ export const daysBetween = (from: string, to: string) => Math.round((at(to) - at
 export const lengthOf = (d: Dates) => daysBetween(d.startDate, d.endDate) + 1;
 const clamp = (v: number, low: number, high: number) => Math.min(Math.max(v, low), high);
 
-/** The left side of a day, or its right side. Days outside the months shown stop at the nearest edge. */
-export function xOf(edges: readonly MonthEdge[], date: string, side: 'left' | 'right' = 'left'): number {
+/** How far into a column a day begins or ends, from 0 to 1. */
+export const partOf = (span: Span, date: string, side: 'left' | 'right' = 'left') => (daysBetween(span.from, date) + (side === 'left' ? 0 : 1)) / (daysBetween(span.from, span.to) + 1);
+/** The left side of a day, or its right side. Days outside the columns shown stop at the nearest edge. */
+export function xOf(edges: readonly Edge[], date: string, side: 'left' | 'right' = 'left'): number {
   const first = edges[0], last = edges.at(-1);
   if (!first || !last) return 0;
-  const month = date.slice(0, 7);
-  if (month < first.month) return first.left;
-  if (month > last.month) return last.left + last.width;
-  const e = edges.find((x) => x.month === month)!;
-  return e.left + ((Number(date.slice(8)) - (side === 'left' ? 1 : 0)) / daysIn(month)) * e.width;
+  if (date < first.from) return first.left;
+  if (date > last.to) return last.left + last.width;
+  const e = edges.find((x) => date <= x.to)!;
+  return e.left + partOf(e, date, side) * e.width;
 }
-export function dayAt(edges: readonly MonthEdge[], x: number): string {
-  const e = edges.findLast((m) => m.left <= x) ?? edges[0]!, days = daysIn(e.month);
-  return `${e.month}-${String(clamp(Math.floor(((x - e.left) / e.width) * days) + 1, 1, days)).padStart(2, '0')}`;
+export function dayAt(edges: readonly Edge[], x: number): string {
+  const e = edges.findLast((m) => m.left <= x) ?? edges[0]!, days = daysBetween(e.from, e.to) + 1;
+  return addDays(e.from, clamp(Math.floor(((x - e.left) / e.width) * days), 0, days - 1));
 }
 
 /** The dates after pulling a bar, or one of its ends, by some days. It stays inside the plan and at least a day long. */
@@ -47,5 +48,3 @@ export function arrow(from: { x: number; y: number }, to: { x: number; y: number
   const between = to.y + (to.y > from.y ? -row / 2 : row / 2);
   return `M${from.x} ${from.y}H${out}V${between}H${into}V${to.y}H${to.x - 1}`;
 }
-/** The Mondays of a month, as days. */
-export const mondays = (month: string) => Array.from({ length: daysIn(month) }, (_, i) => i + 1).filter((d) => new Date(at(`${month}-${String(d).padStart(2, '0')}`)).getUTCDay() === 1);

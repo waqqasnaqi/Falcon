@@ -177,6 +177,7 @@ it('works out named dates once, for pages and Excel alike', async () => {
   expect((await ok(s.admin('GET', '/api/dates'))).ranges.map((r: any) => r.key)).toEqual(expect.arrayContaining(['sprint', 'pi']));
   expect((await ok((await s.as('user1'))('GET', '/api/dates'))).ranges.map((r: any) => r.key)).not.toContain('pi');
   const lines = async (query: string) => (await ok(s.admin('GET', `/api/plans/${plan}/project?${query}`))).lines.length;
+  expect((await ok(s.admin('GET', `/api/plans/${plan}/project`))).startMonth).toBe(4);
   expect([await lines('dates=this-quarter'), await lines('dates=next-quarter')]).toEqual([0, 1]);
   // Dates that were chosen win, and one that means nothing today does not hide everything.
   expect(await lines('dates=this-quarter&from=2027-04-01')).toBe(1);
