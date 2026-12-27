@@ -98,6 +98,8 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 
 `.claude/settings.json` offers the [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model) plugin to anyone who opens this repository in Claude Code. Start with `/egm:egm` and describe the task: it drafts a design, then reviewers who have not seen the conversation check it. It is third-party, so it is fixed to one reviewed commit. Read what changed before moving `ref` to a newer one.
 
+`.claude/skills/graphify` holds the [graphify](https://github.com/Graphify-Labs/graphify) skill, version 0.9.135, which maps the code so that you can ask questions about it. Type `/graphify .`. It installs its command the first time, which needs [uv](https://docs.astral.sh/uv/). The map goes in `graphify-out`, which Git ignores. To update the skill, run `graphify install --project` in a copy and take over only the skill folder, because the command also adds hooks that fail for anyone without graphify.
+
 ## Rules worth knowing
 
 - Every API route must declare who may use it, or the server will not start.
