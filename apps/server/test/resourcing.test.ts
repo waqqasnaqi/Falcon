@@ -153,8 +153,9 @@ it('filters people without inventing vacancies, and keeps the directory private'
   expect(seen.teams[0].places[0].people).toHaveLength(2);
   expect(JSON.stringify(seen)).not.toMatch(/Acme|@example/);
   expect((await assign(p, a.id, {}, viewer)).status).toBe(403);
-  expect((await viewer('GET', '/api/workload')).status).toBe(403);
-  expect((await (await s.member('Capacity managers'))('GET', '/api/workload')).status).toBe(403);
+  // Workload needs both the directory and Resourcing. Each of these people has only one of them.
+  const capacityManager = await s.member('Capacity managers');
+  for (const url of ['/api/workload', '/api/excel/workload']) for (const call of [viewer, capacityManager]) expect((await call('GET', url)).status).toBe(403);
 });
 it('shows workload across Committed plans, or all plans when asked', async () => {
   const p = await referencePlan(manager);

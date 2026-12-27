@@ -10,7 +10,11 @@ export type Requirement =
   | { signedIn: true }
   | { superAdmin: true }
   | { garden: true }
-  | { page: Page | Page[]; level: 'read' | 'write'; permission?: Permission };
+  | ({ level: 'read' | 'write'; permission?: Permission } & (
+    /** Any one of these pages is enough. */
+    | { page: Page | Page[] }
+    /** Every one of these pages is needed. */
+    | { everyPage: [Page, Page, ...Page[]] }));
 
 declare module 'fastify' {
   interface FastifyContextConfig { access?: Requirement }
@@ -55,8 +59,8 @@ export function guard(app: FastifyInstance, db: Db): void {
     if ('signedIn' in needs) return;
     if ('superAdmin' in needs) { if (!user.access.superAdmin) throw forbidden(); return; }
     if ('garden' in needs) { if (!seesGarden(user.access)) throw forbidden(); return; }
-    const pages = Array.isArray(needs.page) ? needs.page : [needs.page];
-    if (!pages.some((p) => canAccess(user.access, p, needs.level))) throw forbidden();
+    const may = (p: Page) => canAccess(user.access, p, needs.level);
+    if (!('everyPage' in needs ? needs.everyPage.every(may) : [needs.page].flat().some(may))) throw forbidden();
     if (needs.permission && !hasPermission(user.access, needs.permission)) throw forbidden();
   });
 

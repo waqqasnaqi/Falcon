@@ -280,10 +280,7 @@ export async function buildApp({ db, copies, alerts, setupCode, secureCookies, w
   app.patch('/api/plans/:plan/resourcing/:id', staffWrite, async (req) => { const { changes, confirmed } = parse(s.personAssignmentChange, req.body); await resourcing.updatePersonAssignment(db, req.user, params(req).plan, params(req).id, changes, confirmed); return { ok: true }; });
   app.post('/api/plans/:plan/resourcing/:id/transfer', staffWrite, async (req) => ({ id: await resourcing.transferPerson(db, req.user, params(req).plan, params(req).id, parse(s.transfer, req.body)) }));
   app.delete('/api/plans/:plan/resourcing/:id', staffWrite, async (req) => { await resourcing.unassignPerson(db, req.user, params(req).plan, params(req).id); return { ok: true }; });
-  page('/workload', { page: 'people.directory', level: 'read' }, async (req) => {
-    if (!canAccess(req.user.access, 'plan.resourcing')) throw forbidden();
-    return workloadView(db, parse(s.workloadFilter, req.query), (await workspace()).today);
-  }, sheets.workloadSheets);
+  page('/workload', { everyPage: ['people.directory', 'plan.resourcing'], level: 'read' }, async (req) => workloadView(db, parse(s.workloadFilter, req.query), (await workspace()).today), sheets.workloadSheets);
 
   // Leave
   const booker = async (req: FastifyRequest) => ({ actor: req.user, personId: req.user.personId, manager: hasPermission(req.user.access, 'manage-others-leave'), today: (await workspace()).today });
@@ -297,10 +294,7 @@ export async function buildApp({ db, copies, alerts, setupCode, secureCookies, w
   const capacityRead = { page: 'capacity.days', level: 'read' } as const;
   page('/capacity/days', capacityRead, async (req) => capacityView(db, parse(s.capacityFilter, req.query), (await workspace()).today, seesDirectory(req)), sheets.capacitySheets);
   app.get('/api/capacity/explain', { config: { access: capacityRead } }, (req) => explainCapacity(db, parse(s.capacityQuestion, req.query), seesDirectory(req)));
-  page('/capacity/demand', capacityRead, async (req) => {
-    if (!canAccess(req.user.access, 'plan.project')) throw forbidden();
-    return demandView(db, parse(s.demandFilter, req.query), (await workspace()).today);
-  }, sheets.demandSheets);
+  page('/capacity/demand', { everyPage: ['capacity.days', 'plan.project'], level: 'read' }, async (req) => demandView(db, parse(s.demandFilter, req.query), (await workspace()).today), sheets.demandSheets);
 
   // PIs and sprints
   const piWrite = (permission?: s.Permission) => ({ config: { access: { page: 'capacity.pi' as const, level: 'write' as const, ...(permission && { permission }) } } });

@@ -188,7 +188,9 @@ it('sets what Committed plans need against what teams have', async () => {
   expect(row(await demand('show=short')).demand).toEqual([33]);
   await ok(planner('PATCH', `/api/plans/${p.plan}/teams/${p.team}`, { changes: { organisationTeamId: { from: team, to: null } } }));
   expect((await demand()).unlinked).toMatchObject([{ team: 'Squad', days: 33 }]);
-  await no(member('GET', '/api/capacity/demand'), 403);
+  // Demand needs both Capacity and the project plan. Each of these people has only one of them.
+  const viewer = await s.member('Plan viewers');
+  for (const url of ['/api/capacity/demand', '/api/excel/capacity/demand']) for (const call of [member, viewer]) await no(call('GET', url), 403);
   // Narrowed to chosen plans and delivery teams, on the page and in Excel.
   const narrow = async (query: string) => { const v = await demand(query); return [v.counted, v.unlinked.map((u: any) => u.team)]; };
   const other = '00000000-0000-4000-8000-000000000000';
@@ -196,7 +198,6 @@ it('sets what Committed plans need against what teams have', async () => {
   expect([await narrow(`only=${other}`), await narrow(`deliveryTeam=${other}`)]).toEqual([[0, []], [1, []]]);
   expect((await demand(`only=${other}`)).teams).toEqual([]);
   expect((await demand()).deliveryTeams).toEqual([{ id: p.team, name: 'Squad in Payments' }]);
-  const viewer = await s.member('Plan viewers');
   expect((await ok(viewer('GET', `/api/plans/${p.plan}/catalogue`))).organisationTeams).toEqual([]);
 });
 it('gives each country its own holidays and weekend, and leaves everyone else as they were', async () => {

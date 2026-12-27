@@ -102,7 +102,7 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 
 ## Rules worth knowing
 
-- Every API route must declare who may use it, or the server will not start.
+- Every API route must declare who may use it, or the server will not start. `page` takes one page or a list where any is enough; `everyPage` needs all of them. Do not check a further page inside the route.
 - Put money in response fields named `cost`, `costs` or `rates`. The server removes those from anyone without "View rates and costs". Add new names to `PROTECTED_FIELDS`.
 - Change a plan only through `changePlan`. It checks, audits and updates the revision together.
 - A new table that belongs to a plan must also be saved in versions and copies. See `modules/plan/snapshot.ts`.
