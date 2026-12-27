@@ -15,6 +15,8 @@
     "test": "vitest run",
     "e2e": "node e2e/journey.mjs",
     "build": "npm run build -w @falcon/web && npm run build -w @falcon/server",
+    "package": "npm run build && node scripts/package.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "start": "node --disable-warning=ExperimentalWarning apps/server/dist/main.js",
     "reset-password": "node --disable-warning=ExperimentalWarning apps/server/dist/reset-password.js"
   },

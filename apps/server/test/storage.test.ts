@@ -16,14 +16,14 @@ const children = new Set<ChildProcess>();
 afterEach(() => { for (const child of children) child.kill('SIGKILL'); children.clear(); });
 /** The real server in its own process, on a real folder. */
 async function run(folder: string, port = freePort) {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/main.ts'], { cwd: ROOT, env: { ...process.env, DATA_DIR: folder, PORT: String(port), SETUP_CODE: 'code', INSECURE_COOKIES: 'true', BACKUP_DIR: '' } });
+  const child = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/main.ts'], { cwd: ROOT, env: { ...process.env, DATA_DIR: folder, PORT: String(port), SETUP_CODE: 'code', INSECURE_COOKIES: 'true', BACKUP_DIR: '', ALERT_WEBHOOK_URL: '' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   children.add(child);
   let output = '';
-  child.stdout.on('data', (d) => { output += d; }); child.stderr.on('data', (d) => { output += d; });
+  child.stdout!.on('data', (d) => { output += d; }); child.stderr!.on('data', (d) => { output += d; });
   const ended = new Promise<number | null>((done) => child.on('exit', done));
   const up = async () => { for (;;) { if (await fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.ok, () => false)) return true; await new Promise((r) => setTimeout(r, 30)); } };
   const running = await Promise.race([up(), ended.then(() => false)]);
-  return { running, output: () => output, end: (signal: NodeJS.Signals) => { child.kill(signal); return ended; } };
+  return { running, output: () => output, end: (signal: NodeJS.Signals) => { if (signal === 'SIGTERM' && process.platform === 'win32') child.send('shutdown'); else child.kill(signal); return ended; } };
 }
 const call = async (method: string, path: string, body?: object, cookie = '') => {
   const r = await fetch(`http://127.0.0.1:${freePort}/api${path}`, { method, headers: { cookie, ...(body && { 'content-type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }) });

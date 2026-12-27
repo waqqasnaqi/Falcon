@@ -8,6 +8,16 @@ import { copyPath } from './sqlite.ts';
 const NAME = /^falcon-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})-(.+)\.db$/;
 const DAY = 86_400_000;
 
+/** On Windows a virus scanner often holds a new file open for a moment, and it cannot be renamed until then. */
+async function rename(from: string, to: string): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try { return renameSync(from, to); } catch (error) {
+      if (tries === 10 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  }
+}
+
 /** Complete copies of the data file, logins included, kept on the server. */
 export class Copies {
   #timer: NodeJS.Timeout | undefined;
@@ -31,7 +41,7 @@ export class Copies {
       const file = openSync(part, 'r+');
       fsyncSync(file);
       closeSync(file);
-      renameSync(part, path);
+      await rename(part, path);
     } catch (error) {
       rmSync(part, { force: true });
       throw error;

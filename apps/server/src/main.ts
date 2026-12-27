@@ -1,5 +1,6 @@
+import './env.ts'; // First, because the lines below read settings.
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Alerts, channelFrom, couldNotStart } from './alerts.ts';
 import { buildApp } from './app.ts';
@@ -31,7 +32,7 @@ const copies = new Copies(db, copyFolder, async (error) => {
 // Left behind only when Falcon ends without closing its file.
 const running = resolve(folder, 'running');
 if (existsSync(running)) await alerts.report({ kind: 'stop', key: 'stop', title: 'Falcon stopped without closing down', error: `It had been running since ${readFileSync(running, 'utf8')}. Nothing that was saved is lost, but no safety copy was made. This follows a crash, a power cut, or switching the server off before stopping Falcon.` });
-try { writeFileSync(running, new Date().toISOString()); } catch (e) { console.error(`Could not write ${running}: ${(e as Error).message}`); }
+try { mkdirSync(folder, { recursive: true, mode: 0o700 }); writeFileSync(running, new Date().toISOString()); } catch (e) { console.error(`Could not write ${running}: ${(e as Error).message}`); }
 let ending = false;
 /** After an unexpected error nothing in memory can be trusted, so Falcon records it, tells someone and ends. */
 const crash = async (error: unknown) => {
@@ -61,15 +62,17 @@ await app.listen({ host: HOST, port: Number(PORT) });
 alerts.start();
 
 // Finishes what is being saved, takes a copy, then closes the file.
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-  process.on(signal, async () => {
-    if (ending) return;
-    ending = true;
-    await app.close();
-    await copies.stop();
-    await alerts.stop();
-    await db.destroy();
-    rmSync(running, { force: true });
-    process.exit(0);
-  });
-}
+const end = async () => {
+  if (ending) return;
+  ending = true;
+  await app.close();
+  await copies.stop();
+  await alerts.stop();
+  await db.destroy();
+  rmSync(running, { force: true });
+  process.exit(0);
+};
+// On Windows, SIGBREAK is Ctrl+Break and SIGHUP is closing the window.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(signal, end);
+// Windows programs cannot be sent SIGTERM. Whatever started Falcon, such as PM2, can send this message instead.
+process.on('message', (message) => { if (message === 'shutdown') void end(); });

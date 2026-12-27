@@ -1,0 +1,3 @@
+# The same files on every system. Windows needs its own line endings only for .cmd files.
+* text=auto eol=lf
+*.cmd text eol=crlf

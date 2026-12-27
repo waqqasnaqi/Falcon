@@ -6,13 +6,11 @@ Built so far: sign-in and permissions, plans with saved versions and history, th
 
 ## Run it
 
-You need Node.js 22.16 or later. There is no database to install: Falcon keeps everything in one file.
+You need Node.js 22.16 or later, on Windows or Linux. There is no database to install: Falcon keeps everything in one file.
 
-1. Copy `.env.example` to `.env` if you want to change any settings, then load it into your terminal:
+Falcon runs on Windows and Linux. To use it rather than change it, follow [`deploy/README.md`](deploy/README.md): one package runs on both, with no libraries to install. To work on the code:
 
-   ```bash
-   set -a; . ./.env; set +a
-   ```
+1. Copy `.env.example` to `.env` if you want to change any settings. Falcon reads it when it starts.
 
 2. Install and start:
 
@@ -63,7 +61,7 @@ To be told as it happens, create an incoming webhook in Slack, Teams or Google C
 
 ## If a password is forgotten
 
-A SuperAdmin can set a new one under Admin, Users and access. If no SuperAdmin can sign in, stop Falcon and run this on the server, with `DATA_DIR` set to the folder Falcon uses:
+A SuperAdmin can set a new one under Admin, Users and access. If no SuperAdmin can sign in, stop Falcon and run this in its folder. If Falcon keeps its data somewhere else, set `DATA_DIR` to that folder first:
 
 ```bash
 npm run reset-password -- USERNAME
@@ -83,7 +81,9 @@ docker run --rm -v falcon-data:/data falcon node apps/server/dist/reset-password
 | `npm test` | Calculation engine, permissions, saving, backups, exports, and killing the server in the middle of saving |
 | `npm run build && npm run e2e` | The whole journey in a browser, with accessibility scans, including a server restart and a restore. Needs Playwright with Chromium |
 
-GitHub runs all three on every push, and also builds the Docker image and checks that data survives a stop and start.
+| `npm run package && npm run smoke` | The package people run: set up, stop, kill, start again and reset a password, with nothing installed |
+
+GitHub runs all of them on Windows and Linux on every push, the package on the oldest and newest Node.js. It also builds the Docker image and checks that data survives a stop and start.
 
 ## Where things are
 
@@ -103,6 +103,7 @@ GitHub runs all three on every push, and also builds the Docker image and checks
 
 ## Rules worth knowing
 
+- Falcon must run on Windows and Linux from the same files. Do not add a library with compiled parts to the server. Build paths with `resolve` or `join`, and keep npm scripts free of shell commands that exist on only one system.
 - Every API route must declare who may use it, or the server will not start. `page` takes one page or a list where any is enough; `everyPage` needs all of them. Do not check a further page inside the route.
 - Put money in response fields named `cost`, `costs` or `rates`. The server removes those from anyone without "View rates and costs". Add new names to `PROTECTED_FIELDS`.
 - Change a plan only through `changePlan`. It checks, audits and updates the revision together.

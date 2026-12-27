@@ -1,3 +1,4 @@
+import './env.ts';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { dataFolder, migrationsDir } from './config.ts';

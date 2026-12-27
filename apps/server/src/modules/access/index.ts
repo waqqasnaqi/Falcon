@@ -1,5 +1,4 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { hash, verify } from '@node-rs/argon2';
 import { sql } from 'kysely';
 import { LEVELS, PAGES, PERMISSIONS, resolveAccess, type Access, type AreaLevels, type Capability, type Level, type OwnAccessView, type Page, type Permission, type RoleGrant, type UserFilter, type UsersView, userFields } from '@falcon/shared';
 import { applyChanges, sortedList, type Changes } from '../../changes.ts';
@@ -8,6 +7,7 @@ import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 import { findPerson, getPersonNames } from '../people/index.ts';
 import { areasOf, areasOfAll, getAreas } from './areas.ts';
+import { hash, verify } from './password.ts';
 import { getGroups, getRoles } from './roles.ts';
 
 export * from './roles.ts';

@@ -12,7 +12,7 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const PORT = 4100, URL_ = `http://127.0.0.1:${PORT}`, PW = 'a long enough password', shots = process.env.E2E_SHOTS;
 const data = await mkdtemp(`${tmpdir()}/falcon-e2e-`);
 const ready = async () => { for (let i = 0; i < 100; i++) { if (await fetch(`${URL_}/healthz`).then((r) => r.ok, () => false)) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('Falcon did not start'); };
-const launch = () => spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'apps/server/dist/main.js'], { env: { ...process.env, DATA_DIR: data, PORT, SETUP_CODE: 'e2e', INSECURE_COOKIES: 'true' }, stdio: ['ignore', 'ignore', 'inherit'] });
+const launch = () => spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'apps/server/dist/main.js'], { env: { ...process.env, DATA_DIR: data, PORT, SETUP_CODE: 'e2e', INSECURE_COOKIES: 'true', BACKUP_DIR: '', ALERT_WEBHOOK_URL: '' }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
 let server = launch();
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] }); // the Kudos garden needs WebGL
 const step = async (name, work) => {
@@ -839,7 +839,7 @@ try {
 
     // Stopping and starting the server keeps the data and the sign-in.
     const stopped = new Promise((done) => server.once('exit', done));
-    server.kill('SIGTERM');
+    if (process.platform === 'win32') server.send('shutdown'); else server.kill('SIGTERM');
     assert.equal(await stopped, 0);
     server = launch();
     await ready();

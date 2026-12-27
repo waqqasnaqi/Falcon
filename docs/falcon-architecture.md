@@ -509,7 +509,7 @@ This covers R33. Migration 010 adds `kudos`, `role_area_level` and `user_area_le
 
 ## 28. Deployment
 
-Falcon runs on one Linux server that you already have, at an address such as `servername:9090`.
+Falcon runs on one Linux server that you already have, at an address such as `servername:9090`. The same package also runs on a Windows computer.
 
 ![Deployment: browsers reach Falcon on port 9090 over HTTP. A release replaces the program folder and never the data folder.](diagram-deployment.svg)
 
@@ -519,11 +519,11 @@ The steps and the files to use are in `deploy/README.md`.
 | --- | --- | --- |
 | HTTP or HTTPS | Plain HTTP on port 9090 for now, on an internal network only | No certificate needed yet. **Passwords cross the network unencrypted**, so HTTPS should follow |
 | Program and data | `/opt/falcon` and `/var/lib/falcon`, with `DATA_DIR` set to the second | Without `DATA_DIR` the data is inside the program folder, where replacing the whole folder deletes it |
-| Libraries | Installed on the server with `npm ci --omit=dev`. Never copy `node_modules` from Windows | The password library is a different file on each system |
+| Windows and Linux | One package for both (`npm run package`). The server and its libraries are one file, so nothing is installed but Node.js | A library with compiled parts needs a different file on each system, so passwords use a WebAssembly Argon2id instead. Passwords saved before still work |
 | Keeping it running | A system service, as its own user without a login, that can write only to the data folder. It starts Falcon with the server and again if it fails | Falcon ends itself after an unexpected error (section 24) |
 | Address | Falcon needs the whole address, not a path such as `servername/falcon` | Its pages and API start at the root |
 | HTTPS later | nginx holds the certificate and passes requests to Falcon on `127.0.0.1:4000` | Only settings change, not data |
 
-**Tested** on Linux at an address other than `localhost`: first set-up, staying signed in, replacing the program without losing data, and resetting a password. **Not tested:** the service under a running systemd (its file was only checked), and nginx.
+**Tested** on Linux at an address other than `localhost`: first set-up, staying signed in, replacing the program without losing data, and resetting a password. GitHub runs all tests and the package on Windows and Linux at every push. **Not tested:** the service under a running systemd (its file was only checked), and nginx.
 
 The diagrams are `docs/diagram-*.svg`. They are text, so change them with the code they describe.
