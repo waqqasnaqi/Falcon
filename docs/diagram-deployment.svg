@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 -2 1154 672" width="1154" height="672" role="img" aria-label="Deployment on one Linux server: browsers and the uptime check reach nginx on port 9090 over HTTPS, which passes requests to Falcon. The program folder is replaced at each release; the data folder is not.">
+<style>text{font:13px 'IBM Plex Sans','Segoe UI',Arial,sans-serif;fill:#15232d}.zt{font-size:16px;font-weight:600}.bt{font-size:15px;font-weight:600}.sub{fill:#4a5b68}.zone{fill:#eef2f5}.big{fill:none;stroke:#27465b;stroke-width:2}.keep{fill:#d3e1ea}.box{fill:#fff;stroke:#b9c7d1}.solid{fill:#27465b}.gate{fill:#f2b705}.onS{fill:#fff}.onG{fill:#15232d}.disk{fill:#fff;stroke:#27465b;stroke-width:1.75}.ln{fill:none;stroke:#27465b;stroke-width:1.75;stroke-linejoin:round}.ah{fill:#27465b}</style>
+<rect x="3" y="-2" width="1154" height="672" fill="#fff"/>
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0 1 10 5 0 9z"/></marker></defs>
+<rect class="zone big" x="330" y="16" width="560" height="634" rx="10"/>
+<text class="zt" x="348" y="43" text-anchor="start">Your Linux server</text>
+<rect class="zone" x="20" y="40" width="220" height="232" rx="10"/>
+<text class="zt" x="38" y="67" text-anchor="start">People</text>
+<rect class="box" x="38" y="84" width="184" height="72" rx="6"/>
+<text class="bt " x="130.0" y="108.0" text-anchor="middle">Office computers</text>
+<text class="sub " x="130.0" y="126.0" text-anchor="middle">Chrome, Edge,</text>
+<text class="sub " x="130.0" y="143.0" text-anchor="middle">Safari, Firefox</text>
+<rect class="box" x="38" y="172" width="184" height="62" rx="6"/>
+<text class="bt " x="130.0" y="199.5" text-anchor="middle">Phones</text>
+<text class="sub " x="130.0" y="217.5" text-anchor="middle">leave and calendar</text>
+<text class="sub" x="130" y="258" text-anchor="middle">nothing to install</text>
+<polyline class="ln" points="240,156 362,156" marker-end="url(#a3)"/>
+<text class="lab" x="251" y="130" text-anchor="start">HTTPS</text>
+<text class="lab" x="251" y="146" text-anchor="start">port 9090</text>
+<rect class="gate" x="364" y="112" width="190" height="88" rx="6"/>
+<text class="bt onG" x="459.0" y="144.0" text-anchor="middle">nginx</text>
+<text class="sub onG" x="459.0" y="162.0" text-anchor="middle">holds the certificate</text>
+<text class="sub onG" x="459.0" y="179.0" text-anchor="middle">https://servername:9090</text>
+<polyline class="ln" points="554,156 652,156" marker-end="url(#a3)"/>
+<text class="lab" x="603" y="133" text-anchor="middle">HTTP, inside</text>
+<text class="lab" x="603" y="148" text-anchor="middle">the server</text>
+<rect class="solid" x="654" y="92" width="210" height="128" rx="6"/>
+<text class="bt onS" x="759.0" y="127.0" text-anchor="middle">Falcon</text>
+<text class="sub onS" x="759.0" y="145.0" text-anchor="middle">Node.js, one process</text>
+<text class="sub onS" x="759.0" y="162.0" text-anchor="middle">127.0.0.1:4000</text>
+<text class="sub onS" x="759.0" y="179.0" text-anchor="middle">started by systemd,</text>
+<text class="sub onS" x="759.0" y="196.0" text-anchor="middle">restarted if it fails</text>
+<rect class="zone" x="950" y="16" width="190" height="154" rx="10"/>
+<text class="zt" x="968" y="43" text-anchor="start">Outside</text>
+<rect class="box" x="966" y="52" width="158" height="46" rx="6"/>
+<text class="bt " x="1045.0" y="71.5" text-anchor="middle">Uptime check</text>
+<text class="sub " x="1045.0" y="89.5" text-anchor="middle">/healthz</text>
+<rect class="box" x="966" y="110" width="158" height="46" rx="6"/>
+<text class="bt " x="1045.0" y="129.5" text-anchor="middle">Chat channel</text>
+<text class="sub " x="1045.0" y="147.5" text-anchor="middle">Teams or Slack</text>
+<polyline class="ln" points="966,70 500,70 500,112" marker-end="url(#a3)"/>
+<text class="lab" x="512" y="62" text-anchor="start">is it running?</text>
+<polyline class="ln" points="864,133 966,133" marker-end="url(#a3)"/>
+<text class="lab" x="944" y="126" text-anchor="end">alerts</text>
+<rect class="zone" x="364" y="268" width="500" height="138" rx="10"/>
+<text class="zt" x="382" y="295" text-anchor="start">/opt/falcon</text>
+<text class="sub" x="846" y="295" text-anchor="end">replaced at every release</text>
+<rect class="box" x="382.0" y="312" width="108" height="76" rx="6"/>
+<text class="bt " x="436.0" y="346.5" text-anchor="middle">Server</text>
+<text class="sub " x="436.0" y="364.5" text-anchor="middle">apps/server/dist</text>
+<rect class="box" x="500.7" y="312" width="108" height="76" rx="6"/>
+<text class="bt " x="554.7" y="346.5" text-anchor="middle">Interface</text>
+<text class="sub " x="554.7" y="364.5" text-anchor="middle">apps/web/dist</text>
+<rect class="box" x="619.4" y="312" width="108" height="76" rx="6"/>
+<text class="bt " x="673.4" y="346.5" text-anchor="middle">Migrations</text>
+<text class="sub " x="673.4" y="364.5" text-anchor="middle">db/migrations</text>
+<rect class="box" x="738.1" y="312" width="108" height="76" rx="6"/>
+<text class="bt " x="792.1" y="346.5" text-anchor="middle">Libraries</text>
+<text class="sub " x="792.1" y="364.5" text-anchor="middle">node_modules</text>
+<polyline class="ln" points="720,268 720,220" marker-end="url(#a3)"/>
+<text class="lab" x="732" y="248" text-anchor="start">runs</text>
+<rect class="zone keep" x="364" y="450" width="500" height="176" rx="10"/>
+<text class="zt" x="382" y="477" text-anchor="start">/var/lib/falcon</text>
+<text class="sub" x="846" y="477" text-anchor="end">never replaced by a release</text>
+<path class="disk" d="M392 507v90a105.0 9 0 0 0 210 0v-90"/>
+<ellipse class="disk" cx="497.0" cy="507" rx="105.0" ry="9"/>
+<text class="bt" x="497.0" y="558.0" text-anchor="middle">falcon.db</text>
+<text class="sub" x="497.0" y="576.0" text-anchor="middle">all data and logins</text>
+<path class="disk" d="M630 507v90a105.0 9 0 0 0 210 0v-90"/>
+<ellipse class="disk" cx="735.0" cy="507" rx="105.0" ry="9"/>
+<text class="bt" x="735.0" y="558.0" text-anchor="middle">Safety copies</text>
+<text class="sub" x="735.0" y="576.0" text-anchor="middle">better on another disk</text>
+<polyline class="ln" points="602,556 630,556" marker-end="url(#a3)"/>
+<polyline class="ln" points="864,196 878,196 878,428 560,428 560,498" marker-end="url(#a3)"/>
+<text class="lab" x="572" y="445" text-anchor="start">reads and saves</text>
+<rect class="zone" x="20" y="330" width="220" height="200" rx="10"/>
+<text class="zt" x="38" y="357" text-anchor="start">Releases</text>
+<rect class="box" x="38" y="374" width="184" height="56" rx="6"/>
+<text class="bt " x="130.0" y="398.5" text-anchor="middle">GitHub</text>
+<text class="sub " x="130.0" y="416.5" text-anchor="middle">tested on every push</text>
+<polyline class="ln" points="130,430 130,458" marker-end="url(#a3)"/>
+<rect class="box" x="38" y="460" width="184" height="56" rx="6"/>
+<text class="bt " x="130.0" y="484.5" text-anchor="middle">Build computer</text>
+<text class="sub " x="130.0" y="502.5" text-anchor="middle">npm ci, npm run build</text>
+<polyline class="ln" points="222,488 300,488 300,337 364,337" marker-end="url(#a3)"/>
+<text class="lab" x="250" y="478" text-anchor="start">copy</text>
+<rect class="zone" x="950" y="450" width="190" height="140" rx="10"/>
+<text class="zt" x="968" y="477" text-anchor="start">SuperAdmin</text>
+<rect class="box" x="966" y="494" width="158" height="76" rx="6"/>
+<text class="bt " x="1045.0" y="520.0" text-anchor="middle">Excel backup</text>
+<text class="sub " x="1045.0" y="538.0" text-anchor="middle">kept away from</text>
+<text class="sub " x="1045.0" y="555.0" text-anchor="middle">the server</text>
+<polyline class="ln" points="864,165 920,165 920,532 966,532" marker-end="url(#a3)"/>
+<text class="lab" x="930" y="320" text-anchor="start">download</text>
+</svg>

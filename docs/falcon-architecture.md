@@ -2,7 +2,7 @@
 
 Companion to `falcon-rebuild-brief.md`. "R" numbers refer to requirements in that brief.
 
-**Status:** proposal. Assumptions are in section 1, and rules needing your confirmation are in section 12.
+**Status:** built, except the migration from the current Falcon (section 10). The targets in section 11 are still proposals. Sections 1 to 14 are the design, kept up to date with the code. Sections 15 to 27 record what was decided at each stage, and section 28 covers running it on a server.
 
 ## 1. Assumptions
 
@@ -19,17 +19,7 @@ You have not given scale, hosting or technology limits, so this design assumes:
 
 **One TypeScript application that keeps its data in one file (SQLite)**, divided internally into clear modules. No microservices, message queue or separate cache.
 
-```
-Browser (React)
-   |  HTTPS, JSON, session cookie
-   v
-Falcon server (exactly one per data folder)
-   |- API: sign-in > permission check > validation > handler
-   |- Modules: access | people | plan | cost | capacity | audit | transfer
-   |- Engine: pure calculation library, no data access
-   v
-falcon.db, plus dated safety copies
-```
+![Logical architecture: pages in the browser call one server. An access guard checks every request for data. Services use the business modules, which use the calculation engine and save to one data file.](diagram-logical.svg)
 
 **Why this shape**
 
@@ -39,12 +29,17 @@ falcon.db, plus dated safety copies
 
 **Technology**
 
+![Technical stack in six layers: interface, shared code, server, data, quality, and build and run.](diagram-stack.svg)
+
+The versions in the diagram are from 27 December 2026. `package-lock.json` has the current ones.
+
 | Layer | Choice | Reason |
 | --- | --- | --- |
 | Interface | React, Vite, TypeScript | Falcon is a signed-in, data-heavy tool with no need for search-engine pages |
-| Routing and data | TanStack Router, Query, Table and Virtual | Typed page addresses suit shareable filters; handles large grids |
+| Routing and data | TanStack Router, Query and Virtual | Typed page addresses suit shareable filters. Virtual keeps large grids fast; the grids themselves are our own code |
 | Design | Tailwind CSS tokens, Radix UI components | Accessible behaviour with full control of the look |
-| Charts | ECharts | Copes with dense timelines; each chart also gets a table view |
+| Charts and timelines | Our own, in HTML and SVG | They share columns with the grids, which a chart library cannot do, and it is one dependency fewer |
+| Kudos garden | Three.js | Draws the islands. Loaded only on that page |
 | Server | Node.js (current long-term release), Fastify | Small and mature; one place to enforce permissions |
 | Validation | Zod, shared by browser and server | Each rule is written once |
 | Database access | Kysely and Node's built-in SQLite, with plain SQL migrations | Falcon relies on database constraints that many ORMs hide |
@@ -64,15 +59,19 @@ falcon.db, plus dated safety copies
 
 | Module | Owns | May use |
 | --- | --- | --- |
-| Access | Logins, sessions, groups, access roles | People |
-| People | Directory, organisation structure, who is in which team | None |
-| Plan | Plans, lines, milestones, delivery teams, roles, assignments, cost groups, versions | People, Engine |
-| Cost | Rates, other costs, currency, budget, actuals | Plan, Engine |
-| Capacity | Leave, holidays, PIs, sprints, overrides | People, Engine |
-| Transfer | Exports, backup, restore, migration | All |
+| Access | Logins, sessions, groups, access roles, access to areas | People, Workspace, Audit |
+| People | Directory, countries, worker types, organisation structure, who is in which team | Audit |
+| Workspace | Time zone and first month of the financial year | Audit |
+| Capacity | Leave, holidays, PIs, sprints, overrides | People, Audit |
+| Plan | Plans, lines and their links, milestones, delivery teams, roles, cost groups, versions | People, Capacity, Audit |
+| Cost | Rates, other costs, exchange rates, budget, actuals | Plan, Audit |
+| Resourcing | Who fills each place in a delivery team | Plan, People, Audit |
+| Kudos | Thank-yous | People, Workspace, Audit |
 | Audit | Change history | None |
 
-Modules call each other through published functions, never each other's tables. An automated check enforces this.
+Any module may use the calculation engine. Modules call each other through published functions, never each other's tables. `architecture.test.ts` enforces this table.
+
+Work that needs several modules sits above them, in `apps/server/src`: page views, Excel exports, backup and restore, erasing a person, and alerts.
 
 ```
 apps/web          interface
@@ -96,7 +95,7 @@ db/migrations     SQL
 | Area | Tables |
 | --- | --- |
 | Shared | `person` (optional `country_id`), `worker_type`, `country` (weekend), `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
-| Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission`, `role_area_level`, `user_area_level` |
+| Access | `user_account` (optional `person_id`), `session`, `sign_in_throttle`, `access_group`, `group_member`, `access_role`, `group_role`, `role_capability_level`, `role_page_level`, `role_permission`, `role_area_level`, `user_area_level` |
 | Kudos | `kudos` |
 | Plan | `plan` (status, committed, revision, and the calendar it follows), `plan_holiday` (only for a plan with its own calendar), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `cost_group`, `plan_version` |
 | Cost | `rate` (start date only), `cost_item`, `fx_rate`, `budget`, `actual` |
@@ -141,7 +140,7 @@ These timings exclude database reads, leave lookups and sending results, so trea
 
 1. Find the session and confirm the user is active.
 2. Work out their page levels and named permissions from their groups.
-3. Compare with what the route requires.
+3. Compare with what the route requires: one page, any of several, or all of several.
 4. Run the handler, then remove any fields the user may not see.
 
 **Safeguards**
@@ -185,7 +184,7 @@ Each view has one filter definition listing its fields, types and required permi
 - **Workspace backup:** one Excel workbook, one sheet per table. Restore checks everything first, then applies it in one transaction. Logins and permissions are never in the file, so a spreadsheet cannot grant access; logins missing here are listed.
 - **Safety copies:** complete copies of the data file, made at start, at stop, daily, and before every restore or upgrade. They can be restored from the Backup page. Keep them on another disk, and rehearse a restore before launch and then every quarter.
 
-**Migration from current Falcon**
+**Migration from current Falcon** (planned, not built)
 
 1. Load the old export into temporary tables without changing it.
 2. Match people, map statuses and convert permissions.
@@ -507,3 +506,23 @@ This covers R33. Migration 010 adds `kudos`, `role_area_level` and `user_area_le
 | Without WebGL | The page opens as a list | Everything in the garden is also in the list |
 | Reduced motion | The scene stands still. Anyone can also pause it | |
 | Large gardens | Islands are built one per frame, the one in view first. From afar, detail smaller than a pixel is dropped and the scene is drawn 15 times a second | Tried with 12 islands, 300 people and 1,500 thank-yous. Building all of it at once froze the page for four seconds |
+
+## 28. Deployment
+
+Falcon runs on one Linux server that you already have, at an address such as `servername:9090`.
+
+![Deployment: browsers reach nginx on port 9090 over HTTPS, which passes requests to Falcon on the same server. A release replaces the program folder and never the data folder.](diagram-deployment.svg)
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Program and data | Two folders, such as `/opt/falcon` and `/var/lib/falcon`. Set `DATA_DIR` to the second | Without `DATA_DIR` the data is inside the program folder, where replacing the whole folder deletes it |
+| Libraries | Install them on the server with `npm ci --omit=dev`. Do not copy `node_modules` from Windows | The password library is a different file on each system |
+| HTTPS | Recommended: nginx holds the certificate and passes requests to Falcon on `127.0.0.1:4000`, with `TRUST_PROXY=true` | Passwords and sessions are encrypted on the network |
+| nginx setting | `proxy_set_header Host $http_host;` | Falcon compares the address, with its port, and refuses saves if they differ |
+| Without nginx | `HOST=0.0.0.0`, `PORT=9090` and `INSECURE_COOKIES=true` | Only for a trial on an internal network, because passwords are not encrypted |
+| Keeping it running | A system service that starts Falcon with the server and again if it ends | Falcon ends itself after an unexpected error (section 24) |
+| Address | Falcon needs the whole address, not a path such as `servername/falcon` | Its pages and API start at the root |
+
+**Not decided or tested yet.** HTTPS is a recommendation still to be agreed, and the nginx set-up has not been tried. Running over plain HTTP on port 9090 has been, and so has installing with `npm ci --omit=dev` on Linux.
+
+The diagrams are `docs/diagram-*.svg`. They are text, so change them with the code they describe.
