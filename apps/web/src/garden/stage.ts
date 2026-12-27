@@ -157,7 +157,7 @@ export class Stage {
   private resize(): void {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (w < 2 || h < 2) return;
-    const dpr = Math.max(1, Math.min(devicePixelRatio || 1, w < NARROW ? 2.5 : 2) * this.quality);
+    const dpr = Math.max(0.7, Math.min(devicePixelRatio || 1, w < NARROW ? 2.5 : 2) * this.quality);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.view.resize(w, h, dpr);
@@ -166,7 +166,8 @@ export class Stage {
   }
   /** Draws with fewer pixels on a computer that cannot keep up. */
   private govern(gap: number): void {
-    if (gap <= 0 || gap > 250) return;
+    // Longer than two seconds is a page that was out of sight.
+    if (gap <= 0 || gap > 2000) return;
     this.late = gap > 30 ? this.late + gap : Math.max(0, this.late - 2);
     if (this.late < 1600) return;
     this.late = 0;
@@ -193,7 +194,9 @@ export class Stage {
     U.uBoil.value = state.calm ? 0 : Math.floor(state.time * 7);
     const calmer = wind + ((state.calm ? 0 : 1) - wind) * Math.min(1, dt * 2.5);
     U.uWind.value = calmer < 0.004 && state.calm ? 0 : calmer;
-    view.update(dt);
+    // However few frames a computer manages, a move and the opening take as long as they should.
+    view.update(Math.max(dt, Math.min(0.25, gap / 1000)));
+    if (garden.intro) garden.intro.t += Math.max(0, Math.min(0.5, gap / 1000) - dt);
     if (this.pointer && !view.dragging) { const { x, y } = this.pointer; this.point(this.at(x, y, 0.8), x, y); if (state.calm) this.pointer = undefined; }
     garden.update(dt, state.time, Date.now());
     this.art.pump(3);

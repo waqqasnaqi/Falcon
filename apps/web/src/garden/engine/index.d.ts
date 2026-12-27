@@ -47,7 +47,7 @@ export class FlowerArt { constructor(renderer: WebGLRenderer); waiting: Map<stri
 export class Garden {
   constructor(scene: Scene);
   hover: string | null; open: string | null; ringed: string | null; hoverTeam: string | null; openTeam: string | null; hoverLot: object | null;
-  islands: Map<string, { dispose(): void }>; plots: Map<string, { dispose(): void; beds: { flowers: { group: { visible: boolean } } | null }[] }>; bridges?: { dispose(): void } | null; intro: object | null;
+  islands: Map<string, { dispose(): void }>; plots: Map<string, { dispose(): void; beds: { flowers: { group: { visible: boolean } } | null }[] }>; bridges?: { dispose(): void } | null; intro: { t: number } | null;
   sync(model: GardenModel, now: number, animate?: boolean): void; update(dt: number, time: number, now: number): void; busy(): boolean;
   bounds(): { minX: number; maxX: number; minZ: number; maxZ: number }; wholePoints(): Points; fitPoints(tid: string): Points; plotPoints(pid: string): Points | null;
   tagAnchor(pid: string): Vector3 | null; centreAnchor(tid: string): Vector3 | null;
