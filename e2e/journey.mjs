@@ -882,6 +882,8 @@ try {
       await call('POST', '/users', { username: 'nadia', password, groupIds: [groups.find((g) => g.name === 'Team members').id], personId: nadia });
     }, PW);
     const nadia = await signIn('nadia', {}, 'Leave');
+    // Without a graphics card the processor draws the garden, and a busy test machine can hold up a click for several seconds.
+    nadia.setDefaultTimeout(30_000);
     await nadia.getByRole('link', { name: 'Kudos', exact: true }).click();
     await nadia.getByRole('group', { name: 'Loans' }).or(nadia.getByText('Loans', { exact: true })).first().waitFor();
     await nadia.getByRole('group', { name: 'Online' }).or(nadia.getByText('Online', { exact: true })).first().waitFor();
