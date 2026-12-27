@@ -1,0 +1,28 @@
+# Runs Falcon as a system service. Copy to /etc/systemd/system/falcon.service. Steps: deploy/README.md
+[Unit]
+Description=Falcon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=falcon
+Group=falcon
+WorkingDirectory=/opt/falcon
+EnvironmentFile=/etc/falcon.env
+# Creates /var/lib/falcon and gives it to the falcon user. Data stays here when /opt/falcon is replaced.
+StateDirectory=falcon
+StateDirectoryMode=0700
+Environment=NODE_ENV=production DATA_DIR=/var/lib/falcon
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning apps/server/dist/main.js
+# Falcon ends itself after an unexpected error, so that it starts again clean.
+Restart=on-failure
+RestartSec=5
+# Stopping finishes what is being saved and makes a safety copy.
+TimeoutStopSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

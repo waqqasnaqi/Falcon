@@ -45,7 +45,7 @@ Everything is in one file, `falcon.db`, in the `data` folder or wherever `DATA_D
 
 - **Stopping the server is safe.** Every save reaches the disk before Falcon says it is saved. Stop it with Ctrl+C or `docker stop` so that it also makes a safety copy.
 - **Keep the folder on a local or attached disk.** Network shares can break file locking, which Falcon relies on.
-- **Keep it apart from the program on a server.** Set `DATA_DIR` to a folder outside it, so that replacing the program cannot delete the data. Section 28 of `docs/falcon-architecture.md` covers deployment.
+- **Keep it apart from the program on a server.** Set `DATA_DIR` to a folder outside it, so that replacing the program cannot delete the data. The steps and settings are in [`deploy/README.md`](deploy/README.md).
 - **Run one Falcon per folder.** A second one refuses to start.
 - **Safety copies** are made when Falcon starts, stops, restores or upgrades, and daily while it runs. The newest ten are kept, then one a day for 30 days; those made before a restore or upgrade are kept for 90 days. Set `BACKUP_DIR` to put them on another disk.
 - **Backup** (SuperAdmins only) downloads everything except logins and permissions as one Excel workbook. Restoring checks the file, shows what would change, and makes a safety copy first.

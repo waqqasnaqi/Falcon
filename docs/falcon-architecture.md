@@ -511,18 +511,19 @@ This covers R33. Migration 010 adds `kudos`, `role_area_level` and `user_area_le
 
 Falcon runs on one Linux server that you already have, at an address such as `servername:9090`.
 
-![Deployment: browsers reach nginx on port 9090 over HTTPS, which passes requests to Falcon on the same server. A release replaces the program folder and never the data folder.](diagram-deployment.svg)
+![Deployment: browsers reach Falcon on port 9090 over HTTP. A release replaces the program folder and never the data folder.](diagram-deployment.svg)
+
+The steps and the files to use are in `deploy/README.md`.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Program and data | Two folders, such as `/opt/falcon` and `/var/lib/falcon`. Set `DATA_DIR` to the second | Without `DATA_DIR` the data is inside the program folder, where replacing the whole folder deletes it |
-| Libraries | Install them on the server with `npm ci --omit=dev`. Do not copy `node_modules` from Windows | The password library is a different file on each system |
-| HTTPS | Recommended: nginx holds the certificate and passes requests to Falcon on `127.0.0.1:4000`, with `TRUST_PROXY=true` | Passwords and sessions are encrypted on the network |
-| nginx setting | `proxy_set_header Host $http_host;` | Falcon compares the address, with its port, and refuses saves if they differ |
-| Without nginx | `HOST=0.0.0.0`, `PORT=9090` and `INSECURE_COOKIES=true` | Only for a trial on an internal network, because passwords are not encrypted |
-| Keeping it running | A system service that starts Falcon with the server and again if it ends | Falcon ends itself after an unexpected error (section 24) |
+| HTTP or HTTPS | Plain HTTP on port 9090 for now, on an internal network only | No certificate needed yet. **Passwords cross the network unencrypted**, so HTTPS should follow |
+| Program and data | `/opt/falcon` and `/var/lib/falcon`, with `DATA_DIR` set to the second | Without `DATA_DIR` the data is inside the program folder, where replacing the whole folder deletes it |
+| Libraries | Installed on the server with `npm ci --omit=dev`. Never copy `node_modules` from Windows | The password library is a different file on each system |
+| Keeping it running | A system service, as its own user without a login, that can write only to the data folder. It starts Falcon with the server and again if it fails | Falcon ends itself after an unexpected error (section 24) |
 | Address | Falcon needs the whole address, not a path such as `servername/falcon` | Its pages and API start at the root |
+| HTTPS later | nginx holds the certificate and passes requests to Falcon on `127.0.0.1:4000` | Only settings change, not data |
 
-**Not decided or tested yet.** HTTPS is a recommendation still to be agreed, and the nginx set-up has not been tried. Running over plain HTTP on port 9090 has been, and so has installing with `npm ci --omit=dev` on Linux.
+**Tested** on Linux at an address other than `localhost`: first set-up, staying signed in, replacing the program without losing data, and resetting a password. **Not tested:** the service under a running systemd (its file was only checked), and nginx.
 
 The diagrams are `docs/diagram-*.svg`. They are text, so change them with the code they describe.
