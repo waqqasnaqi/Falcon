@@ -1,6 +1,6 @@
 import { periodsIn } from '@falcon/engine';
 import { CAPABILITY_NAMES, PAGES, PAGE_NAMES, PERMISSIONS, PERMISSION_NAMES, type Capability, type Page } from '@falcon/shared';
-import type { ProblemsView, CostView, PlanSettingsView, WorkspaceHistoryView, WorkspaceView, BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, OverviewFigures, OverviewView, PeopleView, PeriodView, PlanSummary, PlansView, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
+import type { KudosKind, KudosListView, ProblemsView, CostView, PlanSettingsView, WorkspaceHistoryView, WorkspaceView, BudgetView, CapacityRow, CapacitySettings, CapacityView, CatalogueView, DemandView, HistoryView, LeavePage, OrganisationView, PisView, MilestonesView, OverviewFigures, OverviewView, PeopleView, PeriodView, PlanSummary, PlansView, ProjectView, ResourcingView, StaffingFigures, UsersView, WorkloadView } from '@falcon/shared';
 import type { Cell, Column, Sheet, Table, Value } from './excel.ts';
 
 /** Page data has already had hidden fields removed, so a sheet must cope with costs and contacts being absent. */
@@ -169,6 +169,13 @@ export function peopleSheets(v: PeopleView, c: ExportContext): Sheet[] {
 }
 
 const LEVEL = { none: 'No access', read: 'View', write: 'View and change' };
+const KUDOS: Record<KudosKind, string> = { thanks: 'Thanks', kudos: 'Kudos', 'shout-out': 'Shout-out' };
+export const kudosSheets = (v: KudosListView, c: ExportContext): Sheet[] => [
+  summary('Kudos', v, c, [facts('At a glance', [['Thank-yous that match', v.total], ['People thanked', new Set(v.kudos.map((k) => k.toId)).size], ['People giving thanks', new Set(v.kudos.map((k) => k.fromId)).size]]),
+    tally('By area', 'Area', v.kudos.map((k) => k.area || 'In no area')), tally('By kind', 'Kind', v.kudos.map((k) => KUDOS[k.kind])), tally('By person thanked', 'Thanked', v.kudos.map((k) => k.to))]),
+  { name: 'Kudos', tables: [{ columns: [{ header: 'When', kind: 'datetime' }, ...text('Thanked', 'Area', 'From', 'Kind'), { header: 'Note', width: 70 }], rows: v.kudos.map((k) => [local(k.at, c.timeZone), k.to, k.area, k.from, KUDOS[k.kind], k.note]) }] },
+];
+const ISLAND = { none: 'No access', read: 'See', write: 'See and thank' };
 export function userSheets(v: UsersView, c: ExportContext): Sheet[] {
   const groups = new Map(v.groups.map((g) => [g.id, g.name])), roles = new Map(v.roles.map((r) => [r.id, r.name]));
   const pages = Object.keys(PAGES) as Page[];
@@ -178,7 +185,10 @@ export function userSheets(v: UsersView, c: ExportContext): Sheet[] {
     { name: 'Users', tables: [{ columns: [...text('Username', 'Active', 'SuperAdmin', 'Groups', 'Person'), { header: 'Last sign-in', kind: 'datetime' }], rows: v.users.map((u) => [u.username, u.active ? 'Yes' : 'No', u.superAdmin ? 'Yes' : 'No', u.groupIds.map((g) => groups.get(g)).join(', '), u.personName, u.lastSignIn && local(u.lastSignIn, c.timeZone)]) }] },
     { name: 'Roles', tables: [
       { title: 'What each role can open', columns: [{ header: 'Page', width: 30 }, ...text('Area'), ...v.roles.map((r) => ({ header: r.name, width: 18 }))], rows: pages.map((p) => [PAGE_NAMES[p], CAPABILITY_NAMES[PAGES[p] as Capability], ...v.roles.map((r) => LEVEL[r.pages[p] ?? r.capabilities[PAGES[p]] ?? 'none'])]) },
-      { title: 'What each role may also do', columns: [{ header: 'Permission', width: 44 }, ...v.roles.map((r) => ({ header: r.name, width: 18 }))], rows: PERMISSIONS.map((p) => [PERMISSION_NAMES[p], ...v.roles.map((r) => (r.permissions.includes(p) ? 'Yes' : 'No'))]) }] },
+      { title: 'What each role may also do', columns: [{ header: 'Permission', width: 44 }, ...v.roles.map((r) => ({ header: r.name, width: 18 }))], rows: PERMISSIONS.map((p) => [PERMISSION_NAMES[p], ...v.roles.map((r) => (r.permissions.includes(p) ? 'Yes' : 'No'))]) },
+      { title: 'Whose islands each role can see in the Kudos garden', columns: [{ header: 'Area', width: 30 }, ...v.roles.map((r) => ({ header: r.name, width: 18 }))],
+        rows: [{ id: 'all', name: 'Every area' }, { id: 'own', name: 'Their own area' }, ...v.areas].map((a) => [a.name, ...v.roles.map((r) => (r.areas[a.id] ? ISLAND[r.areas[a.id]!] : a.id === 'all' ? ISLAND.none : 'Same as the rest'))]) }] },
+    ...(v.areas.length ? [{ name: 'Kudos areas', tables: [{ columns: [{ header: 'Username' }, { header: 'Person' }, ...v.areas.map((a) => ({ header: a.name, width: 18 }))], rows: v.users.map((u) => [u.username, u.personName, ...v.areas.map((a) => { const l = u.areas[a.id]!; return ISLAND[l.set ?? l.roles]; })]) }] }] : []),
   ];
 }
 export function workspaceHistorySheets(v: WorkspaceHistoryView, c: ExportContext): Sheet[] {

@@ -16,15 +16,15 @@ const FORMAT = 'Falcon backup 1';
 export const BACKED_UP = {
   workspace_setting: 'Settings', worker_type: 'Worker types', country: 'Countries', person: 'People', organisation_unit: 'Organisation', team_allocation: 'Team allocations', holiday: 'Capacity holidays', leave_type: 'Leave types', leave: 'Leave', pi: 'PIs', sprint: 'Sprints', sprint_override: 'Capacity changes', pi_record: 'Closed PI figures',
   plan: 'Plans', plan_holiday: 'Holidays', role: 'Roles', rate: 'Rates', fx_rate: 'Exchange rates', cost_group: 'Cost groups', budget: 'Budgets',
-  delivery_team: 'Teams', delivery_team_role: 'Team roles', project_line: 'Lines', line_team: 'Line teams', line_dependency: 'Dependencies', cost_item: 'Other costs', actual: 'Actuals', milestone: 'Milestones', resource_assignment: 'Assignments', plan_version: 'Versions', audit_entry: 'History',
+  delivery_team: 'Teams', delivery_team_role: 'Team roles', project_line: 'Lines', line_team: 'Line teams', line_dependency: 'Dependencies', cost_item: 'Other costs', actual: 'Actuals', milestone: 'Milestones', resource_assignment: 'Assignments', kudos: 'Kudos', plan_version: 'Versions', audit_entry: 'History',
 } as const;
 /** Left out on purpose: a spreadsheet must never be able to carry passwords or grant access. Safety copies on the server hold these. */
-export const NOT_BACKED_UP = ['user_account', 'session', 'sign_in_throttle', 'access_role', 'role_capability_level', 'role_page_level', 'role_permission', 'access_group', 'group_role', 'group_member', 'schema_migration', 'erasing', 'problem'];
+export const NOT_BACKED_UP = ['user_account', 'session', 'sign_in_throttle', 'access_role', 'role_capability_level', 'role_page_level', 'role_permission', 'role_area_level', 'user_area_level', 'access_group', 'group_role', 'group_member', 'schema_migration', 'erasing', 'problem'];
 type Name = keyof typeof BACKED_UP;
 const TABLES = Object.keys(BACKED_UP) as Name[];
 /** Shown beside an id so people can follow the sheet. Ignored when restoring. */
 const NAMES: Record<string, { header: string; table: Name }> = {
-  plan_id: { header: 'Plan name', table: 'plan' }, person_id: { header: 'Person name', table: 'person' }, owner_id: { header: 'Owner name', table: 'person' }, team_id: { header: 'Team name', table: 'delivery_team' },
+  from_id: { header: 'From', table: 'person' }, to_id: { header: 'Thanked', table: 'person' }, plan_id: { header: 'Plan name', table: 'plan' }, person_id: { header: 'Person name', table: 'person' }, owner_id: { header: 'Owner name', table: 'person' }, team_id: { header: 'Team name', table: 'delivery_team' },
   role_id: { header: 'Role name', table: 'role' }, line_id: { header: 'Line name', table: 'project_line' }, after_id: { header: 'After line name', table: 'project_line' }, type_id: { header: 'Type name', table: 'worker_type' }, organisation_team_id: { header: 'Organisation team', table: 'organisation_unit' }, parent_id: { header: 'Belongs to', table: 'organisation_unit' }, pi_id: { header: 'PI name', table: 'pi' }, sprint_id: { header: 'Sprint name', table: 'sprint' }, country_id: { header: 'Country name', table: 'country' }, cost_group_id: { header: 'Cost group name', table: 'cost_group' },
 };
 /** Two tables use these names for something else. */

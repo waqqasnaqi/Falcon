@@ -55,6 +55,7 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 | 13 | Backup, restore and legacy import | Workspace backup; one-off migration of old data | Must |
 | 14 | Filtering | One consistent filter bar on every view: dates, people, teams, cost and more | Must |
 | 15 | Global search, quick add | Find, go to or add anything from any page | Must |
+| 16 | Kudos garden | Thank people. Each area is an island, where every thank-you grows a flower; who sees and thanks in which area is set by permission | Should |
 
 ## 3. Suggested build order
 
@@ -78,6 +79,10 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 | R1 | **Sign-in.** Every page and API request is authenticated. Usernames are unique and case-insensitive. Deactivated users are refused on their next request. Users can change their own password, which invalidates the old one. Administrator-set passwords have at least 12 characters. After five failures for a username, sign-in is delayed 30 seconds, doubling to a maximum of 15 minutes; success resets it. The first SuperAdmin is created at setup; failed setup never allows anonymous access. | SR-01, ACC-01, ACC-02, ACC-03, NFR-02 |
 | R2 | **Permissions.** People get roles only through groups. A role gives None, Read or Write for a capability, and can set a different level for a page. It can also include named permissions (listed below). When someone has several roles, the highest level applies to each page. Access is denied by default and enforced on the server, including in exports and search; the interface shows only what is permitted. Changes apply from the next request. Users can view their own access and which group gave it. | SR-02, ACC-03, CAP-02 |
 | R3 | **Administration.** SuperAdmin is set on the account, not through a group; SuperAdmins have full access. They manage users, groups and roles, set the workspace time zone, financial-year start and worker types, and see every change in one history. They can set a new password for anyone else, which signs that person out everywhere. If no SuperAdmin can sign in, a command on the server sets a new password. The last active SuperAdmin cannot be removed, demoted or deactivated. | ACC-04, ACC-05, ACC-06 |
+
+**Access to areas in the Kudos garden**
+
+For each area a role gives No access, See, or See and thank. It can do so for every area, for someone's own area (the area of their main team), and for single areas. The highest level from someone's roles applies. A SuperAdmin can replace it for one user and one area, up or down. Every starting role gives See and thank in people's own area only. SuperAdmins see and thank everywhere.
 
 **Named permissions**
 
@@ -182,6 +187,12 @@ Cost cannot be filtered by named person, because it is calculated from role rate
 | R28 | **PI capacity view.** For a chosen PI: grid, sprint chart, leave impact, summary cards and PI management. Filters apply everywhere and subtotals match their children. Inactive or excluded people are omitted. Split people are never double-counted. Calculation follows section 5. | CAP-17, CAP-19 |
 | R29 | **Demand against capacity.** By day, sprint, month or quarter, compare demand from linked delivery teams with the organisation team's available days, showing the surplus or shortfall. Demand covers Committed plans, plus one uncommitted plan the user chooses to test. It can be narrowed to chosen plans and delivery teams. Unlinked delivery teams are listed, so missing demand is visible. Users need Read access to both Plan and Team Capacity. | New (D2) |
 | R30 | **Capacity by period.** Show available days by day, sprint, month or quarter for any date range, with or without a PI, by person, organisation team, area or portfolio. Users switch period without losing filters, and can open any figure to see working days, holidays, leave, active capacity, adjustments and shares. All periods add up from the same daily figures, so totals always agree; partial periods are marked. A person counts only between their start and end dates. The daily view shows up to 92 days at a time. | New (requested) |
+
+### Kudos garden
+
+| ID | Requirement | Source |
+| --- | --- | --- |
+| R33 | **Kudos garden.** One island per area, with a plot for everyone in it who has been thanked. Someone's area is that of the team with the largest share of their time today. A thank-you has a person, a kind (thanks, kudos or shout-out) and an optional note of up to 140 characters; nobody can thank themselves. Limits: 20 a day, and two shout-outs a week. A flower is shown for 60 days, and the list keeps everything. The giver can change the note; the giver, the person thanked and SuperAdmins can remove it. The same content is available as a filtered list and in Excel | Added |
 
 ## 5. Calculation rules
 

@@ -14,7 +14,7 @@ const data = await mkdtemp(`${tmpdir()}/falcon-e2e-`);
 const ready = async () => { for (let i = 0; i < 100; i++) { if (await fetch(`${URL_}/healthz`).then((r) => r.ok, () => false)) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('Falcon did not start'); };
 const launch = () => spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'apps/server/dist/main.js'], { env: { ...process.env, DATA_DIR: data, PORT, SETUP_CODE: 'e2e', INSECURE_COOKIES: 'true' }, stdio: ['ignore', 'ignore', 'inherit'] });
 let server = launch();
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] }); // the Kudos garden needs WebGL
 const step = async (name, work) => {
   try { await work(); } catch (e) { if (shots) for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: `${shots}/failed-${i}.png` }).catch(() => {}); throw e; }
   console.log(`ok  ${name}`);
@@ -870,6 +870,57 @@ try {
     await boss.getByLabel('Name of Changed on Monday').waitFor();
     assert.deepEqual(boss.problems, []);
   });
+  await step('thank someone in the Kudos garden, only where access allows it', async () => {
+    const boss = await signIn('admin');
+    await boss.evaluate(async (password) => {
+      const call = async (method, path, body) => { const r = await fetch(`/api${path}`, { method, body: body && JSON.stringify(body), headers: body && { 'content-type': 'application/json' } }), data = await r.json(); if (!r.ok) throw new Error(`${path}: ${data.message}`); return data; };
+      const { types } = await call('GET', '/people'), { groups } = await call('GET', '/users');
+      const unit = async (kind, name, parentId) => (await call('POST', '/organisation/units', { kind, name, parentId })).id;
+      const join = async (name, teamId) => { const { id } = await call('POST', '/people', { name, typeId: types[0].id }); await call('POST', '/organisation/placements', { people: [{ id, teams: [] }], startDate: '2024-01-01', teams: [{ teamId, share: 100 }] }); return id; };
+      const lending = await unit('team', 'Lending', await unit('area', 'Loans', null)), web = await unit('team', 'Web', await unit('area', 'Online', null));
+      const nadia = await join('Nadia Rahimi', lending); await join('Lena Fischer', lending); await join('Otto Brandt', web);
+      await call('POST', '/users', { username: 'nadia', password, groupIds: [groups.find((g) => g.name === 'Team members').id], personId: nadia });
+    }, PW);
+    const nadia = await signIn('nadia', {}, 'Leave');
+    await nadia.getByRole('link', { name: 'Kudos', exact: true }).click();
+    await nadia.getByRole('group', { name: 'Loans' }).or(nadia.getByText('Loans', { exact: true })).first().waitFor();
+    assert.equal(await nadia.getByText('Online', { exact: true }).count(), 0, 'an island they have no access to');
+    await press(nadia, 'Thank someone');
+    assert.deepEqual(await nadia.getByLabel('Who').locator('option').allTextContents(), ['Choose a person', 'Lena Fischer']);
+    await fill(nadia, { Who: 'Lena Fischer', Note: 'Stayed late for the release' });
+    await nadia.getByLabel('Shout-out').check();
+    await accessible(nadia, 'thank');
+    await press(nadia, 'Plant thank-you');
+    await nadia.getByText('Stayed late for the release').waitFor();
+    await accessible(nadia, 'garden');
+    // A SuperAdmin lets them look at the other island, and then thank there too.
+    await boss.goto(`${URL_}/users?view=areas`);
+    const cell = boss.getByLabel('nadia in Online');
+    await cell.selectOption({ label: 'See' });
+    await boss.getByText('nadia, Online: see', { exact: true }).waitFor();
+    await accessible(boss, 'kudos-areas');
+    await nadia.goto(`${URL_}/kudos?island=all`);
+    await nadia.getByRole('button', { name: 'Online', exact: true }).first().waitFor();
+    await press(nadia, 'Thank someone');
+    assert.equal(await nadia.getByLabel('Who').locator('option', { hasText: 'Otto Brandt' }).count(), 0, 'may look, but not thank');
+    await cell.selectOption({ label: 'See and thank' });
+    await boss.getByText('nadia, Online: see and thank', { exact: true }).waitFor();
+    await nadia.reload();
+    await press(nadia, 'Thank someone');
+    await fill(nadia, { Who: 'Otto Brandt' });
+    await press(nadia, 'Plant thank-you');
+    await nadia.goto(`${URL_}/kudos?view=list`);
+    await nadia.getByRole('row', { name: /Otto Brandt.*Thanks.*Nadia Rahimi/ }).waitFor();
+    await accessible(nadia, 'kudos-list');
+    const phone = await signIn('nadia', { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' }, 'Leave');
+    for (const [name, path] of [['garden', '/kudos'], ['kudos-list', '/kudos?view=list']]) {
+      await phone.goto(URL_ + path); await phone.getByRole('heading', { name: 'Kudos garden' }).waitFor(); await phone.getByText('Lena Fischer').first().waitFor();
+      assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways on a phone`);
+      await accessible(phone, `phone-${name}`);
+    }
+    assert.deepEqual([...boss.problems, ...nadia.problems, ...phone.problems], []);
+    for (const p of [boss, nadia, phone]) await p.context().close();
+  });
   await step('report a page that breaks, and mark the problem as fixed', async () => {
     const boss = await signIn('admin');
     await boss.route('**/api/people?*', (r) => r.fulfill({ json: {} }));
@@ -905,7 +956,7 @@ try {
     // Every step has to lead to a page that opens.
     await admin.goto(`${URL_}/help`);
     const jobs = await admin.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link').evaluateAll((all) => all.map((a) => a.href)), pages = new Set();
-    assert.equal(jobs.length, 16);
+    assert.equal(jobs.length, 17);
     for (const job of jobs) { await admin.goto(job); await admin.locator('ol li').first().waitFor(); for (const href of await admin.locator('ol').getByRole('link').evaluateAll((all) => all.map((a) => a.href))) pages.add(href); }
     const left = [...pages];
     await Promise.all([1, 2, 3].map(async () => {

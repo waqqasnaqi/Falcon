@@ -96,7 +96,8 @@ db/migrations     SQL
 | Area | Tables |
 | --- | --- |
 | Shared | `person` (optional `country_id`), `worker_type`, `country` (weekend), `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
-| Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission` |
+| Access | `user_account` (optional `person_id`), `session`, `access_group`, `group_member`, `access_role`, `group_role`, `role_page_level`, `role_permission`, `role_area_level`, `user_area_level` |
+| Kudos | `kudos` |
 | Plan | `plan` (status, committed, revision, and the calendar it follows), `plan_holiday` (only for a plan with its own calendar), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `cost_group`, `plan_version` |
 | Cost | `rate` (start date only), `cost_item`, `fx_rate`, `budget`, `actual` |
 | Capacity | `holiday` (optional `country_id`), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_record` (figures of a closed PI) |
@@ -487,3 +488,21 @@ This covers R12: working in the grid, the order of work, and moving lines by dra
 | Code | `timeline.ts` holds the date arithmetic with tests, `PlanGrid.tsx` the grid, `MoveDialog.tsx` the question, `Dependencies.tsx` the links | |
 | Columns | Month, quarter or year, with quarters and years of the financial year. A part of a year is drawn narrower than a whole one | The same periods as Cost, Budget and Resourcing. Weeks were removed: exact days are in the cells and shown while dragging |
 | Dates on a plan's pages | A financial year of the plan, then a quarter or month of it, or the current month, quarter or year. Older links with other dates still work | Plans are funded and reported by financial year. History keeps exact dates, because it is about when something was changed |
+
+## 27. Kudos garden
+
+This covers R33. Migration 010 adds `kudos`, `role_area_level` and `user_area_level`. The drawing code comes from the "Kudos Garden" page in the Claude gallery; its storage, sign-in and team lists were left out.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Islands | One per area in the organisation, worked out when the page loads | No second list of teams to look after. When someone changes team, their plot and flowers move with them |
+| Someone in several teams | The team with the largest share today decides. Earlier name first if equal | A person has one plot, so nobody is thanked in the wrong place |
+| Area access | Levels per role (`all`, `own` or one area), with an exception per user and area. Worked out on each request into `Access.areas` | It uses the same groups and roles as everything else; exceptions avoid a role for each combination |
+| Hidden areas | The server leaves out their people, notes and names. Thanking there answers "not found" | A name in a list would already say too much |
+| A giver in a hidden area | Shown by name beside the thank-you | A thank-you from nobody has little meaning |
+| History | Records who gave, changed or removed a thank-you, never the note | Notes are personal, and erasing someone has to be complete |
+| Drawing | `garden/engine` is the copied code, `layout.ts` decides what stands where (tested), `stage.ts` runs the scene, `Scene.tsx` adds labels and panels in HTML | Labels, panel and forms stay reachable by keyboard and screen reader |
+| Loading | Three.js and the engine are one separate file, loaded only for the garden | No other page gets slower |
+| Without WebGL | The page opens as a list | Everything in the garden is also in the list |
+| Reduced motion | The scene stands still. Anyone can also pause it | |
+| Large gardens | Islands are built one per frame, the one in view first. From afar, detail smaller than a pixel is dropped and the scene is drawn 15 times a second | Tried with 12 islands, 300 people and 1,500 thank-yous. Building all of it at once froze the page for four seconds |

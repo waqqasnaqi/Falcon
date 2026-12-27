@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { canAccess, hasPermission, type Access, type Page, type Permission } from '@falcon/shared';
+import { canAccess, hasPermission, seesGarden, type Access, type Page, type Permission } from '@falcon/shared';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import { findSession, type SignedInUser } from './modules/access/index.ts';
@@ -9,6 +9,7 @@ export type Requirement =
   | { public: true }
   | { signedIn: true }
   | { superAdmin: true }
+  | { garden: true }
   | { page: Page | Page[]; level: 'read' | 'write'; permission?: Permission };
 
 declare module 'fastify' {
@@ -53,6 +54,7 @@ export function guard(app: FastifyInstance, db: Db): void {
     if (!needs) throw new AppError(404, { code: 'not-found', message: 'Not found' });
     if ('signedIn' in needs) return;
     if ('superAdmin' in needs) { if (!user.access.superAdmin) throw forbidden(); return; }
+    if ('garden' in needs) { if (!seesGarden(user.access)) throw forbidden(); return; }
     const pages = Array.isArray(needs.page) ? needs.page : [needs.page];
     if (!pages.some((p) => canAccess(user.access, p, needs.level))) throw forbidden();
     if (needs.permission && !hasPermission(user.access, needs.permission)) throw forbidden();

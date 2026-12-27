@@ -31,13 +31,17 @@ export interface RoleGrant {
   capabilities: Partial<Record<Capability, Level>>;
   pages: Partial<Record<Page, Level>>;
   permissions: Permission[];
+  areas: AreaLevels;
 }
-export interface Access { superAdmin: boolean; pages: Record<Page, Level>; permissions: Permission[] }
+/** The Kudos garden, by area: `all`, `own` (the area of whoever is signed in) or the id of an area. Write means they can thank people there. */
+export type AreaLevels = Partial<Record<string, Level>>;
+/** `areas` holds only the areas whose island this user can see. */
+export interface Access { superAdmin: boolean; pages: Record<Page, Level>; permissions: Permission[]; areas: Record<string, 'read' | 'write'> }
 
 const rank = (l: Level) => LEVELS.indexOf(l);
 
 /** Within a role a page level replaces the capability level; across roles the highest wins. */
-export function resolveAccess(superAdmin: boolean, roles: RoleGrant[]): Access {
+export function resolveAccess(superAdmin: boolean, roles: RoleGrant[], areas: Access['areas'] = {}): Access {
   const pages = {} as Record<Page, Level>;
   for (const [page, capability] of Object.entries(PAGES) as [Page, Capability][]) {
     pages[page] = superAdmin ? 'write' : roles.reduce<Level>((best, role) => {
@@ -45,7 +49,13 @@ export function resolveAccess(superAdmin: boolean, roles: RoleGrant[]): Access {
       return rank(level) > rank(best) ? level : best;
     }, 'none');
   }
-  return { superAdmin, pages, permissions: superAdmin ? [...PERMISSIONS] : [...new Set(roles.flatMap((r) => r.permissions))] };
+  return { superAdmin, pages, permissions: superAdmin ? [...PERMISSIONS] : [...new Set(roles.flatMap((r) => r.permissions))], areas };
 }
+/** Within a role one area replaces `own`, and `own` replaces `all`; across roles the highest wins. */
+export const areaLevel = (roles: Pick<RoleGrant, 'areas'>[], area: string, own: string | null): Level => roles.reduce<Level>((best, { areas }) => {
+  const level = areas[area] ?? (area === own ? areas.own : undefined) ?? areas.all ?? 'none';
+  return rank(level) > rank(best) ? level : best;
+}, 'none');
 export const canAccess = (a: Access, page: Page, level: Exclude<Level, 'none'> = 'read') => rank(a.pages[page]) >= rank(level);
+export const seesGarden = (a: Access) => a.superAdmin || Object.keys(a.areas).length > 0;
 export const hasPermission = (a: Access, p: Permission) => a.permissions.includes(p);

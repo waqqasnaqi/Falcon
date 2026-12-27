@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { canAccess, hasPermission, type Access } from '@falcon/shared';
+import { canAccess, hasPermission, seesGarden, type Access } from '@falcon/shared';
 
 /* Filters that mean the same thing on several pages go along when someone moves between them. */
 const DATES = ['dates', 'from', 'to'], ROLES = ['role', 'roleType', 'grade'], UNITS = ['team', 'area', 'portfolio'], PERSON = ['type', 'location', 'country'];
@@ -36,6 +36,7 @@ export const MAIN_PAGES = [
   { to: '/workload', label: 'Workload', carries: [...DATES, 'by', 'employer', 'status', 'type', 'location'], may: (a: Access) => canAccess(a, 'people.directory') && canAccess(a, 'plan.resourcing') },
   { to: '/leave', label: 'Leave', carries: [...UNITS, 'location', 'country'], may: (a: Access) => canAccess(a, 'capacity.leave') },
   { to: '/capacity', label: 'Capacity', carries: [], may: (a: Access) => CAPACITY_PAGES.some((p) => p.may(a)) },
+  { to: '/kudos', label: 'Kudos', carries: [], may: seesGarden },
   { to: '/admin', label: 'Admin', carries: [], may: (a: Access) => a.superAdmin },
 ] as const;
 /** Where opening a plan leads: its first page this person may see. */

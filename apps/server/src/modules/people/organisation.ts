@@ -14,12 +14,22 @@ const PARENT: Record<UnitKind, UnitKind | null> = { portfolio: null, area: 'port
 export const getUnits = async (db: Db | Tx): Promise<UnitView[]> =>
   (await db.selectFrom('organisation_unit').select(['id', 'kind', 'name', 'parent_id as parentId']).orderBy(sql`fold(name)`).execute()) as UnitView[];
 /** Each person's teams over time, oldest first. The first set also covers the time before it. */
-export async function getPlacements(db: Db | Tx): Promise<Map<string, { from: string; shares: TeamShare[] }[]>> {
-  const rows = await db.selectFrom('team_allocation').select(['person_id', 'start_date', 'team_id', 'share']).orderBy('start_date').orderBy('share', 'desc').execute();
+export async function getPlacements(db: Db | Tx, personId?: string): Promise<Map<string, { from: string; shares: TeamShare[] }[]>> {
+  const rows = await db.selectFrom('team_allocation').select(['person_id', 'start_date', 'team_id', 'share']).orderBy('start_date').orderBy('share', 'desc').$if(!!personId, (q) => q.where('person_id', '=', personId!)).execute();
   return new Map([...Map.groupBy(rows, (r) => r.person_id)].map(([id, mine]) => [id, [...Map.groupBy(mine, (r) => r.start_date)].map(([from, set]) => ({ from, shares: set.map((r) => ({ teamId: r.team_id, share: Number(r.share) })) }))]));
 }
 /** The set that applies on a day. */
 export const teamsOn = (sets: { from: string; shares: TeamShare[] }[] | undefined, day: string): TeamShare[] => (sets?.findLast((s) => s.from <= day) ?? sets?.[0])?.shares ?? [];
+
+/** The area someone belongs to on a day: the one whose team has most of their time. Teams outside an area do not count. */
+export async function getHomes(db: Db | Tx, day: string, personId?: string): Promise<Map<string, string>> {
+  const [units, placements] = [await getUnits(db), await getPlacements(db, personId)];
+  const areas = new Set(units.filter((u) => u.kind === 'area').map((u) => u.id)), areaOf = new Map(units.flatMap((u) => (u.parentId && areas.has(u.parentId) ? [[u.id, u.parentId] as const] : [])));
+  return new Map([...placements].flatMap(([id, sets]) => {
+    const [main] = teamsOn(sets, day).flatMap(({ teamId, share }) => { const area = areaOf.get(teamId ?? ''); return area ? [{ teamId: teamId!, share, area }] : []; }).toSorted((a, b) => b.share - a.share || (a.teamId < b.teamId ? -1 : 1));
+    return main ? [[id, main.area] as const] : [];
+  }));
+}
 
 /** Every parent must be one level up. */
 export async function checkOrganisation(tx: Tx): Promise<void> {

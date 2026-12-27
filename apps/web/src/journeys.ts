@@ -20,6 +20,7 @@ export const JOURNEYS: Journey[] = [
     { to: '/users', does: 'Look at the groups first. Falcon starts with one for each role on this page.', tip: 'To allow something different, add a role, then a group that holds it.' },
     { to: '/users', does: 'Choose [Add user], give a username and password, and tick their groups.', tip: 'Tick the group for team members as well, or they cannot book their own leave.' },
     { to: '/users', does: 'Set [Person in the directory], so the login belongs to a person.', tip: 'Without this, they cannot book their own leave.' },
+    { to: '/users', does: 'Under [Kudos areas], choose whose islands they can see and where they can thank people.', tip: 'Everyone starts with their own area.' },
     { to: '/users', does: 'Share the password privately. They can change it from the menu under their name.', tip: 'If someone forgets it, choose [Reset password].' },
   ] },
   { id: 'people', title: 'Add people', lane: 'Resource manager', stage: 1, leadsTo: ['teams', 'staff'], why: 'Everyone is in one directory, once. Plans, leave and capacity all use it.', steps: [
@@ -89,10 +90,15 @@ export const JOURNEYS: Journey[] = [
     { to: '/backup', does: 'Choose [Download backup] and keep the file somewhere private.', tip: 'It holds pay rates and contact details.' },
     { to: '/backup', does: 'To go back, choose [Restore from Excel] or a safety copy. You see what changes before it happens.' },
   ] },
-  { id: 'leave', title: 'Book leave', lane: 'Team member', stage: 5, why: 'Your team’s capacity goes down by itself, so nobody plans work for you while you are away.', steps: [
+  { id: 'leave', title: 'Book leave', lane: 'Team member', stage: 3, why: 'Your team’s capacity goes down by itself, so nobody plans work for you while you are away.', steps: [
     { to: '/leave', does: 'See who else is away on those days.' },
     { to: '/leave', does: 'Choose [Book leave] and give the first and last day. Half days are fine.', write: 'capacity.leave', tip: 'If the button is missing, ask a SuperAdmin to link your login to you.' },
     { to: '/leave', does: 'To change it, open your leave in the timeline. To drop it, choose [Cancel this leave].', write: 'capacity.leave', tip: 'Others see that you are away, but not the type or your note.' },
+  ] },
+  { id: 'thank', title: 'Thank someone', lane: 'Team member', stage: 5, why: 'Every thank-you grows a flower in the Kudos garden, where each area has its own island.', steps: [
+    { to: '/kudos', does: 'Choose a name to see their plot, and who thanked them for what. [All] shows every island you may see.', tip: 'Prefer to read? [List] shows the same, and can be filtered and exported.' },
+    { to: '/kudos', does: 'Choose [Thank someone], then who, the kind and a short note.', tip: 'You get two shout-outs a week. If the button is missing, ask a SuperAdmin which areas you may thank.' },
+    { to: '/kudos', does: 'Choose [Plant thank-you]. To take it back, open the menu beside it and choose [Remove].', tip: 'Flowers fade after 60 days. The list keeps them.' },
   ] },
   { id: 'follow', title: 'Follow a plan', lane: 'Plan viewer', stage: 5, why: 'You can read everything here without any risk of changing it.', steps: [
     { to: '/plans', does: 'Open a plan. Filter the list by status, manager or department to find it.' },

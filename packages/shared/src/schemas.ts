@@ -128,6 +128,12 @@ export const workspaceHistoryFilter = historyFilter.extend({ plan: idsOrNone });
 export const problemFilter = z.object({ show: pageOf(['fixed', 'all']), kind: many(z.enum(['request', 'browser', 'copy', 'disk', 'stop'])), ...days });
 export type ProblemFilter = z.infer<typeof problemFilter>;
 export const browserError = z.object({ page: z.string().max(200), name: z.string().max(60), message: z.string().max(500), stack: z.string().max(4000) });
+export const KUDOS_KINDS = ['thanks', 'kudos', 'shout-out'] as const;
+export const kudosFields = z.object({ note: z.string().trim().max(140, 'Keep the note to 140 characters') });
+export const newKudos = kudosFields.partial().extend({ toId: z.uuid('Choose who to thank'), kind: z.enum(KUDOS_KINDS), note: kudosFields.shape.note.default('') });
+export const kudosChange = changesTo(kudosFields.keyof());
+export const kudosFilter = z.object({ q: search, area: ids, thanked: ids, giver: ids, kind: many(z.enum(KUDOS_KINDS)), ...days });
+export type KudosFilter = z.infer<typeof kudosFilter>;
 export const userFilter = z.object({ q: search, group: ids, role: ids, status: pageOf(['active', 'inactive']), show: pageOf(['never', 'super']), ...days });
 const grouping = z.enum(['quarter', 'year']).optional();
 const personFacets = { q: search, type: ids, status: pageOf(['active', 'inactive']), employer: words(), location: words(), by: grouping, ...days };
@@ -309,7 +315,10 @@ const level = z.enum(LEVELS);
 export const accessRoleFields = z.object({
   name: text(60, 'name'), capabilities: z.partialRecord(z.enum(['plan', 'capacity', 'people'] satisfies Capability[]), level),
   /** Only where a page differs from its capability. */ pages: z.partialRecord(z.enum(Object.keys(PAGES) as [Page, ...Page[]]), level), permissions: z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length),
+  /** Whose islands in the Kudos garden: `all`, `own` or the id of an area. */ areas: z.record(z.union([z.literal('all'), z.literal('own'), z.uuid()]), level).default({}),
 });
+/** What one user gets in one area. Null follows their roles. */
+export const userAreaChange = z.object({ areaId: z.uuid(), from: level.nullable(), to: level.nullable() });
 export const accessRoleChange = changesTo(accessRoleFields.keyof());
 export const accessGroupFields = z.object({ name: text(60, 'name'), roleIds: z.array(z.uuid()).max(50) });
 export const accessGroupChange = changesTo(accessGroupFields.keyof());

@@ -1,15 +1,17 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { sql } from 'kysely';
-import { LEVELS, PAGES, PERMISSIONS, resolveAccess, type Access, type Capability, type Level, type OwnAccessView, type Page, type Permission, type RoleGrant, type UserFilter, type UsersView, userFields } from '@falcon/shared';
+import { LEVELS, PAGES, PERMISSIONS, resolveAccess, type Access, type AreaLevels, type Capability, type Level, type OwnAccessView, type Page, type Permission, type RoleGrant, type UserFilter, type UsersView, userFields } from '@falcon/shared';
 import { applyChanges, sortedList, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { AppError, invalid, notFound } from '../../errors.ts';
 import { audit, type Actor } from '../audit/index.ts';
 import { findPerson, getPersonNames } from '../people/index.ts';
+import { areasOf, areasOfAll, getAreas } from './areas.ts';
 import { getGroups, getRoles } from './roles.ts';
 
 export * from './roles.ts';
+export { setUserArea } from './areas.ts';
 
 export interface SignedInUser { id: string; username: string; access: Access; personId: string | null }
 const SESSION_HOURS = 12;
@@ -71,20 +73,24 @@ export async function findSession(db: Db, token: string): Promise<SignedInUser |
     .select(['user_account.id', 'username', 'super_admin', 'person_id'])
     .where('token_hash', '=', tokenHash(token)).where('expires_at', '>', new Date()).where('active', '=', true).executeTakeFirst();
   if (!user) return undefined;
-  return { id: user.id, username: user.username, personId: user.person_id, access: resolveAccess(user.super_admin, user.super_admin ? [] : await rolesFor(db, user.id)) };
+  const roles = user.super_admin ? [] : await rolesFor(db, user.id);
+  const areas = await areasOf(db, { id: user.id, personId: user.person_id, superAdmin: user.super_admin }, roles);
+  return { id: user.id, username: user.username, personId: user.person_id, access: resolveAccess(user.super_admin, roles, areas) };
 }
 
 async function rolesFor(db: Db, userId: string): Promise<RoleGrant[]> {
-  const rows = await sql<{ capabilities: string; pages: string; permissions: string }>`
+  const rows = await sql<{ capabilities: string; pages: string; permissions: string; areas: string }>`
     select (select json_group_object(capability, level) from role_capability_level where role_id = r.id) as capabilities,
            (select json_group_object(page, level) from role_page_level where role_id = r.id) as pages,
-           (select json_group_array(permission) from role_permission where role_id = r.id) as permissions
+           (select json_group_array(permission) from role_permission where role_id = r.id) as permissions,
+           (select json_group_object(area, level) from role_area_level where role_id = r.id) as areas
     from access_role r
     where r.id in (select gr.role_id from group_role gr join group_member gm using (group_id) where gm.user_id = ${userId})`.execute(db);
   return rows.rows.map((r) => ({
     capabilities: JSON.parse(r.capabilities) as Partial<Record<Capability, Level>>,
     pages: JSON.parse(r.pages) as Partial<Record<Page, Level>>,
     permissions: JSON.parse(r.permissions) as Permission[],
+    areas: JSON.parse(r.areas) as AreaLevels,
   }));
 }
 
@@ -127,16 +133,20 @@ export async function resetPasswordByName(db: Db, username: string): Promise<{ u
 export const superAdmins = async (db: Db) => (await db.selectFrom('user_account').select('username').where('super_admin', '=', true).orderBy('username').execute()).map((u) => u.username);
 
 export async function listUsers(db: Db, filter: UserFilter, timeZone: string): Promise<UsersView> {
-  const [rows, members, groups, roles, people] = await Promise.all([
+  const [rows, members, groups, roles, people, { areas, forUser }] = await Promise.all([
     db.selectFrom('user_account').select(['id', 'username', 'active', 'super_admin', 'person_id', 'last_sign_in']).orderBy(sql`fold(username)`).execute(),
-    db.selectFrom('group_member').selectAll().execute(), getGroups(db), getRoles(db), getPersonNames(db),
+    db.selectFrom('group_member').selectAll().execute(), getGroups(db), getRoles(db), getPersonNames(db), areasOfAll(db),
   ]);
   const names = new Map(people.map((p) => [p.id, p.name]));
-  const users = rows.map((u) => ({ id: u.id, username: u.username, active: u.active, superAdmin: u.super_admin, groupIds: members.filter((m) => m.user_id === u.id).map((m) => m.group_id), personId: u.person_id, personName: names.get(u.person_id ?? '') ?? null, lastSignIn: u.last_sign_in?.toISOString() ?? null }));
+  const rolesOf = new Map(groups.map((g) => [g.id, roles.filter((r) => g.roleIds.includes(r.id))]));
+  const users = rows.map((u) => ({ u, groupIds: members.filter((m) => m.user_id === u.id).map((m) => m.group_id) })).map(({ u, groupIds }) => ({
+    id: u.id, username: u.username, active: u.active, superAdmin: u.super_admin, groupIds, areas: forUser({ id: u.id, personId: u.person_id, superAdmin: u.super_admin }, groupIds.flatMap((g) => rolesOf.get(g) ?? [])),
+    personId: u.person_id, personName: names.get(u.person_id ?? '') ?? null, lastSignIn: u.last_sign_in?.toISOString() ?? null,
+  }));
   const local = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   const withRole = filter.role && new Set(groups.filter((g) => g.roleIds.some((r) => filter.role!.includes(r))).map((g) => g.id));
   return {
-    total: users.length, groups, roles,
+    total: users.length, groups, roles, areas,
     users: users.filter((u) => {
       const day = u.lastSignIn && local.format(new Date(u.lastSignIn));
       return (!filter.q || `${u.username} ${u.personName ?? ''}`.toLowerCase().includes(filter.q.toLowerCase())) && (!filter.group || u.groupIds.some((g) => filter.group!.includes(g))) && (!withRole || u.groupIds.some((g) => withRole.has(g)))
@@ -157,6 +167,7 @@ export async function ownAccess(db: Db, user: SignedInUser): Promise<OwnAccessVi
       return { page, level, from: superAdmin || level === LEVELS[0] ? [] : mine.filter((g) => resolveAccess(false, g.roles).pages[page] === level).map((g) => g.name) };
     }),
     permissions: PERMISSIONS.filter((p) => user.access.permissions.includes(p)).map((permission) => ({ permission, from: superAdmin ? [] : mine.filter((g) => g.roles.some((r) => r.permissions.includes(permission))).map((g) => g.name) })),
+    areas: (await getAreas(db)).filter((a) => user.access.areas[a.id]).map((a) => ({ name: a.name, thank: user.access.areas[a.id] === 'write' })),
   };
 }
 const personName = async (db: Db | Tx, id: string | null) => (id ? (await getPersonNames(db)).find((p) => p.id === id)?.name ?? null : null);

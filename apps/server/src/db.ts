@@ -1,4 +1,5 @@
 import { Kysely, SqliteDialect, type ColumnType, type Generated, type Transaction } from 'kysely';
+import type { Level } from '@falcon/shared';
 import { openDatabase } from './sqlite.ts';
 
 // Business dates are plain 'YYYY-MM-DD' text; a JavaScript Date would add a time zone.
@@ -15,6 +16,9 @@ export interface Schema {
   role_capability_level: { role_id: string; capability: string; level: string };
   role_page_level: { role_id: string; page: string; level: string };
   role_permission: { role_id: string; permission: string };
+  role_area_level: { role_id: string; area: string; level: Level };
+  user_area_level: { user_id: string; area_id: string; level: Level };
+  kudos: { id: Id; from_id: string; to_id: string; kind: 'thanks' | 'kudos' | 'shout-out'; note: Generated<string>; at: Timestamp };
   access_group: { id: Id; name: string };
   group_role: { group_id: string; role_id: string };
   group_member: { group_id: string; user_id: string };

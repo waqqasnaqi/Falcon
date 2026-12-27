@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { canAccess, hasPermission, resolveAccess, type RoleGrant } from '../src/index.ts';
-const viewer: RoleGrant = { capabilities: { plan: 'read' }, pages: {}, permissions: [] };
-const finance: RoleGrant = { capabilities: { plan: 'read' }, pages: { 'plan.rates': 'write', 'plan.teams': 'none' }, permissions: ['view-costs'] };
+const viewer: RoleGrant = { capabilities: { plan: 'read' }, pages: {}, permissions: [], areas: {} };
+const finance: RoleGrant = { capabilities: { plan: 'read' }, pages: { 'plan.rates': 'write', 'plan.teams': 'none' }, permissions: ['view-costs'], areas: {} };
 
 it('denies everything by default', () => {
   const a = resolveAccess(false, []);

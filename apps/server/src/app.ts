@@ -16,6 +16,7 @@ import { COOKIE, forbidden, guard, withoutProtectedFields, type Requirement } fr
 import * as access from './modules/access/index.ts';
 import * as cost from './modules/cost/index.ts';
 import * as capacity from './modules/capacity/index.ts';
+import * as kudos from './modules/kudos/index.ts';
 import * as people from './modules/people/index.ts';
 import * as plans from './modules/plan/index.ts';
 import * as resourcing from './modules/resourcing/index.ts';
@@ -123,11 +124,20 @@ export async function buildApp({ db, copies, alerts, setupCode, secureCookies, w
   // Search. Anyone signed in may ask; they only find what they can open.
   app.get('/api/search', { config: { access: { signedIn: true } } }, (req) => searchView(db, parse(s.searchQuery, req.query).q, req.user.access));
 
+  // The Kudos garden. What each person finds in it follows from the areas they can see.
+  const garden = { config: { access: { garden: true as const } } };
+  app.get('/api/garden', garden, (req) => kudos.gardenView(db, req.user));
+  page('/kudos', { garden: true }, (req, everything) => kudos.listKudos(db, req.user, parse(s.kudosFilter, req.query), everything ? 100_000 : undefined), sheets.kudosSheets);
+  app.post('/api/kudos', garden, async (req) => ({ id: await kudos.giveKudos(db, req.user, parse(s.newKudos, req.body)) }));
+  app.patch('/api/kudos/:id', garden, async (req) => { await kudos.changeKudos(db, req.user, params(req).id, parse(s.kudosChange, req.body).changes); return { ok: true }; });
+  app.delete('/api/kudos/:id', garden, async (req) => { await kudos.removeKudos(db, req.user, params(req).id); return { ok: true }; });
+
   // Users, groups and roles
   const superAdmin = { config: { access: { superAdmin: true as const } } };
   page('/users', { superAdmin: true }, async (req) => access.listUsers(db, parse(s.userFilter, req.query), (await workspace()).timeZone), sheets.userSheets);
   app.post('/api/users', superAdmin, async (req) => ({ id: await access.createUser(db, req.user, parse(s.newUser, req.body)) }));
   app.patch('/api/users/:id', superAdmin, async (req) => { await access.changeUser(db, req.user, params(req).id, parse(s.userChange, req.body).changes); return { ok: true }; });
+  app.put('/api/users/:id/area', superAdmin, async (req) => { await access.setUserArea(db, req.user, params(req).id, parse(s.userAreaChange, req.body)); return { ok: true }; });
   app.post('/api/users/:id/password', superAdmin, async (req) => { await access.resetPassword(db, req.user, params(req).id, parse(s.passwordReset, req.body).password); return { ok: true }; });
   app.post('/api/roles', superAdmin, async (req) => ({ id: await access.createRole(db, req.user, parse(s.accessRoleFields, req.body)) }));
   app.patch('/api/roles/:id', superAdmin, async (req) => { await access.updateRole(db, req.user, params(req).id, parse(s.accessRoleChange, req.body).changes); return { ok: true }; });

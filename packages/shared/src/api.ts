@@ -1,5 +1,5 @@
 import type { Access, Level, Page, Permission, RoleGrant } from './access.ts';
-import type { CostSplit, DatePreset } from './schemas.ts';
+import type { CostSplit, DatePreset, KUDOS_KINDS } from './schemas.ts';
 
 export type Session = { state: 'setup' } | { state: 'signed-out' } | { state: 'signed-in'; username: string; access: Access; /** For themselves, or for others if they manage leave. */ canBookLeave: boolean };
 export interface PlanSummary { id: string; name: string; currency: string; startDate: string; endDate: string; status: string; committed: boolean; revision: number; lineCount: number; sponsor: string; manager: string; department: string; notes: string }
@@ -45,12 +45,17 @@ export interface HistoryView { plan: PlanSummary; versions: VersionView[]; entri
 export interface WorkspaceHistoryView { entries: HistoryEntry[]; total: number; users: string[]; records: string[]; actions: string[]; plans: Choice[] }
 export interface ExplanationRow { month: string; from: string; to: string; team: string; role: string; workingDays: number; dailyRate: string; quantity: string; allocation: string; fx: string; amount: string }
 export interface Explanation { people: ExplanationRow[]; peopleTotal: string; other: { month: string; name: string; /** 0 unless it is charged by the month. */ days: number; daysInMonth: number; amount: string }[]; otherTotal: string }
-export interface UserView { id: string; username: string; active: boolean; superAdmin: boolean; groupIds: string[]; personId: string | null; personName: string | null; lastSignIn: string | null }
+export interface UserView { id: string; username: string; active: boolean; superAdmin: boolean; groupIds: string[]; personId: string | null; personName: string | null; lastSignIn: string | null; /** The Kudos garden, area by area. `set` is what was chosen for this user; null follows their roles. */ areas: Record<string, { roles: Level; set: Level | null }> }
 export interface AccessRoleView extends RoleGrant { id: string; name: string; /** Groups that include it. */ groups: string[] }
 export interface AccessGroupView { id: string; name: string; roleIds: string[]; members: number }
-export interface UsersView { users: UserView[]; total: number; groups: AccessGroupView[]; roles: AccessRoleView[] }
+export interface UsersView { users: UserView[]; total: number; groups: AccessGroupView[]; roles: AccessRoleView[]; areas: Choice[] }
 /** What the reader may do, and which of their groups allows it. */
-export interface OwnAccessView { username: string; person: string | null; superAdmin: boolean; groups: { name: string; roles: string[] }[]; pages: { page: Page; level: Level; from: string[] }[]; permissions: { permission: Permission; from: string[] }[] }
+export interface OwnAccessView { username: string; person: string | null; superAdmin: boolean; groups: { name: string; roles: string[] }[]; pages: { page: Page; level: Level; from: string[] }[]; permissions: { permission: Permission; from: string[] }[]; /** Islands in the Kudos garden. */ areas: { name: string; thank: boolean }[] }
+export type KudosKind = (typeof KUDOS_KINDS)[number];
+export interface KudosView { id: string; toId: string; to: string; fromId: string; from: string; areaId: string | null; area: string; kind: KudosKind; note: string; at: string; /** Every tenth thank-you to someone in a month. */ golden: boolean; canEdit: boolean; canRemove: boolean }
+/** Only what is on islands the reader can see. */
+export interface GardenView { areas: (Choice & { thank: boolean })[]; people: (Choice & { areaId: string; /** When they were first thanked. Their plot stays from then on. */ since: string | null })[]; /** The person who is signed in. */ me: string | null; /** Still in bloom. */ kudos: KudosView[]; shoutOutsLeft: number; /** People in no area, who have no island. Only for whoever can change that. */ homeless: number }
+export interface KudosListView { kudos: KudosView[]; total: number; areas: Choice[]; people: Choice[]; givers: Choice[] }
 export interface WorkspaceView { timeZone: string; startMonth: number; timeZones: string[]; /** Plans with a yearly rate, whose costs follow the financial year. */ yearlyPlans: number; types: (Choice & { people: number; plans: number })[] }
 /** What a named date range means today. */
 export interface DateRangeView { key: DatePreset; from: string; to: string }

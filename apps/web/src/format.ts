@@ -12,3 +12,9 @@ export const localToday = () => { const d = new Date(); return `${d.getFullYear(
 export const dayCount = (v: number, places = 1) => String(Number(v.toFixed(places)));
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const dateRange = (from: string, to: string) => (from === to ? date(from) : `${date(from)} to ${date(to)}`);
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+/** How long ago, in the largest unit that fits. */
+export function ago(iso: string, now = Date.now()): string {
+  const minutes = Math.round((Date.parse(iso) - now) / 60_000), size = Math.abs(minutes);
+  return size < 1 ? 'just now' : size < 60 ? relative.format(minutes, 'minute') : size < 1440 ? relative.format(Math.round(minutes / 60), 'hour') : relative.format(Math.round(minutes / 1440), 'day');
+}

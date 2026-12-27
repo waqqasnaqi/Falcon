@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { CAPABILITY_NAMES, PAGES, PAGE_NAMES, PERMISSIONS, PERMISSION_NAMES, type AccessGroupView, type AccessRoleView, type Capability, type Level, type Page, type PersonName, type UserView, type UsersView } from '@falcon/shared';
+import { CAPABILITY_NAMES, PAGES, PAGE_NAMES, PERMISSIONS, PERMISSION_NAMES, type AccessGroupView, type AccessRoleView, type Capability, type Level, type AreaLevels, type Choice, type Page, type PersonName, type UserView, type UsersView } from '@falcon/shared';
 import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Confirm, Dialog, Empty, ExportButton, Failed, Field, Form, Loading, RowMenu, Segments, saveChanges, useNotify } from '../components/ui.tsx';
 import { dateTime, plural } from '../format.ts';
 import { useSession } from '../session.ts';
+import { AREA_LEVELS, KudosAreas } from '../components/KudosAreas.tsx';
 import { LEVEL_NAMES } from './Access.tsx';
 
 const CAPABILITIES = Object.keys(CAPABILITY_NAMES) as Capability[], ALL_PAGES = Object.keys(PAGES) as Page[];
@@ -32,7 +33,7 @@ export function Users() {
   const notify = useNotify();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { users, total, groups, roles } = view.data;
+  const { users, total, groups, roles, areas } = view.data;
   const close = () => setOpen(undefined);
   const done = async (message: string) => { await refresh(); close(); notify({ message }); };
   const roleNames = (g: AccessGroupView) => g.roleIds.map((id) => roles.find((r) => r.id === id)?.name).join(', ');
@@ -41,11 +42,11 @@ export function Users() {
     <main className="mx-auto w-full max-w-[1080px] px-6 py-8">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div><h1>Users and access</h1><p className="text-quiet">Roles say what is allowed. A group holds roles, and people get access by being in groups.</p></div>
-        <div className="flex gap-2"><ExportButton path={`/users?${query}`} />{tab === 'users' ? <Button variant="main" onClick={() => setOpen({ kind: 'user' })}>Add user</Button> : tab === 'groups' ? <Button variant="main" onClick={() => setOpen({ kind: 'group' })}>Add group</Button> : <Button variant="main" onClick={() => setOpen({ kind: 'role' })}>Add role</Button>}</div>
+        <div className="flex gap-2"><ExportButton path={`/users?${query}`} />{tab === 'users' ? <Button variant="main" onClick={() => setOpen({ kind: 'user' })}>Add user</Button> : tab === 'groups' ? <Button variant="main" onClick={() => setOpen({ kind: 'group' })}>Add group</Button> : tab === 'roles' && <Button variant="main" onClick={() => setOpen({ kind: 'role' })}>Add role</Button>}</div>
       </div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-        <Segments label="Show" value={tab} onChange={(v) => void navigate({ to: '/users', search: { ...filter, view: v === 'users' ? undefined : v } })} options={[['users', 'Users'], ['groups', 'Groups'], ['roles', 'Roles']]} />
-        {tab === 'users' && <FilterBar filter={filter} fields={[
+        <Segments label="Show" value={tab} onChange={(v) => void navigate({ to: '/users', search: { ...filter, view: v === 'users' ? undefined : v } })} options={[['users', 'Users'], ['groups', 'Groups'], ['roles', 'Roles'], ['areas', 'Kudos areas']]} />
+        {(tab === 'users' || tab === 'areas') && <FilterBar filter={filter} fields={[
           { key: 'q', label: 'Search', type: 'search' }, { key: 'group', label: 'Group', many: true, options: groups.map((g) => ({ value: g.id, label: g.name })) }, { key: 'role', label: 'Role', many: true, options: roles.map((r) => ({ value: r.id, label: r.name })) },
           { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] }, { key: 'show', label: 'Show', all: 'Everyone', more: true, options: [{ value: 'super', label: 'SuperAdmins' }, { value: 'never', label: 'Never signed in' }] }, { key: 'dates', label: 'Last signed in', type: 'dates', all: 'Any time', more: true }]} />}
       </div>
@@ -65,11 +66,14 @@ export function Users() {
           <td className="num py-1!"><RowMenu label={`Actions for ${g.name}`} items={[{ label: 'Edit', run: () => setOpen({ kind: 'group', group: g }) }, { label: 'See its users', run: () => void navigate({ to: '/users', search: { group: [g.id] } }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${g.name}?`, note: 'This works only when nobody is in it. Its roles stay.', path: `/groups/${g.id}` }) }]} /></td></tr>)}</tbody></table></div> : <Empty title="No groups yet">Add one, then put people in it.</Empty>)}
 
       {tab === 'roles' && (roles.length ? <div className={box}><table className="table">
-        <thead><tr><th>Role</th>{CAPABILITIES.map((c) => <th key={c}>{CAPABILITY_NAMES[c]}</th>)}<th>Also allows</th><th>In groups</th>{actions}</tr></thead>
+        <thead><tr><th>Role</th>{CAPABILITIES.map((c) => <th key={c}>{CAPABILITY_NAMES[c]}</th>)}<th>Kudos garden</th><th>Also allows</th><th>In groups</th>{actions}</tr></thead>
         <tbody>{roles.map((r) => <tr key={r.id}><td className="font-medium">{r.name}</td>
           {CAPABILITIES.map((c) => { const apart = ALL_PAGES.filter((p) => PAGES[p] === c && r.pages[p]); return <td key={c}><span className={(r.capabilities[c] ?? 'none') === 'none' ? 'text-quiet' : ''}>{LEVEL_NAMES[r.capabilities[c] ?? 'none']}</span>{apart.map((p) => <span key={p} className="block text-[13px] text-quiet">{PAGE_NAMES[p]}: {LEVEL_NAMES[r.pages[p]!].toLowerCase()}</span>)}</td>; })}
+          <td><span className={r.areas.all ? '' : 'text-quiet'}>{AREA_LEVELS[r.areas.all ?? 'none']}</span>{[{ id: 'own', name: 'Their own area' }, ...areas].filter((a) => r.areas[a.id]).map((a) => <span key={a.id} className="block text-[13px] text-quiet">{a.name}: {AREA_LEVELS[r.areas[a.id]!].toLowerCase()}</span>)}</td>
           <td>{r.permissions.map((p) => <span key={p} className="block">{PERMISSION_NAMES[p]}</span>)}</td><td>{r.groups.join(', ') || <span className="text-quiet">None</span>}</td>
           <td className="num py-1!"><RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Edit', run: () => setOpen({ kind: 'role', role: r }) }, { label: 'Copy', run: () => setOpen({ kind: 'role', copy: r }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${r.name}?`, note: 'This works only when no group includes it.', path: `/roles/${r.id}` }) }]} /></td></tr>)}</tbody></table></div> : <Empty title="No roles yet">Add one, then include it in a group.</Empty>)}
+
+      {tab === 'areas' && (users.length || !areas.length ? <KudosAreas users={users} areas={areas} /> : <Empty title="No users match these filters">{total} in all. Change or clear the filters to see more.</Empty>)}
 
       {open?.kind === 'user' && <Dialog title={open.user ? `Change access for ${open.user.username}` : 'Add user'} {...(open.user && { description: 'Changes apply from their next click.' })} onClose={close}>
         <Form submit={open.user ? 'Save access' : 'Add user'} onCancel={close} action={async (v, data) => {
@@ -96,23 +100,25 @@ export function Users() {
         }}>
           <Field label="Name" name="name" defaultValue={open.group?.name} /><Ticks legend="Roles" name="roleIds" options={roles} chosen={open.group?.roleIds ?? []} />
         </Form></Dialog>}
-      {open?.kind === 'role' && <RoleDialog {...open} onClose={close} onDone={done} />}
+      {open?.kind === 'role' && <RoleDialog {...open} areas={areas} onClose={close} onDone={done} />}
       {open?.kind === 'delete' && <Confirm title={open.title} action="Delete" danger onClose={close} run={async () => { await api('DELETE', open.path); await done('Deleted'); }}>{open.note}</Confirm>}
     </main>
   );
 }
 
 /** One level for each area, and only the pages that differ from it. */
-function RoleDialog({ role, copy, onClose, onDone }: { role?: AccessRoleView; copy?: AccessRoleView; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+function RoleDialog({ role, copy, areas, onClose, onDone }: { areas: Choice[]; role?: AccessRoleView; copy?: AccessRoleView; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const from = role ?? copy;
   const [levels, setLevels] = useState<Record<Capability, Level>>({ plan: 'none', capacity: 'none', people: 'none', ...from?.capabilities });
+  const [garden, setGarden] = useState<Level>(from?.areas.all ?? 'none'), singles = areas.filter((a) => from?.areas[a.id]);
   const inside = (c: Capability) => ALL_PAGES.filter((p) => PAGES[p] === c);
   const select = 'control w-52! max-sm:w-40!';
   return <Dialog side title={role ? `Edit ${role.name}` : copy ? `Copy ${copy.name}` : 'Add role'} {...(!!role?.groups.length && { description: `Changes apply to everyone in ${role.groups.join(', ')} from their next click.` })} onClose={onClose}>
     <Form submit={role ? 'Save role' : 'Add role'} onCancel={onClose} action={async (v, data) => {
       const pages = Object.fromEntries(ALL_PAGES.filter((p) => v[`page ${p}`]).map((p) => [p, v[`page ${p}`]]));
-      const next = { name: v.name, capabilities: Object.fromEntries(CAPABILITIES.map((c) => [c, levels[c]])), pages, permissions: PERMISSIONS.filter((p) => data.getAll('permissions').includes(p)) };
-      if (role) await saveChanges(`/roles/${role.id}`, { name: role.name, capabilities: role.capabilities, pages: role.pages, permissions: role.permissions }, next); else await api('POST', '/roles', next);
+      const next = { name: v.name, capabilities: Object.fromEntries(CAPABILITIES.map((c) => [c, levels[c]])), pages, permissions: PERMISSIONS.filter((p) => data.getAll('permissions').includes(p)),
+        areas: Object.fromEntries(['all', 'own', ...areas.map((a) => a.id)].filter((a) => v[`area ${a}`]).map((a) => [a, v[`area ${a}`]])) as AreaLevels };
+      if (role) await saveChanges(`/roles/${role.id}`, { name: role.name, capabilities: role.capabilities, pages: role.pages, permissions: role.permissions, areas: role.areas }, next); else await api('POST', '/roles', next);
       await onDone(role ? 'Role saved' : `${v.name} added`);
     }}>
       <Field label="Name" name="name" defaultValue={role?.name ?? (copy && `${copy.name} copy`)} />
@@ -123,6 +129,14 @@ function RoleDialog({ role, copy, onClose, onDone }: { role?: AccessRoleView; co
           {inside(c).map((p) => <label key={p} className="flex items-center justify-between gap-3 border-t border-line px-4 py-1.5">{PAGE_NAMES[p]}
             <select name={`page ${p}`} defaultValue={from?.pages[p] ?? ''} className={select}><option value="">Same: {LEVEL_NAMES[levels[c]].toLowerCase()}</option>{Object.entries(LEVEL_NAMES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>)}</details>}
       </fieldset>)}
+      <fieldset className="rounded-[8px] border border-line">
+        <legend className="sr-only">Kudos garden</legend>
+        <label className="flex items-center justify-between gap-3 px-4 py-2.5 font-semibold">Kudos garden, every area<select name="area all" className={select} value={garden} onChange={(e) => setGarden(e.target.value as Level)}>{Object.entries(AREA_LEVELS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        {[{ id: 'own', name: 'Their own area' }].map((a) => <AreaLevel key={a.id} {...a} level={from?.areas[a.id]} same={garden} className={select} />)}
+        {areas.length > 0 && <details open={singles.length > 0} className="border-t border-line"><summary className="px-4 py-2 text-slate">Set single areas</summary>{areas.map((a) => <AreaLevel key={a.id} {...a} level={from?.areas[a.id]} className={select} />)}</details>}
+      </fieldset>
       <Ticks legend="Also allows" name="permissions" options={PERMISSIONS.map((id) => ({ id, name: PERMISSION_NAMES[id] }))} chosen={from?.permissions ?? []} />
     </Form></Dialog>;
 }
+const AreaLevel = ({ id, name, level, same, className }: Choice & { level: Level | undefined; same?: Level; className: string }) => <label className="flex items-center justify-between gap-3 border-t border-line px-4 py-1.5">{name}
+  <select name={`area ${id}`} defaultValue={level ?? ''} className={className}><option value="">{same ? `Same: ${AREA_LEVELS[same].toLowerCase()}` : 'Same as above'}</option>{Object.entries(AREA_LEVELS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>;

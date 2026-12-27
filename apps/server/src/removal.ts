@@ -4,6 +4,7 @@ import { invalid } from './errors.ts';
 import { loginOf, unlinkPerson } from './modules/access/index.ts';
 import { erasures, recordErasure, redact, type Actor } from './modules/audit/index.ts';
 import { forgetInCapacity, getLeave, usedInCapacity } from './modules/capacity/index.ts';
+import { forgetInKudos, kudosOf } from './modules/kudos/index.ts';
 import { deletePerson, findPerson, getPeople, scrubPerson } from './modules/people/index.ts';
 import { planNaming } from './modules/plan/index.ts';
 import { getAssignments } from './modules/resourcing/index.ts';
@@ -14,15 +15,17 @@ import { getAssignments } from './modules/resourcing/index.ts';
 export const removePerson = (db: Db, actor: Actor, id: string) => deletePerson(db, actor, id, async (tx) => {
   if ((await getAssignments(tx, { personIds: [id] })).length) return 'assignments in a plan';
   if (await loginOf(tx, id)) return 'a login';
+  if ((await kudosOf(tx, id)).length) return 'thank-yous in the Kudos garden';
   return (await usedInCapacity(tx, id)) ?? (await planNaming(tx, id));
 });
 
 /** Everything that says who someone was goes. What they did for plans and capacity stays, under a neutral name. */
 async function erase(tx: Tx, id: string, name: string, endDate: string | null): Promise<void> {
-  const ids = [id, ...(await getAssignments(tx, { personIds: [id] })).map((a) => a.id), ...(await getLeave(tx)).filter((l) => l.personId === id).map((l) => l.id)];
+  const ids = [id, ...(await getAssignments(tx, { personIds: [id] })).map((a) => a.id), ...(await getLeave(tx)).filter((l) => l.personId === id).map((l) => l.id), ...(await kudosOf(tx, id))];
   const { name: before } = await findPerson(tx, id);
   await scrubPerson(tx, id, name, endDate);
   await forgetInCapacity(tx, id);
+  await forgetInKudos(tx, id);
   await unlinkPerson(tx, id);
   await forgetInProblems(tx, before);
   await redact(tx, { id, ids, name: before, namesakes: new Set((await getPeople(tx)).filter((p) => p.id !== id).map((p) => p.name.toLowerCase())), to: name });

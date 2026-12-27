@@ -4,7 +4,7 @@ import { resolveAccess, type RoleGrant } from '@falcon/shared';
 import { JOURNEYS, LANES, STAGES, journeyFor, lanesOf, mayDo, pageName } from '../src/journeys.ts';
 
 /** The roles a new Falcon starts with, as the migrations set them up. */
-const costs = 'view-costs', role = (capabilities: RoleGrant['capabilities'], pages: RoleGrant['pages'] = {}, permissions: RoleGrant['permissions'] = []) => resolveAccess(false, [{ capabilities, pages, permissions }]);
+const costs = 'view-costs', role = (capabilities: RoleGrant['capabilities'], pages: RoleGrant['pages'] = {}, permissions: RoleGrant['permissions'] = []) => resolveAccess(false, [{ capabilities, pages, permissions, areas: {} }], { area: 'write' });
 const STARTING = {
   'Plan viewer': role({ plan: 'read' }),
   'Plan manager': role({ plan: 'write', capacity: 'read', people: 'read' }, {}, [costs, 'commit-plan', 'delete-plan']),
@@ -12,7 +12,7 @@ const STARTING = {
   Finance: role({ plan: 'read' }, { 'plan.budget': 'write', 'plan.rates': 'write' }, [costs]),
   'Team member': role({ capacity: 'read' }, { 'capacity.leave': 'write' }),
   'Capacity manager': role({ capacity: 'write', people: 'write' }, { 'plan.project': 'read' }, ['manage-others-leave', 'manage-pi', 'override-capacity']),
-  SuperAdmin: resolveAccess(true, []),
+  SuperAdmin: resolveAccess(true, [], { area: 'write' }),
 };
 
 it.each(LANES)('shows %s only what that role can do', (lane) => {
@@ -21,16 +21,16 @@ it.each(LANES)('shows %s only what that role can do', (lane) => {
 });
 it('does not promise a role a job it cannot finish', () => {
   const can = (lane: keyof typeof STARTING) => JOURNEYS.filter((j) => mayDo(STARTING[lane], j)).map((j) => j.id).sort();
-  expect(can('Plan viewer')).toEqual(['follow']);
-  expect(can('Team member')).toEqual(['leave']);
-  expect(can('Finance')).toEqual(['actuals', 'budget', 'follow']);
-  expect(can('Resource manager')).toEqual(['demand', 'follow', 'move', 'people', 'staff']);
-  expect(can('Capacity manager')).toEqual(['demand', 'leave', 'people', 'pi', 'teams']);
-  expect(can('Plan manager')).toEqual(['actuals', 'budget', 'build', 'commit', 'demand', 'follow', 'staff', 'track']);
+  expect(can('Plan viewer')).toEqual(['follow', 'thank']);
+  expect(can('Team member')).toEqual(['leave', 'thank']);
+  expect(can('Finance')).toEqual(['actuals', 'budget', 'follow', 'thank']);
+  expect(can('Resource manager')).toEqual(['demand', 'follow', 'move', 'people', 'staff', 'thank']);
+  expect(can('Capacity manager')).toEqual(['demand', 'leave', 'people', 'pi', 'teams', 'thank']);
+  expect(can('Plan manager')).toEqual(['actuals', 'budget', 'build', 'commit', 'demand', 'follow', 'staff', 'thank', 'track']);
   expect(can('SuperAdmin')).toHaveLength(JOURNEYS.length);
 });
 it('names only buttons, fields and filters that are on the screen', () => {
-  const src = new URL('../src/', import.meta.url), files = [...readdirSync(new URL('pages/', src)).map((f) => `pages/${f}`), ...readdirSync(new URL('components/', src)).map((f) => `components/${f}`), 'navigation.ts'].filter((f) => f !== 'pages/Help.tsx');
+  const src = new URL('../src/', import.meta.url), files = [...readdirSync(new URL('pages/', src)).map((f) => `pages/${f}`), ...readdirSync(new URL('components/', src)).map((f) => `components/${f}`), 'garden/Scene.tsx', 'navigation.ts'].filter((f) => f !== 'pages/Help.tsx');
   const screen = files.map((f) => readFileSync(new URL(f, src), 'utf8')).join('\n');
   const named = [...JOURNEYS.flatMap((j) => j.steps.flatMap((s) => [s.does, s.tip ?? ''])), readFileSync(new URL('pages/Help.tsx', src), 'utf8').split('EVERYWHERE')[1]!].flatMap((t) => [...t.matchAll(/\[([A-Z][^\]'"]+)\]/g)].map((m) => m[1]!));
   expect(named.length).toBeGreaterThan(50);

@@ -43,7 +43,7 @@ const ERASE = 'erase personal details';
 export const erasures = (tx: Tx) => tx.selectFrom('audit_entry').select(['record_id as id', 'label as name']).where('record', '=', 'person').where('action', '=', ERASE).execute();
 export const recordErasure = (tx: Tx, actor: Actor, id: string, name: string) => audit(tx, actor, { record: 'person', recordId: id, label: name, action: ERASE });
 /** Records whose label starts with a person's name. */
-const PERSON_LABELS = ['person', 'person assignment', 'team allocation', 'leave', 'capacity override'];
+const PERSON_LABELS = ['person', 'person assignment', 'team allocation', 'leave', 'capacity override', 'thank-you'];
 
 /** Records whose detail is money. It travels in `costs`, which the guard hides without permission. */
 const MONEY_RECORDS = ['rate', 'exchange rate', 'other cost', 'budget', 'actual'];

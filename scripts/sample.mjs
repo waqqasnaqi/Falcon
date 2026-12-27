@@ -88,7 +88,24 @@ const sprint = (await call('GET', '/capacity/pis')).pis.find((p) => p.id === pi)
 await call('PATCH', `/capacity/pis/${pi}/sprints/${sprint}/people/${people[1]}`, { changes: { allocation: { from: null, to: 50 } }, reason: 'Helping the audit team' });
 await call('POST', `/capacity/pis/${pi}/status`, { status: 'Active' });
 const { users: accounts } = await call('GET', '/users');
-await call('PATCH', `/users/${accounts.find((u) => u.username === 'omar').id}`, { changes: { personId: { from: null, to: people[3] } } });
+const account = (username) => accounts.find((u) => u.username === username).id, logins = { admin: 0, maya: 4, cara: 2, rana: 5, omar: 3 };
+for (const [username, who] of Object.entries(logins)) await call('PATCH', `/users/${account(username)}`, { changes: { personId: { from: null, to: people[who] } } });
+// The Kudos garden. Everyone starts with their own area; Cara may thank people in both, and Rana may only look at Payments.
+await call('PUT', `/users/${account('cara')}/area`, { areaId: payments, from: null, to: 'write' });
+await call('PUT', `/users/${account('rana')}/area`, { areaId: payments, from: null, to: 'read' });
+const thanks = {
+  admin: [[1, 'kudos', 'Found the retry bug before anyone noticed'], [4, 'shout-out', 'Carried the card launch over the line'], [2, 'thanks', 'Clear wireframes, again'], [3, 'thanks', 'Took the late support call'], [5, 'kudos', ''], [3, 'thanks', 'Tidied up the release notes'], [6, 'thanks', 'Showed the new starters round'], [1, 'thanks', '']],
+  maya: [[0, 'thanks', 'Kept the steering group to half an hour'], [3, 'thanks', 'Helped me read the logs'], [3, 'kudos', 'Rewrote the settlement tests'], [1, 'thanks', 'Pairing on the ledger'], [0, 'shout-out', 'Got the budget approved in one meeting'], [3, 'thanks', '']],
+  cara: [[5, 'kudos', 'Onboarding runs in half the time now'], [6, 'thanks', 'Good questions in the demo'], [4, 'thanks', 'Lent us a tester for the week'], [3, 'shout-out', 'Fixed the outage on a public holiday'], [5, 'thanks', ''], [6, 'kudos', 'First feature live'], [3, 'thanks', 'Explained card scheme fees']],
+  rana: [[2, 'kudos', 'The new sign-up flow'], [6, 'thanks', 'Covered for me on Thursday'], [2, 'thanks', ''], [2, 'thanks', 'Moved a holiday to help the release']],
+  omar: [[4, 'thanks', 'Reviewed everything the same day'], [1, 'thanks', 'Shared good notes on tokens'], [0, 'thanks', ''], [4, 'kudos', 'Calm on a hard call with the scheme'], [3, 'thanks', '']],
+};
+const asAdmin = cookie;
+for (const [username, given] of Object.entries(thanks)) {
+  if (username !== 'admin') await call('POST', '/sign-in', { username, password });
+  for (const [who, kind, note] of given) if (who !== logins[username]) await call('POST', '/kudos', { toId: people[who], kind, note });
+}
+cookie = asAdmin;
 // Cost groups, other costs, a budget, and actuals for the months that have passed.
 const costGroup = async (name, parentId = null) => (await call('POST', `/plans/${plan}/groups`, { name, parentId })).id;
 const paymentsCost = await costGroup('Payments'), onboardingCost = await costGroup('Customer onboarding'), platformCost = await costGroup('Platform');
