@@ -90,9 +90,9 @@ await call('POST', `/capacity/pis/${pi}/status`, { status: 'Active' });
 const { users: accounts } = await call('GET', '/users');
 const account = (username) => accounts.find((u) => u.username === username).id, logins = { admin: 0, maya: 4, cara: 2, rana: 5, omar: 3 };
 for (const [username, who] of Object.entries(logins)) await call('PATCH', `/users/${account(username)}`, { changes: { personId: { from: null, to: people[who] } } });
-// The Kudos garden. Everyone starts with their own area; Cara may thank people in both, and Rana may only look at Payments.
+// The Kudos garden. Everyone sees both islands and thanks in their own area; Cara may thank people in both, and Payments is hidden from Rana.
 await call('PUT', `/users/${account('cara')}/area`, { areaId: payments, from: null, to: 'write' });
-await call('PUT', `/users/${account('rana')}/area`, { areaId: payments, from: null, to: 'read' });
+await call('PUT', `/users/${account('rana')}/area`, { areaId: payments, from: null, to: 'none' });
 const thanks = {
   admin: [[1, 'kudos', 'Found the retry bug before anyone noticed'], [4, 'shout-out', 'Carried the card launch over the line'], [2, 'thanks', 'Clear wireframes, again'], [3, 'thanks', 'Took the late support call'], [5, 'kudos', ''], [3, 'thanks', 'Tidied up the release notes'], [6, 'thanks', 'Showed the new starters round'], [1, 'thanks', '']],
   maya: [[0, 'thanks', 'Kept the steering group to half an hour'], [3, 'thanks', 'Helped me read the logs'], [3, 'kudos', 'Rewrote the settlement tests'], [1, 'thanks', 'Pairing on the ledger'], [0, 'shout-out', 'Got the budget approved in one meeting'], [3, 'thanks', '']],

@@ -17,6 +17,10 @@ beforeAll(async () => {
   customers = await post('/api/organisation/units', { kind: 'area', name: 'Customers', parentId: digital });
   const teams = { rails: await post('/api/organisation/units', { kind: 'team', name: 'Rails', parentId: payments }), care: await post('/api/organisation/units', { kind: 'team', name: 'Care', parentId: customers }), alone: await post('/api/organisation/units', { kind: 'team', name: 'Alone', parentId: null }) };
   const { types } = (await s.admin('GET', '/api/people')).body, { groups } = await usersNow();
+  // Everyone starts out seeing every island. The tests below need a role that sees only its own.
+  const { roles } = await usersNow(), member = roles.find((r: any) => r.name === 'Team member');
+  expect(roles.every((r: any) => r.areas.all === 'read' && r.areas.own === 'write')).toBe(true);
+  expect((await s.admin('PATCH', `/api/roles/${member.id}`, { changes: { areas: { from: member.areas, to: { own: 'write' } } } })).status).toBe(200);
   const place = async (name: string, shares: [string, number][]) => {
     people[name] = await post('/api/people', { name, typeId: types[0].id });
     if (shares.length) await s.admin('POST', '/api/organisation/placements', { people: [{ id: people[name], teams: [] }], startDate: '2024-01-01', teams: shares.map(([teamId, share]) => ({ teamId, share })) });

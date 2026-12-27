@@ -20,7 +20,7 @@ export const JOURNEYS: Journey[] = [
     { to: '/users', does: 'Look at the groups first. Falcon starts with one for each role on this page.', tip: 'To allow something different, add a role, then a group that holds it.' },
     { to: '/users', does: 'Choose [Add user], give a username and password, and tick their groups.', tip: 'Tick the group for team members as well, or they cannot book their own leave.' },
     { to: '/users', does: 'Set [Person in the directory], so the login belongs to a person.', tip: 'Without this, they cannot book their own leave.' },
-    { to: '/users', does: 'Under [Kudos areas], choose whose islands they can see and where they can thank people.', tip: 'Everyone starts with their own area.' },
+    { to: '/users', does: 'Under [Kudos areas], choose whose islands they can see and where they can thank people.', tip: 'Everyone starts out seeing every island, and thanking in their own area.' },
     { to: '/users', does: 'Share the password privately. They can change it from the menu under their name.', tip: 'If someone forgets it, choose [Reset password].' },
   ] },
   { id: 'people', title: 'Add people', lane: 'Resource manager', stage: 1, leadsTo: ['teams', 'staff'], why: 'Everyone is in one directory, once. Plans, leave and capacity all use it.', steps: [

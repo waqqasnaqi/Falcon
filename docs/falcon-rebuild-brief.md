@@ -82,7 +82,7 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 
 **Access to areas in the Kudos garden**
 
-For each area a role gives No access, See, or See and thank. It can do so for every area, for someone's own area (the area of their main team), and for single areas. The highest level from someone's roles applies. A SuperAdmin can replace it for one user and one area, up or down. Every starting role gives See and thank in people's own area only. SuperAdmins see and thank everywhere.
+For each area a role gives No access, See, or See and thank. It can do so for every area, for someone's own area (the area of their main team), and for single areas. The highest level from someone's roles applies. A SuperAdmin can replace it for one user and one area, up or down. Every starting role gives See in every area, and See and thank in people's own area. SuperAdmins see and thank everywhere.
 
 **Named permissions**
 

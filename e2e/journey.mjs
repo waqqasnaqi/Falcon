@@ -884,7 +884,7 @@ try {
     const nadia = await signIn('nadia', {}, 'Leave');
     await nadia.getByRole('link', { name: 'Kudos', exact: true }).click();
     await nadia.getByRole('group', { name: 'Loans' }).or(nadia.getByText('Loans', { exact: true })).first().waitFor();
-    assert.equal(await nadia.getByText('Online', { exact: true }).count(), 0, 'an island they have no access to');
+    await nadia.getByRole('group', { name: 'Online' }).or(nadia.getByText('Online', { exact: true })).first().waitFor();
     await press(nadia, 'Thank someone');
     assert.deepEqual(await nadia.getByLabel('Who').locator('option').allTextContents(), ['Choose a person', 'Lena Fischer']);
     await fill(nadia, { Who: 'Lena Fischer', Note: 'Stayed late for the release' });
@@ -893,16 +893,16 @@ try {
     await press(nadia, 'Plant thank-you');
     await nadia.getByText('Stayed late for the release').waitFor();
     await accessible(nadia, 'garden');
-    // A SuperAdmin lets them look at the other island, and then thank there too.
+    // Everyone sees every island. A SuperAdmin hides one from them, and then lets them thank there.
     await boss.goto(`${URL_}/users?view=areas`);
     const cell = boss.getByLabel('nadia in Online');
-    await cell.selectOption({ label: 'See' });
-    await boss.getByText('nadia, Online: see', { exact: true }).waitFor();
+    assert.match(await cell.locator('option').first().textContent(), /From groups: see$/);
+    await cell.selectOption({ label: 'No access' });
+    await boss.getByText('nadia, Online: no access', { exact: true }).waitFor();
     await accessible(boss, 'kudos-areas');
-    await nadia.goto(`${URL_}/kudos?island=all`);
-    await nadia.getByRole('button', { name: 'Online', exact: true }).first().waitFor();
-    await press(nadia, 'Thank someone');
-    assert.equal(await nadia.getByLabel('Who').locator('option', { hasText: 'Otto Brandt' }).count(), 0, 'may look, but not thank');
+    await nadia.goto(`${URL_}/kudos`);
+    await nadia.getByText('Loans', { exact: true }).first().waitFor();
+    assert.equal(await nadia.getByText('Online', { exact: true }).count(), 0, 'an island that is hidden from them');
     await cell.selectOption({ label: 'See and thank' });
     await boss.getByText('nadia, Online: see and thank', { exact: true }).waitFor();
     await nadia.reload();

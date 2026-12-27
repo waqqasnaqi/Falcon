@@ -498,6 +498,7 @@ This covers R33. Migration 010 adds `kudos`, `role_area_level` and `user_area_le
 | Islands | One per area in the organisation, worked out when the page loads | No second list of teams to look after. When someone changes team, their plot and flowers move with them |
 | Someone in several teams | The team with the largest share today decides. Earlier name first if equal | A person has one plot, so nobody is thanked in the wrong place |
 | Area access | Levels per role (`all`, `own` or one area), with an exception per user and area. Worked out on each request into `Access.areas` | It uses the same groups and roles as everything else; exceptions avoid a role for each combination |
+| Starting access | Everyone sees every island and thanks in their own area (migration 011) | Recognition is worth more when others see it. A SuperAdmin can still hide an area from a role or a user |
 | Hidden areas | The server leaves out their people, notes and names. Thanking there answers "not found" | A name in a list would already say too much |
 | A giver in a hidden area | Shown by name beside the thank-you | A thank-you from nobody has little meaning |
 | History | Records who gave, changed or removed a thank-you, never the note | Notes are personal, and erasing someone has to be complete |

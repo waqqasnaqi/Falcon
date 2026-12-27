@@ -110,7 +110,9 @@ export function Users() {
 function RoleDialog({ role, copy, areas, onClose, onDone }: { areas: Choice[]; role?: AccessRoleView; copy?: AccessRoleView; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const from = role ?? copy;
   const [levels, setLevels] = useState<Record<Capability, Level>>({ plan: 'none', capacity: 'none', people: 'none', ...from?.capabilities });
-  const [garden, setGarden] = useState<Level>(from?.areas.all ?? 'none'), singles = areas.filter((a) => from?.areas[a.id]);
+  // A new role starts like the others: every island to see, their own to thank.
+  const startAreas: AreaLevels = from?.areas ?? { all: 'read', own: 'write' };
+  const [garden, setGarden] = useState<Level>(startAreas.all ?? 'none'), singles = areas.filter((a) => from?.areas[a.id]);
   const inside = (c: Capability) => ALL_PAGES.filter((p) => PAGES[p] === c);
   const select = 'control w-52! max-sm:w-40!';
   return <Dialog side title={role ? `Edit ${role.name}` : copy ? `Copy ${copy.name}` : 'Add role'} {...(!!role?.groups.length && { description: `Changes apply to everyone in ${role.groups.join(', ')} from their next click.` })} onClose={onClose}>
@@ -132,7 +134,7 @@ function RoleDialog({ role, copy, areas, onClose, onDone }: { areas: Choice[]; r
       <fieldset className="rounded-[8px] border border-line">
         <legend className="sr-only">Kudos garden</legend>
         <label className="flex items-center justify-between gap-3 px-4 py-2.5 font-semibold">Kudos garden, every area<select name="area all" className={select} value={garden} onChange={(e) => setGarden(e.target.value as Level)}>{Object.entries(AREA_LEVELS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
-        {[{ id: 'own', name: 'Their own area' }].map((a) => <AreaLevel key={a.id} {...a} level={from?.areas[a.id]} same={garden} className={select} />)}
+        {[{ id: 'own', name: 'Their own area' }].map((a) => <AreaLevel key={a.id} {...a} level={startAreas[a.id]} same={garden} className={select} />)}
         {areas.length > 0 && <details open={singles.length > 0} className="border-t border-line"><summary className="px-4 py-2 text-slate">Set single areas</summary>{areas.map((a) => <AreaLevel key={a.id} {...a} level={from?.areas[a.id]} className={select} />)}</details>}
       </fieldset>
       <Ticks legend="Also allows" name="permissions" options={PERMISSIONS.map((id) => ({ id, name: PERMISSION_NAMES[id] }))} chosen={from?.permissions ?? []} />
