@@ -70,7 +70,7 @@ export const JOURNEYS: Journey[] = [
     { to: '/capacity/days', does: 'Set [Show] to [With leave] to see whether time off is the reason.' },
   ] },
   { id: 'free', title: 'Find free capacity', lane: 'Resource manager', stage: 4, leadsTo: ['move'], why: 'This shows how much of everyone’s time Committed plans have booked, what is left, and when more comes free.', steps: [
-    { to: '/capacity/availability', does: 'Read [Allocated], [Free] and [Still needed] for each capability. Set [Group by] to see areas or teams instead.', tip: 'Red means that more days are needed than are free. Choose any figure to see the people and plans behind it.' },
+    { to: '/capacity/availability', does: 'Read [Allocated], [Free] and [Still needed] for each capability. Set [Group by] to see areas or teams instead, and [View by] for days, weeks or quarters.', tip: 'Red means that more days are needed than are free. Choose any figure to see the people and plans behind it.' },
     { to: '/capacity/availability', does: 'Choose [Coming free] to see who finishes what, from which date, and what they do next.', tip: 'Choose later dates to look further ahead.' },
     { to: '/capacity/availability', does: 'Choose [Open places] and assign people who already do that work, or they look free.' },
     { to: '/capacity/availability', does: 'Use [Try adding a plan] to see whether a draft would fit.' },

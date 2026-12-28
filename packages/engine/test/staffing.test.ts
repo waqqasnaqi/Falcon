@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorkCalendar, peak, periodsIn, span, staffing, toDay, type Span } from '../src/index.ts';
+import { WorkCalendar, peak, periodsIn, span, staffing, toDay, weeksIn, type Span } from '../src/index.ts';
 
 const calendar = new WorkCalendar(toDay('2027-01-01'), toDay('2028-12-31'), [6, 7], ['2027-04-05']);
 const months = (from: string, to: string) => periodsIn(from, to, 'month', 4);
@@ -48,4 +48,11 @@ describe('staffing', () => {
       expect(by('quarter') * 3).toBeCloseTo(by('month'), 8);
     }
   });
+});
+
+it('starts a week on the first working day after the weekend', () => {
+  const weeks = (weekend: number[]) => weeksIn('2027-01-01', '2027-01-20', weekend).map((p) => [p.from, p.to, p.partial]);
+  expect(weeks([6, 7])).toEqual([['2027-01-01', '2027-01-03', true], ['2027-01-04', '2027-01-10', false], ['2027-01-11', '2027-01-17', false], ['2027-01-18', '2027-01-20', true]]);
+  expect(weeks([5, 6])[1]).toEqual(['2027-01-03', '2027-01-09', false]);
+  expect(weeks([])[1]![0]).toBe('2027-01-04');
 });

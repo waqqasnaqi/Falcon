@@ -137,7 +137,8 @@ export interface BookingView { planId: string; plan: string; team: string; role:
 export interface ComingFree { personId: string; name: string; capability: string; teams: string; date: string; share: number; ending: BookingView[]; next: BookingView | null }
 export interface UnfilledPlace { planId: string; plan: string; team: string; role: string; grade: number; capability: string; organisationTeam: string; from: string; to: string; /** The most that are open on one day. */ places: number; days: number }
 export interface AvailabilityMember extends AvailabilityFigures { id: string; name: string; capability: string; teams: string; bookings: BookingView[] }
-export interface AvailabilityView extends PeriodRange {
+export interface AvailabilityView extends Omit<PeriodRange, 'by' | 'pis'> {
+  by: 'day' | 'week' | 'month' | 'quarter';
   rows: AvailabilityRow[]; figures: AvailabilityFigures[]; total: AvailabilityFigures; people: number; overbooked: number; coming: ComingFree[]; /** Later than `to` when nobody chose dates. */ comingUntil: string; places: UnfilledPlace[]; /** False while people are filtered, because places have no person to match. */ countsPlaces: boolean;
   /** What still has no capability. */ unset: { people: number; roles: number; plans: Choice[] }; capabilities: CapabilityOption[]; facets: PersonFacets; countries: Choice[];
   /** Uncommitted plans that could be tried. */ plans: Choice[]; counted: number; included: Choice[]; /** Only in exports. */ members?: AvailabilityMember[];

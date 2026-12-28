@@ -1,12 +1,12 @@
-import { WorkCalendar, gapDays, monthBounds, releases, span, toDay, toIso, unfilled, useOfDays, type CapacityDay, type Span } from '@falcon/engine';
+import { WorkCalendar, fiscalYearBounds, gapDays, isoWeekday, monthBounds, periodsIn, releases, span, toDay, toIso, unfilled, useOfDays, weekStart, weeksIn, type CapacityDay, type Span } from '@falcon/engine';
 import type { AvailabilityAnswer, AvailabilityFigures, AvailabilityFilter, AvailabilityMember, AvailabilityQuestion, AvailabilityRow, AvailabilityView, BookingView, ComingFree, UnfilledPlace, UnitView } from '@falcon/shared';
 import type { Db, Tx } from '../db.ts';
-import { getCapacity } from '../modules/capacity/index.ts';
-import { countryChoices, getCapabilities, getPeople, type PersonDetails } from '../modules/people/index.ts';
+import { getCapacity, getSettings } from '../modules/capacity/index.ts';
+import { countryChoices, getCapabilities, getPeople, getUnits, type PersonDetails } from '../modules/people/index.ts';
 import { getCatalogue, getLines, getPlanCalendar, getPlanNames } from '../modules/plan/index.ts';
 import { countedPlans, getAssignments, presence, type Assignment } from '../modules/resourcing/index.ts';
-import { columnOf, matches, rangeOf, round, scopeOf } from './capacity.ts';
-import { facetsOf, needsOf, snapshot } from './resourcing.ts';
+import { columnOf, matches, round, scopeOf } from './capacity.ts';
+import { facetsOf, fiscalStart, needsOf, snapshot } from './resourcing.ts';
 
 // What people can give, how much of it Committed plans have booked, when it comes free, and which places nobody fills.
 
@@ -21,13 +21,32 @@ type Split = 'capability' | 'area' | 'team';
 interface Spot { teamId: string | null; capabilityId: string | null }
 interface Member extends Spot { person: PersonDetails; figures: AvailabilityFigures[] }
 interface Gap extends Spot { figures: AvailabilityFigures[]; place: UnfilledPlace }
-/** How many months ahead to look for people coming free when nobody chose dates. A PI alone would hide everyone who is free the day after it. */
+/** How many months ahead to look for people coming free when nobody chose dates. */
 const AHEAD = 6;
 function lookAhead(filter: AvailabilityFilter, to: string, today: string): string {
-  if (filter.from || filter.to || filter.pi) return to;
+  if (filter.from || filter.to) return to;
   let day = toDay(today) - 1;
   for (let i = 0; i <= AHEAD; i++) day = monthBounds(day + 1).last;
   return toIso(day) > to ? toIso(day) : to;
+}
+type By = AvailabilityView['by'];
+/** How many days each view can show at once. */
+const LONGEST: Record<By, number> = { day: 92, week: 53 * 7, month: 1096, quarter: 1096 };
+const SHORTENED: Record<By, string> = { day: 'Showing the first 92 days. View by week or month to see more at once.', week: 'Showing the first 53 weeks. View by month to see more at once.', month: 'Showing the first three years.', quarter: 'Showing the first three years.' };
+const monthsOn = (day: number, months: number) => { let last = day - 1; for (let i = 0; i < months; i++) last = monthBounds(last + 1).last; return last; };
+/** The dates and columns. Without dates it starts with the week, month or quarter that today is in, and runs for 4 weeks, 13 weeks, 6 months or 4 quarters. */
+async function periodsOf(tx: Tx, f: AvailabilityFilter, today: string, planWeekends: number[][]) {
+  const { weekend, countries } = await getSettings(tx), startMonth = await fiscalStart(tx), by: By = f.by ?? 'month', now = toDay(today);
+  const quarter = () => { let first = fiscalYearBounds(now, startMonth).first; for (let next = monthsOn(first, 3) + 1; next <= now; next = monthsOn(first, 3) + 1) first = next; return first; };
+  const usual = by === 'month' ? monthBounds(now).first : by === 'quarter' ? quarter() : weekStart(now, weekend);
+  const start = f.from ? toDay(f.from) : Math.min(usual, f.to ? toDay(f.to) : Infinity);
+  const end = f.to ? toDay(f.to) : by === 'day' ? start + 27 : by === 'week' ? start + 13 * 7 - 1 : monthsOn(start, by === 'month' ? 6 : 12);
+  const limit = start + LONGEST[by] - 1, [from, to] = [toIso(start), toIso(Math.min(end, limit))];
+  const weekends = [weekend, ...countries.map((c) => c.weekend), ...planWeekends];
+  // A day that is everyone's weekend and every plan's would only be an empty column.
+  const works = (iso: string) => !weekends.every((w) => w.includes(isoWeekday(toDay(iso))));
+  const periods = by === 'week' ? weeksIn(from, to, weekend) : periodsIn(from, to, by, startMonth).filter((p) => by !== 'day' || works(p.from));
+  return { periods, by, from, to, shortened: end > limit ? SHORTENED[by] : null };
 }
 type Booked = Span & { of: Assignment };
 
@@ -36,9 +55,9 @@ async function gather(tx: Tx, filter: AvailabilityFilter, today: string, directo
   const plans = await countedPlans(tx, filter.plan), counted = [...plans.keys()].filter((id) => !filter.only || filter.only.includes(id));
   const [catalogues, calendars] = [new Map<string, Awaited<ReturnType<typeof getCatalogue>>>(), new Map<string, Awaited<ReturnType<typeof getPlanCalendar>>>()];
   for (const id of plans.keys()) { catalogues.set(id, await getCatalogue(tx, id)); calendars.set(id, await getPlanCalendar(tx, id)); }
-  const { units, everyone: within, view } = await rangeOf(tx, filter, today, [...calendars.values()].map((c) => c.weekend));
+  const units = await getUnits(tx), view = { ...(await periodsOf(tx, filter, today, [...calendars.values()].map((c) => c.weekend))), units };
   const { periods, from, to } = view, empty = () => periods.map(none);
-  const comingUntil = lookAhead(filter, to, today), everyone = comingUntil > to ? await getCapacity(tx, from, comingUntil) : within;
+  const comingUntil = lookAhead(filter, to, today), everyone = from > to ? [] : await getCapacity(tx, from, comingUntil);
   const [first, last] = [toDay(from), toDay(to)], scope = scopeOf(units, filter), unitNames = new Map(units.map((u) => [u.id, u.name]));
   const capabilities = await getCapabilities(tx), capabilityNames = new Map(capabilities.map((c) => [c.id, c.name]));
   const wanted = (s: Spot) => (!scope || (!!s.teamId && scope.has(s.teamId))) && (!filter.capability || filter.capability.includes(s.capabilityId ?? 'none'));
@@ -137,7 +156,7 @@ export const availabilityView = (db: Db, filter: AvailabilityFilter, today: stri
 });
 /** The people and places behind one figure. */
 export const explainAvailability = (db: Db, { row, ...filter }: AvailabilityQuestion, today: string, directory: boolean): Promise<AvailabilityAnswer> => snapshot(db, async (tx) => {
-  const g = await gather(tx, { ...filter, by: 'month', pi: undefined }, today, directory), area = areaOf(g.units), parts = row?.split('/') ?? [];
+  const g = await gather(tx, { ...filter, by: undefined }, today, directory), area = areaOf(g.units), parts = row?.split('/') ?? [];
   const inRow = (s: Spot) => parts.every((p) => partOf(p.split(':')[0] as Split, area)(s) === p);
   const [members, gaps] = [g.members.filter(inRow), g.gaps.filter(inRow)];
   return {

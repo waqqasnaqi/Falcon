@@ -8,7 +8,7 @@ import { NameCell, PeriodGrid, periodLabel } from '../components/PeriodGrid.tsx'
 import { Dialog, Empty, ExportButton, Failed, Loading, Segments, TableBox } from '../components/ui.tsx';
 import { date, dateRange, dayCount, plural } from '../format.ts';
 import { useAccess } from '../session.ts';
-import { capabilityField, countryField, periodFields, unitFields } from './Capacity.tsx';
+import { capabilityField, countryField, unitFields } from './Capacity.tsx';
 
 const link = 'text-slate underline underline-offset-3';
 /** Differences this small come from rounding. */
@@ -29,7 +29,7 @@ export function Availability() {
   const [asked, setAsked] = useState<Asked>();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { periods, rows, figures, total, people, overbooked, coming, comingUntil, places, countsPlaces, unset, facets, from, to, counted } = view.data;
+  const { periods, rows, figures, total, people, overbooked, coming, comingUntil, places, countsPlaces, unset, facets, from, to, counted, by } = view.data;
   const tab = filter.view ?? 'figures', split = filter.split ?? 'capability', whole = dateRange(from, to);
   const toggle = (key: string) => { const next = new Set(shown); if (!next.delete(key)) next.add(key); setShown(next); };
   const opensPeople = canAccess(access, 'people.directory'), opensRoles = canAccess(access, 'plan.rates');
@@ -47,8 +47,8 @@ export function Availability() {
       {sum('Allocated', all.allocated, all.over > TINY && <span className="block text-[12px] font-normal text-bad">{dayCount(all.over)} over</span>)}
       {sum('Free', all.free, undefined, 'font-semibold')}
       {countsPlaces ? sum('Still needed', all.needed, undefined, short(all) ? 'font-semibold text-bad' : '') : <td className="border-b border-line px-2 text-right text-quiet">Left out</td>}
-      {f.map((x, i) => { const p = periods[i]!, name = periodLabel(p); return <td key={p.key} className="border-b border-l border-line p-0">
-        <button type="button" onClick={ask(`${name}, ${dateRange(p.from, p.to)}`, p.from, p.to)} className="relative block h-12 w-full px-2 pb-1 text-right leading-tight whitespace-nowrap hover:bg-raised">
+      {f.map((x, i) => { const p = periods[i]!, name = by === 'week' ? `week of ${periodLabel(p)}` : periodLabel(p); return <td key={p.key} className="border-b border-l border-line p-0">
+        <button type="button" onClick={ask(by === 'day' || by === 'week' ? dateRange(p.from, p.to) : `${name}, ${dateRange(p.from, p.to)}`, p.from, p.to)} className="relative block h-12 w-full px-2 pb-1 text-right leading-tight whitespace-nowrap hover:bg-raised">
           <span className="sr-only">{title}, {name}: </span>
           <span className={`block ${x.free > TINY ? strong ? 'font-semibold' : 'font-medium' : 'text-quiet'}`}>{dayCount(x.free)} free</span>
           <span className={`block text-[12px] ${short(x) ? 'font-semibold text-bad' : 'text-quiet'}`}>{x.needed > TINY ? `${dayCount(x.needed)} needed` : '\u00a0'}</span>
@@ -76,7 +76,7 @@ export function Availability() {
         <Segments label="Show" value={tab} options={[['figures', 'Days'], ['coming', withCount('Coming free', coming.length)], ['places', countsPlaces ? withCount('Open places', places.length) : 'Open places']]} onChange={(v) => void navigate({ to: '/capacity/availability', search: { ...filter, view: v === 'figures' ? undefined : v } })} />
         <FilterBar filter={filter} keep={['view', 'split']} fields={[
           ...(tab === 'figures' ? [{ key: 'split', label: 'Group by', all: 'Capability', view: true, options: [{ value: 'area', label: 'Area' }, { value: 'team', label: 'Team' }] }] : []),
-          ...periodFields(view.data.pis, view.data.by).filter((f) => tab === 'figures' || f.key !== 'by'), ...unitFields(view.data.units, true), ...capabilityField(view.data.capabilities),
+          ...(tab === 'figures' ? [{ key: 'by', label: 'View by', all: 'Month', view: true, options: [{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'quarter', label: 'Quarter' }] }] : []), { key: 'dates', label: 'Dates', type: 'dates' }, ...unitFields(view.data.units, true), ...capabilityField(view.data.capabilities),
           ...(view.data.included.length > 1 || filter.only ? [{ key: 'only', label: 'Plans', all: 'All that count', many: true, options: view.data.included.map((p) => ({ value: p.id, label: p.name })) }] : []),
           ...(view.data.plans.length ? [{ key: 'plan', label: 'Try adding a plan', all: 'Committed only', options: view.data.plans.map((p) => ({ value: p.id, label: p.name })) }] : []),
           { key: 'q', label: 'Person', type: 'search', more: true }, { key: 'type', label: 'Type', many: true, more: true, options: facets.types.map((t) => ({ value: t.id, label: t.name })) },
@@ -120,7 +120,7 @@ const PlacesTable = ({ list }: { list: UnfilledPlace[] }) =>
 
 /** The people and open places behind a figure. */
 function Behind({ asked: { row, title, from, to, when }, filter, onClose }: { asked: Asked; filter: AvailabilityFilter; onClose: () => void }) {
-  const question = toQuery({ ...filter, by: undefined, pi: undefined, dates: undefined, split: undefined, view: undefined, from, to, row: row?.key });
+  const question = toQuery({ ...filter, by: undefined, dates: undefined, split: undefined, view: undefined, from, to, row: row?.key });
   const answer = useQuery({ queryKey: ['availability-explain', question], queryFn: () => get<AvailabilityAnswer>(`/capacity/availability/explain?${question}`) });
   return (
     <Dialog side title={title} description={when} onClose={onClose}>

@@ -1,4 +1,4 @@
-import { WorkCalendar, fiscalYearBounds, monthBounds, toDay, toIso, type IsoDate } from './calendar.ts';
+import { isoWeekday, WorkCalendar, fiscalYearBounds, monthBounds, toDay, toIso, type IsoDate } from './calendar.ts';
 
 /** A value that holds on every day from one day to another, both included. */
 export interface Span { from: number; to: number; value: number }
@@ -55,6 +55,22 @@ export function periodsIn(from: IsoDate, to: IsoDate, by: Grouping, startMonth: 
       label: by === 'month' ? month : by === 'year' ? `FY ${name}` : `Q${quarter + 1}`, group: by === 'month' ? month.slice(0, 4) : by === 'year' ? '' : `FY ${name}`,
       partial: day !== first || last > end,
     });
+    day = last + 1;
+  }
+  return periods;
+}
+
+/** The first day of the week a day is in: the first working day after the weekend, so Monday where people rest on Saturday and Sunday. */
+export function weekStart(day: number, weekend: readonly number[]): number {
+  const first = [1, 2, 3, 4, 5, 6, 7].find((d) => !weekend.includes(d) && weekend.includes(d === 1 ? 7 : d - 1)) ?? 1;
+  return day - ((isoWeekday(day) - first + 7) % 7);
+}
+/** Splits a range into weeks, named by their first day. */
+export function weeksIn(from: IsoDate, to: IsoDate, weekend: readonly number[]): Period[] {
+  const periods: Period[] = [], end = toDay(to);
+  for (let day = toDay(from); day <= end; ) {
+    const first = weekStart(day, weekend), last = first + 6, iso = toIso(day);
+    periods.push({ key: `week ${iso}`, from: iso, to: toIso(Math.min(last, end)), label: `week ${iso}`, group: iso.slice(0, 4), partial: day !== first || last > end });
     day = last + 1;
   }
   return periods;

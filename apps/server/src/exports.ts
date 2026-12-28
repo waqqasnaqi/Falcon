@@ -13,7 +13,7 @@ const text = (...headers: string[]): Column[] => headers.map((header) => ({ head
 const local = (iso: string | Date, timeZone: string) => new Date(iso).toLocaleString('sv-SE', { timeZone }).replace(' ', 'T').slice(0, 16);
 const monthName = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const periodName = (p: PeriodView) => (/^\d{4}-\d\d-\d\d$/.test(p.label) ? day(p.label) : p.group && !/^\d{4}$/.test(p.group) && !p.label.startsWith('Q') ? `${p.label}, ${p.group}` : /^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : p.label.startsWith('Q') ? `${p.label} ${p.group}` : p.label) + (p.partial ? ' (part)' : '');
+const periodName = (p: PeriodView) => (p.label.startsWith('week ') ? `Week of ${day(p.from)}` : /^\d{4}-\d\d-\d\d$/.test(p.label) ? day(p.label) : p.group && !/^\d{4}$/.test(p.group) && !p.label.startsWith('Q') ? `${p.label}, ${p.group}` : /^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : p.label.startsWith('Q') ? `${p.label} ${p.group}` : p.label) + (p.partial ? ' (part)' : '');
 const tally = (title: string, header: string, values: (string | null | undefined)[]): Table => ({
   title, columns: [{ header }, { header: 'Count', kind: 'whole', total: true }],
   rows: [...Map.groupBy(values, (v) => v || 'Not set')].map(([k, v]) => [k, v.length] as const).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, n]),

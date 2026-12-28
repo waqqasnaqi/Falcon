@@ -309,7 +309,7 @@ export const capacityFilter = z.object({ ...capacityFacets, q: search, type: ids
 export const capacityQuestion = capacityFilter.extend({ from: isoDate, to: isoDate, person: z.uuid().optional(), unit: z.union([z.uuid(), z.literal('none')]).optional() });
 export const demandFilter = z.object({ ...capacityFacets, /** An uncommitted plan to try. */ plan: z.uuid().optional(), /** Count only these plans. */ only: ids, deliveryTeam: ids, show: pageOf(['short']) });
 export const availabilityFilter = z.object({
-  ...capacityFacets, /** What the rows are. Capabilities unless chosen. */ split: pageOf(['area', 'team']), view: pageOf(['coming', 'places']), capability: idsOrNone, q: search, type: ids, location: words(), country: idsOrNone,
+  /** Months unless chosen. Sprints are left to Available days and Demand. */ by: pageOf(['day', 'week', 'quarter']), ...days, ...unitFacets, /** What the rows are. Capabilities unless chosen. */ split: pageOf(['area', 'team']), view: pageOf(['coming', 'places']), capability: idsOrNone, q: search, type: ids, location: words(), country: idsOrNone,
   /** An uncommitted plan to try. */ plan: z.uuid().optional(), /** Only people and places in these plans. */ only: ids,
 });
 /** A row of the page, such as `area:<id>/capability:none`. */

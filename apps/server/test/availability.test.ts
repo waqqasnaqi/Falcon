@@ -6,7 +6,7 @@ let s: Awaited<ReturnType<typeof start>>, plan: Awaited<ReturnType<typeof refere
 let work: Record<string, string>, team: string, area: string, nadia: string, rami: string;
 const ok = async (r: ReturnType<Client>) => { const x = await r; expect(x.body?.message).toBeUndefined(); return x.body; };
 const no = async (r: ReturnType<Client>, status = 422) => { const x = await r; expect(x.status, JSON.stringify(x.body)).toBe(status); return x.body.message as string; };
-const APRIL = 'from=2027-04-01&to=2027-04-30&by=month';
+const APRIL = 'from=2027-04-01&to=2027-04-30';
 const see = (query = '', c = resource) => ok(c('GET', `/api/capacity/availability?${APRIL}&${query}`));
 const figures = (f: any) => [f.available, f.allocated, f.free, f.over, f.needed];
 const person = async (name: string, capabilityId: string | null) => (await ok(s.admin('POST', '/api/people', { name, typeId: plan.typeId, capabilityId }))).id as string;
@@ -61,6 +61,23 @@ it('splits by capability, team and area, and shows what has no capability', asyn
   expect([one.countsPlaces, one.places, ...figures(one.total)]).toEqual([false, [], 22, 11, 11, 0, 0]);
 });
 
+it('shows days, weeks, months and quarters that add up to the same, and never sprints', async () => {
+  const month = await see();
+  for (const [by, count] of [['day', 22], ['week', 5], ['quarter', 1]] as const) {
+    const v = await see(`by=${by}`);
+    expect([v.by, v.periods.length, ...figures(v.total)]).toEqual([by, count, ...figures(month.total)]);
+    expect(v.figures.reduce((n: number, f: any) => n + f.free, 0)).toBeCloseTo(v.total.free, 4);
+  }
+  expect((await see('by=week')).periods.map((p: any) => [p.from, p.to, p.partial]).slice(0, 2)).toEqual([['2027-04-01', '2027-04-04', true], ['2027-04-05', '2027-04-11', false]]);
+  await no(resource('GET', '/api/capacity/availability?by=sprint'));
+  // An active PI does not bring sprints back.
+  const now = Date.now(), iso = (days: number) => new Date(now + days * 86_400_000).toISOString().slice(0, 10);
+  const { id } = await ok(capacity('POST', '/api/capacity/pis', { name: 'PI 1', startDate: iso(-7), endDate: iso(60) }));
+  await ok(capacity('POST', `/api/capacity/pis/${id}/status`, { status: 'Active' }));
+  const plain = async (by: string) => { const v = await ok(resource('GET', `/api/capacity/availability${by && `?by=${by}`}`)); return [v.by, v.periods.length]; };
+  expect(await Promise.all(['', 'day', 'week', 'quarter'].map(plain))).toEqual([['month', 6], ['day', 20], ['week', 13], ['quarter', 4]]);
+});
+
 it('explains a figure with the people and places behind it', async () => {
   const a = await ok(resource('GET', `/api/capacity/availability/explain?from=2027-04-01&to=2027-04-30&row=capability:${work.Development}/team:${team}`));
   expect(a.people.map((p: any) => [p.name, p.free, p.bookings.map((b: any) => [b.plan, b.team, b.role, b.allocation])])).toEqual([['Nadia', 11, [['Payments', 'Squad', 'Developer', 50]]]]);
@@ -71,7 +88,7 @@ it('explains a figure with the people and places behind it', async () => {
 
 it('says who comes free and what they do next', async () => {
   expect((await see()).coming).toEqual([]); // Nadia is free only after the last day shown.
-  const { coming } = await ok(resource('GET', '/api/capacity/availability?from=2027-04-01&to=2027-05-31&by=month'));
+  const { coming } = await ok(resource('GET', '/api/capacity/availability?from=2027-04-01&to=2027-05-31'));
   expect(coming.map((x: any) => [x.name, x.capability, x.teams, x.date, x.share, x.ending.map((b: any) => b.plan), x.next])).toEqual([['Nadia', 'Development', 'Card rails', '2027-05-03', 100, ['Payments'], null]]);
   // Without dates it looks past the months shown.
   const plain = await ok(resource('GET', '/api/capacity/availability')), now = new Date();

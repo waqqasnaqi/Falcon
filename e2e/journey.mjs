@@ -384,12 +384,14 @@ try {
   });
   await step('see who is free by capability, and set capabilities in bulk', async () => {
     const rana = await signIn('rana'), dialog = rana.getByRole('dialog');
-    await rana.goto(`${URL_}/capacity/availability?from=2027-04-01&to=2027-05-31&by=month`);
+    await rana.goto(`${URL_}/capacity/availability?from=2027-04-01&to=2027-05-31`);
     await rana.getByRole('heading', { name: 'Availability' }).waitFor();
     await rana.getByText('No plan is Committed yet').waitFor();
     await rana.getByLabel('Try adding a plan').selectOption({ label: 'Payments 2027' });
     await rana.getByText('still needs').waitFor();
     await accessible(rana, 'availability');
+    for (const by of ['Week', 'Day']) { await rana.getByLabel('View by').selectOption({ label: by }); await rana.getByRole('columnheader', { name: by === 'Week' ? /Weeks of/ : /Fri/ }).first().waitFor(); await accessible(rana, `availability-${by}`); }
+    assert.equal(await rana.getByRole('columnheader', { name: /Sat|Sprint/ }).count(), 0);
     // Everyone starts without a capability, and the page leads to where it is set.
     await rana.getByRole('link', { name: 'Choose for people' }).click();
     await rana.getByRole('heading', { name: 'People' }).waitFor();
@@ -399,7 +401,7 @@ try {
     await accessible(rana, 'set-capability');
     await dialog.getByRole('button', { name: 'Set capability' }).click();
     await rana.getByText('Capability set for 1 person').waitFor();
-    await rana.goto(`${URL_}/capacity/availability?from=2027-04-01&to=2027-05-31&by=month`);
+    await rana.goto(`${URL_}/capacity/availability?from=2027-04-01&to=2027-05-31`);
     await rana.getByLabel('Try adding a plan').selectOption({ label: 'Payments 2027' });
     await rana.getByRole('button', { name: /^Quality Assurance, Free/ }).click();
     await dialog.getByText('Sam Lee').first().waitFor();

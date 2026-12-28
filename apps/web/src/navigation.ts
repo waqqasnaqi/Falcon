@@ -18,7 +18,7 @@ export const PLAN_PAGES = [
 ] as const;
 export const CAPACITY_PAGES = [
   { to: '/capacity/days', label: 'Available days', carries: [...DATES, 'by', 'pi', ...UNITS, ...PERSON], may: (a: Access) => canAccess(a, 'capacity.days') },
-  { to: '/capacity/availability', label: 'Availability', carries: [...DATES, 'by', 'pi', ...UNITS, ...PERSON, ...WORK], may: (a: Access) => canAccess(a, 'capacity.days') && canAccess(a, 'plan.resourcing') },
+  { to: '/capacity/availability', label: 'Availability', carries: [...DATES, 'by', ...UNITS, ...PERSON, ...WORK], may: (a: Access) => canAccess(a, 'capacity.days') && canAccess(a, 'plan.resourcing') },
   { to: '/capacity/demand', label: 'Demand', carries: [...DATES, 'by', 'pi', ...UNITS], may: (a: Access) => canAccess(a, 'capacity.days') && canAccess(a, 'plan.project') },
   { to: '/capacity/pis', label: 'PIs and sprints', carries: [], may: (a: Access) => canAccess(a, 'capacity.pi') },
   { to: '/capacity/teams', label: 'Teams', carries: ['team', ...PERSON], may: (a: Access) => canAccess(a, 'capacity.setup') },

@@ -7,8 +7,9 @@ import { statusColour } from './ui.tsx';
 const time = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const DAY = 86_400_000;
 const isDay = (p?: PeriodView) => !!p && p.label.length === 10 && p.label === p.from;
-export const periodLabel = (p: PeriodView) => (/^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : isDay(p) ? new Date(time(p.from)).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : p.label);
-const groupLabel = (p: PeriodView) => (isDay(p) ? `${monthName(p.group)} ${p.group.slice(0, 4)}` : p.group);
+const isWeek = (p?: PeriodView) => !!p?.label.startsWith('week ');
+export const periodLabel = (p: PeriodView) => (isWeek(p) ? new Date(time(p.from)).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : /^\d{4}-\d\d$/.test(p.label) ? monthName(p.label) : isDay(p) ? new Date(time(p.from)).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : p.label);
+const groupLabel = (p: PeriodView) => (isDay(p) ? `${monthName(p.group)} ${p.group.slice(0, 4)}` : isWeek(p) ? `Weeks of ${p.group}` : p.group);
 export const VIEW_BY: FilterField = { key: 'by', label: 'View by', all: 'Month', view: true, options: [{ value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }] };
 
 /** Where a date falls across the period columns, counted in columns. */
