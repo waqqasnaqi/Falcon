@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { canAccess, hasPermission, seesGarden, type Access } from '@falcon/shared';
 
 /* Filters that mean the same thing on several pages go along when someone moves between them. */
-const DATES = ['dates', 'from', 'to'], ROLES = ['role', 'roleType', 'grade'], UNITS = ['team', 'area', 'portfolio'], PERSON = ['type', 'location', 'country'];
+const DATES = ['dates', 'from', 'to'], ROLES = ['role', 'roleType', 'grade'], UNITS = ['team', 'area', 'portfolio'], PERSON = ['type', 'location', 'country'], WORK = ['capability'];
 
 /* Every page people can go to, who may, and the filters it shares. The top bar, search and recent pages all read these lists. */
 export const PLAN_PAGES = [
@@ -18,6 +18,7 @@ export const PLAN_PAGES = [
 ] as const;
 export const CAPACITY_PAGES = [
   { to: '/capacity/days', label: 'Available days', carries: [...DATES, 'by', 'pi', ...UNITS, ...PERSON], may: (a: Access) => canAccess(a, 'capacity.days') },
+  { to: '/capacity/availability', label: 'Availability', carries: [...DATES, 'by', 'pi', ...UNITS, ...PERSON, ...WORK], may: (a: Access) => canAccess(a, 'capacity.days') && canAccess(a, 'plan.resourcing') },
   { to: '/capacity/demand', label: 'Demand', carries: [...DATES, 'by', 'pi', ...UNITS], may: (a: Access) => canAccess(a, 'capacity.days') && canAccess(a, 'plan.project') },
   { to: '/capacity/pis', label: 'PIs and sprints', carries: [], may: (a: Access) => canAccess(a, 'capacity.pi') },
   { to: '/capacity/teams', label: 'Teams', carries: ['team', ...PERSON], may: (a: Access) => canAccess(a, 'capacity.setup') },
@@ -32,7 +33,7 @@ export const ADMIN_PAGES = [
 ] as const;
 export const MAIN_PAGES = [
   { to: '/plans', label: 'Plans', carries: [], may: (a: Access) => canAccess(a, 'plan.plans') },
-  { to: '/people', label: 'People', carries: ['employer', 'status', 'team', ...PERSON], may: (a: Access) => canAccess(a, 'people.directory') },
+  { to: '/people', label: 'People', carries: ['employer', 'status', 'team', ...PERSON, ...WORK], may: (a: Access) => canAccess(a, 'people.directory') },
   { to: '/workload', label: 'Workload', carries: [...DATES, 'by', 'employer', 'status', 'type', 'location'], may: (a: Access) => canAccess(a, 'people.directory') && canAccess(a, 'plan.resourcing') },
   { to: '/leave', label: 'Leave', carries: [...UNITS, 'location', 'country'], may: (a: Access) => canAccess(a, 'capacity.leave') },
   { to: '/capacity', label: 'Capacity', carries: [], may: (a: Access) => CAPACITY_PAGES.some((p) => p.may(a)) },

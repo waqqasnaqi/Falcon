@@ -24,9 +24,9 @@ it('does not promise a role a job it cannot finish', () => {
   expect(can('Plan viewer')).toEqual(['follow', 'thank']);
   expect(can('Team member')).toEqual(['leave', 'thank']);
   expect(can('Finance')).toEqual(['actuals', 'budget', 'follow', 'thank']);
-  expect(can('Resource manager')).toEqual(['demand', 'follow', 'move', 'people', 'staff', 'thank']);
+  expect(can('Resource manager')).toEqual(['demand', 'follow', 'free', 'move', 'people', 'staff', 'thank']);
   expect(can('Capacity manager')).toEqual(['demand', 'leave', 'people', 'pi', 'teams', 'thank']);
-  expect(can('Plan manager')).toEqual(['actuals', 'budget', 'build', 'commit', 'demand', 'follow', 'staff', 'thank', 'track']);
+  expect(can('Plan manager')).toEqual(['actuals', 'budget', 'build', 'commit', 'demand', 'follow', 'free', 'staff', 'thank', 'track']);
   expect(can('SuperAdmin')).toHaveLength(JOURNEYS.length);
 });
 it('names only buttons, fields and filters that are on the screen', () => {

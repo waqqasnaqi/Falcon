@@ -25,13 +25,14 @@ export interface Schema {
   plan: { id: Id; name: string; currency: string; start_date: string; end_date: string; status: Generated<string>; committed: Generated<boolean>; hours_per_day: ColumnType<string, string | undefined, string>; weekend: Generated<number[]>; revision: Generated<number>; created_at: Timestamp; sponsor: Generated<string>; manager: Generated<string>; department: Generated<string>; notes: Generated<string>; own_calendar: Generated<boolean>; country_id: string | null };
   plan_holiday: { plan_id: string; date: string; name: string };
   worker_type: { id: Id; name: string };
-  person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp; in_capacity: Generated<boolean>; erased: Generated<boolean>; country_id: string | null };
+  capability: { id: Id; name: string; retired: Generated<boolean> };
+  person: { id: Id; name: string; type_id: string; active: Generated<boolean>; start_date: string | null; end_date: string | null; employee_id: string | null; employer: Generated<string>; location: Generated<string>; email: string | null; phone: string | null; created_at: Timestamp; in_capacity: Generated<boolean>; erased: Generated<boolean>; country_id: string | null; capability_id: string | null };
   erasing: { person_id: string };
   problem: { id: Generated<number>; kind: 'request' | 'browser' | 'copy' | 'disk' | 'stop'; key: string; title: string; detail: Generated<string>; times: Generated<number>; first_at: Timestamp; last_at: Timestamp; alerted_at: Date | null; fixed_at: Date | null };
   milestone: { id: Id; plan_id: string; name: string; target_date: string; status: Generated<string>; owner_id: string | null; notes: Generated<string>; line_id: string | null };
   resource_assignment: { id: Id; plan_id: string; person_id: string; team_id: string; role_id: string; start_date: string; end_date: string; allocation: ColumnType<string, string | number, string | number> };
   plan_version: { id: Id; plan_id: string; name: string; created_at: Timestamp; created_by: string; revision: number; line_count: number; snapshot: ColumnType<unknown, string, never> };
-  role: { id: Id; plan_id: string; name: string; grade: number; type_id: string };
+  role: { id: Id; plan_id: string; name: string; grade: number; type_id: string; capability_id: string | null };
   delivery_team: { id: Id; plan_id: string; name: string; organisation_team_id: string | null };
   delivery_team_role: { plan_id: string; team_id: string; role_id: string; quantity: Numeric };
   project_line: { id: Id; plan_id: string; name: string; workstream: string; start_date: string; end_date: string; status: string; description: Generated<string>; archived: Generated<boolean>; created_at: Timestamp; cost_group_id: string | null };

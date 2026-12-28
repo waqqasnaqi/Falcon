@@ -55,6 +55,11 @@ const { id: kiosk } = await call('POST', `/plans/${second}/lines`, { name: 'Kios
 await call('POST', `/plans/${second}/lines/${kiosk}/teams`, { teamId: studio, allocation: 100 });
 await assign(second, 2, studio, designer, '2027-02-01', '2027-05-31', 70, true);
 await call('POST', `/plans/${second}/committed`, { committed: true, confirmed: true });
+// What kind of work each person and role is. The delivery lead and one person stay without, as they would at first.
+await call('POST', '/capacity/capabilities', { name: 'Design' });
+const capability = Object.fromEntries((await call('GET', '/capacity/settings')).capabilities.map((c) => [c.name, c.id]));
+for (const [name, who] of [['Development', [1, 4, 5]], ['Quality Assurance', [3]], ['Design', [2]]]) await call('POST', '/people/capability', { people: who.map((i) => ({ id: people[i], capabilityId: null })), capabilityId: capability[name] });
+for (const [planId, roles] of [[plan, [[dev, 'Development'], [test, 'Quality Assurance'], [design, 'Design']]], [second, [[designer, 'Design']]]]) await call('POST', `/plans/${planId}/roles/capabilities`, { roles: roles.map(([id, name]) => ({ id, from: null, to: capability[name] })) });
 // Organisation, leave and a PI, so the capacity pages have something to show.
 const unit = async (kind, name, parentId = null) => (await call('POST', '/organisation/units', { kind, name, parentId })).id;
 const digital = await unit('portfolio', 'Digital');

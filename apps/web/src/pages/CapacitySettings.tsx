@@ -1,21 +1,21 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { canAccess, type CapacitySettings, type CountryView, type LeaveTypeView } from '@falcon/shared';
+import { canAccess, type CapabilityView, type CapacitySettings, type CountryView, type LeaveTypeView } from '@falcon/shared';
 import { api, get, refresh } from '../api.ts';
 import { AddHolidays, HolidayYears, WeekendDays, longDate, weekendText } from '../components/Holidays.tsx';
-import { Button, Confirm, Dialog, ExportButton, Failed, Field, Form, Loading, RowMenu, saveChanges, useNotify } from '../components/ui.tsx';
+import { Button, Confirm, Dialog, ExportButton, Failed, Field, Form, Loading, RowMenu, TableBox, saveChanges, useAttempt, useNotify } from '../components/ui.tsx';
 import { plural } from '../format.ts';
 import { useAccess } from '../session.ts';
 
-type Open = { kind: 'holidays' | 'weekend' } | { kind: 'country'; country?: { id: string; name: string; weekend: number[] } } | { kind: 'type'; type?: LeaveTypeView } | { kind: 'delete'; title: string; path: string; note?: string };
+type Open = { kind: 'holidays' | 'weekend' } | { kind: 'country'; country?: { id: string; name: string; weekend: number[] } } | { kind: 'type'; type?: LeaveTypeView } | { kind: 'capability'; capability?: CapabilityView } | { kind: 'delete'; title: string; path: string; note?: string };
 
 export function CapacitySettingsPage() {
   const access = useAccess();
   const view = useQuery({ queryKey: ['capacity-settings'], queryFn: () => get<CapacitySettings>('/capacity/settings') });
   const [open, setOpen] = useState<Open>();
   const [calendar, setCalendar] = useState('');
-  const notify = useNotify();
+  const notify = useNotify(), attempt = useAttempt();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const s = view.data;
@@ -57,6 +57,15 @@ export function CapacitySettingsPage() {
         </div>
       </section>
       <section>
+        <div className="mb-1 flex items-center justify-between gap-4"><h2>Capabilities</h2>{canWrite && <Button onClick={() => setOpen({ kind: 'capability' })}>Add capability</Button>}</div>
+        <p className="mb-4 max-w-[75ch] text-quiet">The kinds of work Availability is split by. Each person and each role in a plan has one. Choose them on People, and on a plan’s Teams and rates page.</p>
+        {s.capabilities.length ? <TableBox label="Capabilities"><thead><tr><th>Capability</th><th className="num">People</th><th className="num">Plans</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+          <tbody>{s.capabilities.map((c) => <tr key={c.id}><td className="font-medium">{c.name}{c.retired && <span className="font-normal text-quiet"> retired, kept where it is used</span>}</td><td className="num">{c.people}</td><td className="num">{c.plans}</td>
+            {canWrite && <td className="num py-1!"><RowMenu label={`Actions for ${c.name}`} items={[{ label: 'Rename', run: () => setOpen({ kind: 'capability', capability: c }) },
+              { label: c.retired ? 'Bring back' : 'Retire', run: () => void attempt(async () => { await saveChanges(`/capacity/capabilities/${c.id}`, { retired: c.retired }, { retired: !c.retired }); await done(c.retired ? `${c.name} can be chosen again` : `${c.name} retired`); }) },
+              { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${c.name}?`, path: `/capacity/capabilities/${c.id}`, note: 'This works only while no person, plan or saved version uses it. Retire it to stop it being chosen.' }) }]} /></td>}</tr>)}</tbody></TableBox> : <p className="text-quiet">No capabilities yet, so Availability shows everyone under Not set.</p>}
+      </section>
+      <section>
         <div className="mb-3 flex items-center justify-between"><h2>Leave types</h2>{canWrite && <Button onClick={() => setOpen({ kind: 'type' })}>Add leave type</Button>}</div>
         <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table"><thead><tr><th>Type</th><th className="num">Longest booking</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{s.types.map((t) => <tr key={t.id}><td className="font-medium">{t.name}</td><td className="num">{plural(t.maxDays, 'calendar day')}</td>{canWrite && <td className="num py-1!"><RowMenu label={`Actions for ${t.name}`} items={[{ label: 'Edit', run: () => setOpen({ kind: 'type', type: t }) }, { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${t.name}?`, path: `/capacity/leave-types/${t.id}` }) }]} /></td>}</tr>)}</tbody></table></div>
@@ -74,6 +83,9 @@ export function CapacitySettingsPage() {
           <WeekendDays value={open.country?.weekend ?? s.weekend} />
           {!open.country && s.holidays.length > 0 && <Field label="Copy holidays from" name="copyFrom" defaultValue=""><option value="">None, start empty</option><option value="standard">Standard calendar</option>{s.countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Field>}
         </Form></Dialog>}
+      {open?.kind === 'capability' && <Dialog title={open.capability ? `Rename ${open.capability.name}` : 'Add capability'} onClose={close}>
+        <Form submit={open.capability ? 'Save name' : 'Add capability'} onCancel={close} action={async ({ name }) => { if (open.capability) await saveChanges(`/capacity/capabilities/${open.capability.id}`, { name: open.capability.name }, { name }); else await api('POST', '/capacity/capabilities', { name }); await done(open.capability ? 'Capability renamed' : `${name} added`); }}>
+          <Field label="Name" name="name" defaultValue={open.capability?.name} /></Form></Dialog>}
       {open?.kind === 'type' && <Dialog title={open.type ? `Edit ${open.type.name}` : 'Add leave type'} onClose={close}>
         <Form submit={open.type ? 'Save leave type' : 'Add leave type'} onCancel={close} action={async ({ name, maxDays }) => { if (open.type) await saveChanges(`/capacity/leave-types/${open.type.id}`, { ...open.type }, { name, maxDays: Number(maxDays) }); else await api('POST', '/capacity/leave-types', { name, maxDays }); await done(open.type ? 'Leave type saved' : `${name} added`); }}>
           <Field label="Name" name="name" defaultValue={open.type?.name} /><Field label="Longest booking (calendar days)" name="maxDays" inputMode="numeric" defaultValue={open.type?.maxDays ?? 60} hint="Catches mistyped dates" /></Form></Dialog>}

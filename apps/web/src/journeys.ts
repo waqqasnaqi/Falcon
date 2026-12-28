@@ -27,6 +27,7 @@ export const JOURNEYS: Journey[] = [
     { to: '/people', does: 'Choose [Add person]. Give their name, type and start date.', write: 'people.directory', tip: 'If someone with the same name is already there, Falcon asks before adding another.' },
     { to: '/people', does: 'Set their [Country]. It decides their holidays and weekend.', write: 'people.directory' },
     { to: '/people', does: 'Set an [End date] when someone is due to leave.', write: 'people.directory', tip: 'Do not delete them. Their past work stays correct this way.' },
+    { to: '/people', does: 'Tick people and choose [Set capability] to say what kind of work they do.', write: 'people.directory', tip: 'The list of capabilities is on the Settings page of Capacity.' },
   ] },
   { id: 'teams', title: 'Put people in teams', lane: 'Capacity manager', stage: 2, leadsTo: ['pi'], why: 'These are the teams in your organisation. They show how many days you really have.', steps: [
     { to: '/capacity/teams', does: 'Choose [Add team]. Group teams into areas and portfolios if you use them.', write: 'capacity.setup' },
@@ -35,7 +36,7 @@ export const JOURNEYS: Journey[] = [
   ] },
   { id: 'build', title: 'Build a plan', lane: 'Plan manager', stage: 2, leadsTo: ['staff', 'commit', 'budget'], why: 'A plan is lines of work with dates. Give each line a delivery team, and Falcon works out the cost by month.', steps: [
     { to: '/plans', does: 'Choose [Create plan]. Use [Copy setup from] to start with the teams and rates of another plan.', write: 'plan.plans' },
-    { to: '/plans/$plan/teams', does: 'Choose [Add role] and give each role a rate. Then choose [Add team] and say how many of each role it needs.', write: 'plan.teams', tip: 'Set the [Organisation team] too, or this work is left out of demand.' },
+    { to: '/plans/$plan/teams', does: 'Choose [Add role] and give each role a rate. Then choose [Add team] and say how many of each role it needs.', write: 'plan.teams', tip: 'Set the [Organisation team] too, or this work is left out of demand. [Set capabilities] says what kind of work each role is.' },
     { to: '/plans/$plan/project', does: 'Type in [Add a line] under a workstream and press Enter. Its dates can be typed, or drawn on the timeline.', write: 'plan.project', tip: '[Add a workstream] is at the bottom. [Add line] opens a form instead.' },
     { to: '/plans/$plan/project', does: 'Under [Starts after], choose the work each line waits for. Drag a bar to move it, and check what else changes before you agree.', write: 'plan.project', tip: 'Work that starts too early is shown in red.' },
     { to: '/plans/$plan/project', does: 'Assign a team under [Teams]. In [Open details], use [Add other cost] for licences, travel and the like.', write: 'plan.project' },
@@ -47,7 +48,7 @@ export const JOURNEYS: Journey[] = [
     { to: '/capacity/days', does: 'View by sprint. Choose a figure, then a person, to change what they can give that sprint.', write: 'capacity.pi', permission: 'override-capacity' },
     { to: '/capacity/pis', does: 'When it ends, choose [Close PI]. Its figures are kept as they were.', write: 'capacity.pi', permission: 'manage-pi' },
   ] },
-  { id: 'staff', title: 'Fill the places', lane: 'Resource manager', stage: 3, leadsTo: ['demand', 'commit'], why: 'A plan says which roles it needs and when. You say who does the work.', steps: [
+  { id: 'staff', title: 'Fill the places', lane: 'Resource manager', stage: 3, leadsTo: ['demand', 'commit', 'free'], why: 'A plan says which roles it needs and when. You say who does the work.', steps: [
     { to: '/plans/$plan/resourcing', does: 'Set [Show] to [Open places] to see what still needs someone.' },
     { to: '/plans/$plan/resourcing', does: 'Choose [Assign] beside a role. Each name shows how much time they have free.', write: 'plan.resourcing', tip: 'Only this plan and Committed plans count towards that.' },
     { to: '/workload', does: 'Check nobody is over 100% across all plans.', tip: 'Set [Show] to [With time free] to find people to ask.' },
@@ -67,6 +68,12 @@ export const JOURNEYS: Journey[] = [
     { to: '/capacity/demand', does: 'Look for teams marked short, in red. Open a team to see which plans need it.', tip: 'If days are listed as not counted, their delivery team needs an organisation team.' },
     { to: '/capacity/demand', does: 'Use [Try adding a plan] to see what a draft would do before anyone commits it.' },
     { to: '/capacity/days', does: 'Set [Show] to [With leave] to see whether time off is the reason.' },
+  ] },
+  { id: 'free', title: 'Find free capacity', lane: 'Resource manager', stage: 4, leadsTo: ['move'], why: 'This shows how much of everyone’s time Committed plans have booked, what is left, and when more comes free.', steps: [
+    { to: '/capacity/availability', does: 'Read [Allocated], [Free] and [Still needed] for each capability. Set [Group by] to see areas or teams instead.', tip: 'Red means that more days are needed than are free. Choose any figure to see the people and plans behind it.' },
+    { to: '/capacity/availability', does: 'Choose [Coming free] to see who finishes what, from which date, and what they do next.', tip: 'Choose later dates to look further ahead.' },
+    { to: '/capacity/availability', does: 'Choose [Open places] and assign people who already do that work, or they look free.' },
+    { to: '/capacity/availability', does: 'Use [Try adding a plan] to see whether a draft would fit.' },
   ] },
   { id: 'move', title: 'Move someone', lane: 'Resource manager', stage: 5, why: 'For when someone changes role, has too much to do, or leaves.', steps: [
     { to: '/workload', does: 'Set [Show] to [Over 100%] to see who has too much, and in which plans.' },

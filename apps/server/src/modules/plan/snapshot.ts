@@ -88,12 +88,14 @@ export const restoreVersion = (db: Db, actor: Actor, planId: string, versionId: 
   await insertVersion(tx, actor, planId, `Before restoring ${version.name}`.slice(0, 140));
   const needed = (await Promise.all([...parts.values()].map((p) => p.keepsGroups?.(tx, planId) ?? []))).flat();
   const groupsNow = await tx.selectFrom('cost_group').selectAll().where('plan_id', '=', planId).execute() as Row[];
+  // Versions saved before roles had a capability do not say what it was, so each role keeps the one it has now.
+  const capabilities = new Map((await tx.selectFrom('role').select(['id', 'capability_id']).where('plan_id', '=', planId).execute()).map((r) => [r.id, r.capability_id]));
   // Parts are cleared even if the version is older than they are, so nothing from the present is left behind.
   for (const part of parts.values()) await part.clear?.(tx, planId);
   for (const table of ['milestone', 'line_dependency', 'line_team', 'project_line', 'delivery_team_role', 'delivery_team', 'role', 'plan_holiday', 'cost_group'] as const) await tx.deleteFrom(table).where('plan_id', '=', planId).execute();
   const snapshot = version.snapshot as Snapshot;
   // Versions saved before plans could follow a calendar in Capacity had their own.
   await tx.updateTable('plan').set({ own_calendar: true, country_id: null, ...snapshot.settings }).where('id', '=', planId).execute();
-  await writeSnapshot(tx, planId, { ...snapshot, costGroups: groupsAfterRestore(snapshot.costGroups ?? [], groupsNow, needed) }, (id) => id);
+  await writeSnapshot(tx, planId, { ...snapshot, roles: snapshot.roles.map((r) => ('capability_id' in r ? r : { ...r, capability_id: capabilities.get(r.id as string) ?? null })), costGroups: groupsAfterRestore(snapshot.costGroups ?? [], groupsNow, needed) }, (id) => id);
   return { entries: [{ record: 'version', recordId: versionId, label: version.name, action: 'restore' }], result: undefined };
 }, confirmed);

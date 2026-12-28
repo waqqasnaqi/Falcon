@@ -29,13 +29,13 @@ export interface CostGroupView { id: string; name: string; parentId: string | nu
 export interface MoneyValue { amount: string; currency: string }
 export interface ProjectView { plan: PlanSummary; costGroups: CostGroupView[]; months: string[]; /** The month the financial year starts in. */ startMonth: number; workstreams: string[]; teams: Choice[]; archivedCount: number; lines: LineView[]; /** Every current line, whatever the filters, to choose from. */ choices: (Choice & { workstream: string })[]; costs?: Costs }
 export interface RateView { id: string; startDate: string; amount: string; currency: string; unit: string }
-export interface RoleView { id: string; name: string; grade: number; typeId: string; type: string; rates?: RateView[] }
-export interface CatalogueView { plan: PlanSummary; roleTypes: { id: string; name: string }[]; roles: RoleView[]; teams: { id: string; name: string; organisationTeamId: string | null; roles: { roleId: string; roleName: string; quantity: string }[] }[]; /** Empty for people who cannot open Capacity. */ organisationTeams: { id: string; name: string }[]; exchange: { currency: string; value: string }[]; /** Ids of what the filters leave. */ shown: { teams: string[]; roles: string[] } }
+export interface RoleView { id: string; name: string; grade: number; typeId: string; type: string; capabilityId: string | null; capability: string; rates?: RateView[] }
+export interface CatalogueView { plan: PlanSummary; roleTypes: { id: string; name: string }[]; capabilities: CapabilityOption[]; roles: RoleView[]; teams: { id: string; name: string; organisationTeamId: string | null; roles: { roleId: string; roleName: string; quantity: string }[] }[]; /** Empty for people who cannot open Capacity. */ organisationTeams: { id: string; name: string }[]; exchange: { currency: string; value: string }[]; /** Ids of what the filters leave. */ shown: { teams: string[]; roles: string[] } }
 export interface MilestoneView { id: string; name: string; targetDate: string; status: string; ownerId: string | null; ownerName: string | null; lineId: string | null; lineName: string | null; workstream: string | null; notes: string; overdue: boolean }
 export interface MilestonesView { plan: PlanSummary; milestones: MilestoneView[]; total: number; lines: { id: string; name: string; workstream: string }[]; owners: { id: string; name: string }[] }
 /** The server removes `contact` unless the user has "view-contacts". */
-export interface PersonView { id: string; name: string; typeId: string; type: string; active: boolean; startDate: string | null; endDate: string | null; employeeId: string | null; employer: string; location: string; countryId: string | null; country: string; teams: string; hasLogin: boolean; /** Personal details were erased on request. */ erased: boolean; contact?: { email: string | null; phone: string | null } }
-export interface PeopleView { people: PersonView[]; total: number; types: { id: string; name: string }[]; employers: string[]; locations: string[]; teams: { id: string; name: string }[]; countries: Choice[] }
+export interface PersonView { id: string; name: string; typeId: string; type: string; active: boolean; startDate: string | null; endDate: string | null; employeeId: string | null; employer: string; location: string; countryId: string | null; country: string; capabilityId: string | null; capability: string; teams: string; hasLogin: boolean; /** Personal details were erased on request. */ erased: boolean; contact?: { email: string | null; phone: string | null } }
+export interface PeopleView { people: PersonView[]; total: number; types: { id: string; name: string }[]; employers: string[]; locations: string[]; teams: { id: string; name: string }[]; countries: Choice[]; capabilities: CapabilityOption[] }
 export interface PersonName { id: string; name: string; active: boolean }
 export interface VersionView { id: string; name: string; createdAt: string; createdBy: string; lineCount: number }
 /** Entries about rates carry their detail in `costs`, so it is hidden with all other money. */
@@ -98,13 +98,16 @@ export interface UnitView { id: string; kind: 'portfolio' | 'area' | 'team'; nam
 /** Without a country, it belongs to the standard calendar. */
 export interface Holiday { id: string; countryId: string | null; date: string; name: string }
 export interface Choice { id: string; name: string }
+/** What kind of work someone does, such as Development. Access uses the same word for a group of pages; see access.ts. */
+export interface CapabilityOption extends Choice { retired: boolean }
+export interface CapabilityView extends CapabilityOption { people: number; /** Plans with a role that has it. */ plans: number }
 export interface CountryView extends Choice { weekend: number[]; people: number }
 export interface PlacementSet { startDate: string; teams: { teamId: string; name: string; share: number }[] }
 export interface MemberView { id: string; name: string; type: string; included: boolean; country: string; countryId: string | null; current: PlacementSet['teams']; sets: PlacementSet[] }
 export interface OrganisationView { units: (UnitView & { people: number })[]; people: MemberView[]; total: number; types: Choice[]; countries: Choice[]; locations: string[] }
 export interface LeaveTypeView { id: string; name: string; maxDays: number }
 /** `weekend` is the standard calendar's: for sprints, and for everyone without a country. */
-export interface CapacitySettings extends CalendarSettings { /** Plans that follow each calendar, by country id or 'standard'. */ followers: Record<string, number> }
+export interface CapacitySettings extends CalendarSettings { capabilities: CapabilityView[]; /** Plans that follow each calendar, by country id or 'standard'. */ followers: Record<string, number> }
 export interface CalendarSettings { weekend: number[]; countries: CountryView[]; /** People who follow the standard calendar. */ withoutCountry: number; sprintDays: number; pastLeaveOpen: boolean; holidays: Holiday[]; types: LeaveTypeView[] }
 export interface HolidayReport { added: number; skipped: { line: string; reason: string }[] }
 /** `detail` is present only on a person's own leave and for people who manage others' leave. */
@@ -126,6 +129,20 @@ export interface CapacitySegment { from: string; to: string; working: number; ho
 export interface CapacityAnswer { people: { id: string; name: string; working: number; holidays: number; leave: number; available: number; segments: CapacitySegment[] }[]; override: { allocation: number | null; adjustment: number | null; reason: string } | null }
 export interface DemandRow { id: string; name: string; area: string; available: number[]; demand: number[]; total: { available: number; demand: number }; sources: { planId: string; plan: string; team: string; demand: number[]; total: number }[] }
 export interface DemandView extends PeriodRange { teams: DemandRow[]; available: number[]; demand: number[]; unlinked: { planId: string; plan: string; team: string; days: number }[]; /** Uncommitted plans that could be tried. */ plans: Choice[]; counted: number; /** Plans that count, before `only` narrows them. */ included: Choice[]; deliveryTeams: Choice[] }
+/** Working days. `available` is always `allocated` and `free` together; `over` is what is booked beyond someone's time, and `needed` is places nobody fills. */
+export interface AvailabilityFigures { available: number; allocated: number; free: number; over: number; needed: number }
+export interface AvailabilityRow { /** Says which people and places are in it. See `availabilityQuestion`. */ key: string; name: string; detail: string; people: number; figures: AvailabilityFigures[]; total: AvailabilityFigures; children: AvailabilityRow[] }
+export interface BookingView { planId: string; plan: string; team: string; role: string; startDate: string; endDate: string; allocation: number }
+/** Someone whose work in a plan ends. `share` is the part of their time that is free from `date`. */
+export interface ComingFree { personId: string; name: string; capability: string; teams: string; date: string; share: number; ending: BookingView[]; next: BookingView | null }
+export interface UnfilledPlace { planId: string; plan: string; team: string; role: string; grade: number; capability: string; organisationTeam: string; from: string; to: string; /** The most that are open on one day. */ places: number; days: number }
+export interface AvailabilityMember extends AvailabilityFigures { id: string; name: string; capability: string; teams: string; bookings: BookingView[] }
+export interface AvailabilityView extends PeriodRange {
+  rows: AvailabilityRow[]; figures: AvailabilityFigures[]; total: AvailabilityFigures; people: number; overbooked: number; coming: ComingFree[]; /** Later than `to` when nobody chose dates. */ comingUntil: string; places: UnfilledPlace[]; /** False while people are filtered, because places have no person to match. */ countsPlaces: boolean;
+  /** What still has no capability. */ unset: { people: number; roles: number; plans: Choice[] }; capabilities: CapabilityOption[]; facets: PersonFacets; countries: Choice[];
+  /** Uncommitted plans that could be tried. */ plans: Choice[]; counted: number; included: Choice[]; /** Only in exports. */ members?: AvailabilityMember[];
+}
+export interface AvailabilityAnswer { people: AvailabilityMember[]; places: UnfilledPlace[]; total: AvailabilityFigures }
 
 /** Money in the plan currency. `state` says how far actuals cover the forecast; `above` means one was recorded for a larger group. */
 export interface BudgetCell { forecast: string; actual: string | null; variance: string | null; state: 'none' | 'partly' | 'complete' | 'above'; /** A past month with cost and no actual. */ missing: boolean; /** Recorded exactly here, as it was typed. Months only. */ entry?: MoneyValue }

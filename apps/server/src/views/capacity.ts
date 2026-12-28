@@ -6,7 +6,7 @@ import { countryChoices, getPeople, getPlacements, getUnits, getWorkerTypes, tea
 import { getCatalogue, getLines, getPlanCalendar, getPlanNames } from '../modules/plan/index.ts';
 import { facetsOf, fiscalStart, snapshot } from './resourcing.ts';
 
-const round = (n: number) => Number(n.toFixed(4));
+export const round = (n: number) => Number(n.toFixed(4));
 const later = (a: string, b?: string) => (b && b > a ? b : a);
 const earlier = (a: string, b?: string) => (b && b < a ? b : a);
 const includes = (name: string, q?: string) => !q || name.toLowerCase().includes(q.toLowerCase());
@@ -14,7 +14,7 @@ const fromCountry = (p: PersonDetails, f: { country?: string[] | undefined }) =>
 const teamNames = (shares: { teamId: string | null }[], units: Map<string, UnitView>) => shares.flatMap((s) => (s.teamId ? [units.get(s.teamId)?.name ?? 'Deleted team'] : [])).join(', ');
 
 /** The teams a unit filter allows, or undefined when there is no such filter. */
-function scopeOf(units: UnitView[], f: { team?: string[] | undefined; area?: string[] | undefined; portfolio?: string[] | undefined }): Set<string> | undefined {
+export function scopeOf(units: UnitView[], f: { team?: string[] | undefined; area?: string[] | undefined; portfolio?: string[] | undefined }): Set<string> | undefined {
   if (!f.team && !f.area && !f.portfolio) return undefined;
   const parent = new Map(units.map((u) => [u.id, u.parentId]));
   return new Set(units.filter((u) => u.kind === 'team' && (!f.team || f.team.includes(u.id)) && (!f.area || f.area.includes(u.parentId ?? '')) && (!f.portfolio || f.portfolio.includes(parent.get(u.parentId ?? '') ?? ''))).map((u) => u.id));
@@ -88,7 +88,7 @@ function sprintPeriods(pis: Pis, from: string, to: string, idle: (day: number) =
   return periods;
 }
 /** With no dates chosen, the active PI by sprint, or the next six months when no PI is active. */
-async function rangeOf(tx: Tx, f: CapacityFilter | DemandFilter, today: string, planWeekends: number[][] = []) {
+export async function rangeOf(tx: Tx, f: Pick<CapacityFilter, 'by' | 'pi' | 'from' | 'to'>, today: string, planWeekends: number[][] = []) {
   const settings = await getSettings(tx), [pis, units, startMonth] = [await getWorkedPis(tx, settings), await getUnits(tx), await fiscalStart(tx)];
   const pi = pis.find((p) => p.id === f.pi) ?? (f.from || f.to ? undefined : pis.find((p) => p.status === 'Active'));
   const by = (f.by ?? (pi ? 'sprint' : 'month')) as By;
@@ -105,8 +105,8 @@ async function rangeOf(tx: Tx, f: CapacityFilter | DemandFilter, today: string, 
   return { units, settings, everyone, view: { periods, by, from, to, shortened: end > limit ? (by === 'day' ? 'Showing the first 92 days. View by sprint or month to see more at once.' : 'Showing the first three years.') : null, pis: pis.map(({ id, name, status }) => ({ id, name, status })), units } };
 }
 /** Finds the column for each day in order, without searching again from the start. */
-const columnOf = (periods: PeriodView[]) => { const ranges = periods.map((p) => [toDay(p.from), toDay(p.to)] as const); let i = 0; return (day: number) => { if (i >= ranges.length || day < ranges[i]![0]) i = 0; while (i < ranges.length && day > ranges[i]![1]) i++; return i < ranges.length && day >= ranges[i]![0] ? i : -1; }; };
-const matches = (p: PersonDetails, f: CapacityFilter, directory: boolean) => includes(p.name, f.q) && fromCountry(p, f) && (!directory || ((!f.type || f.type.includes(p.typeId)) && (!f.location || f.location.includes(p.location))));
+export const columnOf = (periods: PeriodView[]) => { const ranges = periods.map((p) => [toDay(p.from), toDay(p.to)] as const); let i = 0; return (day: number) => { if (i >= ranges.length || day < ranges[i]![0]) i = 0; while (i < ranges.length && day > ranges[i]![1]) i++; return i < ranges.length && day >= ranges[i]![0] ? i : -1; }; };
+export const matches = (p: PersonDetails, f: Pick<CapacityFilter, 'q' | 'country' | 'type' | 'location'>, directory: boolean) => includes(p.name, f.q) && fromCountry(p, f) && (!directory || ((!f.type || f.type.includes(p.typeId)) && (!f.location || f.location.includes(p.location))));
 
 // Available days ----------------------------------------------------------------
 export const capacityView = (db: Db, filter: CapacityFilter, today: string, directory: boolean): Promise<CapacityView> => snapshot(db, async (tx) => {

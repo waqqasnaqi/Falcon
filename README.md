@@ -2,7 +2,7 @@
 
 Plans, staffing and cost for delivery teams. The requirements are in `docs/falcon-rebuild-brief.md` and the design in `docs/falcon-architecture.md`.
 
-Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, work that waits for other work and bars that ask before they move, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, roles and groups, a history of every change, workspace settings, Excel exports from every page, backup and restore, erasing a former colleague's personal details on request, alerts when something goes wrong, a Kudos garden with an island for every area, and a Help page that draws who does what, step by step.
+Built so far: sign-in and permissions, plans with saved versions and history, the plan overview, search and quick add from every page, the project plan with monthly cost, work that waits for other work and bars that ask before they move, cost by team, role, grade and more, cost groups, other costs such as licences, budget and actuals, milestones, resourcing and workload, delivery teams and rates, the shared people directory, leave, holidays by country that also lower the cost of plans, capacity by day, sprint, month or quarter, demand against capacity, how much time is booked and free by capability and who comes free when, roles and groups, a history of every change, workspace settings, Excel exports from every page, backup and restore, erasing a former colleague's personal details on request, alerts when something goes wrong, a Kudos garden with an island for every area, and a Help page that draws who does what, step by step.
 
 ## Run it
 
@@ -117,6 +117,7 @@ GitHub runs all of them on Windows and Linux on every push, the package on the o
 - A plan's working days come from `getPlanCalendar`, never from `plan_holiday` directly: most plans follow a Capacity calendar. Changing one must call `CalendarChanged`, so plans that follow it get a new revision.
 - A person's holidays and weekend come from `calendarsOf(settings)(person.countryId)`. Never use the standard calendar for a person directly.
 - Every capacity figure comes from `getCapacity`, day by day. Add up its days rather than working a figure out another way, or totals stop agreeing.
+- Whether time is booked or free comes from `useOfDays`, for each person and day. Adding up assignments across people instead would let someone overbooked hide someone free.
 - Data saved by a released version exists now. Change tables only with a new file in `db/migrations`.
 - Forecast, actual and difference come from `budgetFigures` in the engine. Actuals are facts: they are never copied with a plan or changed by restoring a version.
 - A line's cost is its teams plus its other costs. Take totals from `calculateCosts`, never from the teams alone.

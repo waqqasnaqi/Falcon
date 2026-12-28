@@ -382,6 +382,62 @@ try {
     assert.equal(await cara.getByRole('button', { name: 'Add line' }).count(), 0);
     assert.deepEqual(cara.problems, []);
   });
+  await step('see who is free by capability, and set capabilities in bulk', async () => {
+    const rana = await signIn('rana'), dialog = rana.getByRole('dialog');
+    await rana.goto(`${URL_}/capacity/availability?from=2027-04-01&to=2027-05-31&by=month`);
+    await rana.getByRole('heading', { name: 'Availability' }).waitFor();
+    await rana.getByText('No plan is Committed yet').waitFor();
+    await rana.getByLabel('Try adding a plan').selectOption({ label: 'Payments 2027' });
+    await rana.getByText('still needs').waitFor();
+    await accessible(rana, 'availability');
+    // Everyone starts without a capability, and the page leads to where it is set.
+    await rana.getByRole('link', { name: 'Choose for people' }).click();
+    await rana.getByRole('heading', { name: 'People' }).waitFor();
+    await rana.getByLabel('Choose Sam Lee').first().check();
+    await press(rana, 'Set capability');
+    await dialog.getByLabel('Capability').selectOption({ label: 'Quality Assurance' });
+    await accessible(rana, 'set-capability');
+    await dialog.getByRole('button', { name: 'Set capability' }).click();
+    await rana.getByText('Capability set for 1 person').waitFor();
+    await rana.goto(`${URL_}/capacity/availability?from=2027-04-01&to=2027-05-31&by=month`);
+    await rana.getByLabel('Try adding a plan').selectOption({ label: 'Payments 2027' });
+    await rana.getByRole('button', { name: /^Quality Assurance, Free/ }).click();
+    await dialog.getByText('Sam Lee').first().waitFor();
+    await rana.waitForTimeout(300); // The panel fades in.
+    await accessible(rana, 'availability-people');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await rana.getByRole('button', { name: /^Quality Assurance/, expanded: false }).click();
+    await rana.getByRole('button', { name: /^Quality Assurance, Cards, Free/ }).waitFor();
+    await rana.getByRole('button', { name: /^Coming free/ }).click();
+    await accessible(rana, 'coming-free');
+    await rana.getByRole('button', { name: /^Open places/ }).click();
+    await rana.getByRole('region', { name: 'Open places' }).waitFor();
+    await accessible(rana, 'open-places');
+
+    // A plan manager says what kind of work each role is.
+    await maya.goto(projectUrl.replace(/\/project.*/, '/teams'));
+    await press(maya, 'Set capabilities');
+    await maya.getByRole('dialog').getByRole('combobox').first().selectOption({ label: 'Development' });
+    await accessible(maya, 'role-capabilities');
+    await press(maya, 'Save capabilities');
+    await maya.getByRole('cell', { name: 'Development', exact: true }).first().waitFor();
+
+    // The list itself is the capacity manager's.
+    const cara = await signIn('cara', {}, 'Leave');
+    await cara.goto(`${URL_}/capacity/settings`);
+    await press(cara, 'Add capability');
+    await fill(cara, { Name: 'Design' });
+    await cara.getByRole('dialog').getByRole('button', { name: 'Add capability' }).click();
+    await cara.getByRole('cell', { name: 'Design', exact: true }).waitFor();
+    await menu(cara, 'Actions for Design', 'Retire');
+    await cara.getByText('retired, kept where it is used').waitFor();
+    await accessible(cara, 'capabilities');
+    await menu(cara, 'Actions for Design', 'Delete');
+    await cara.getByRole('alertdialog').or(cara.getByRole('dialog')).getByRole('button', { name: 'Delete' }).click();
+    await cara.getByRole('cell', { name: /^Design/ }).waitFor({ state: 'detached' });
+    assert.equal(await cara.getByRole('link', { name: 'Availability' }).count(), 0, 'a capacity manager cannot see who works on which plan');
+    assert.deepEqual([...rana.problems, ...cara.problems], []);
+  });
   await step('refuse a stale save, delete a mistake and erase someone', async () => {
     const save = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m, ...(b && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }) })).json(), [method, path, body]);
     await admin.goto(`${URL_}/users`);
@@ -747,7 +803,7 @@ try {
   await step('no page scrolls sideways on a phone', async () => {
     const phone = await signIn('admin', { viewport: { width: 390, height: 844 } });
     const plan = projectUrl.replace(/\/project.*/, '');
-    const pages = Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, history: `${URL_}/history`, settings: `${URL_}/settings`, groups: `${URL_}/users?view=groups`, roles: `${URL_}/users?view=roles`, access: `${URL_}/access`, 'plan-settings': `${plan}/settings`, cost: `${plan}/cost`, overview: `${plan}/overview`, project: `${plan}/project`, budget: `${plan}/budget`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, 'plan-history': `${plan}/history` });
+    const pages = Object.entries({ plans: `${URL_}/plans`, people: `${URL_}/people`, users: `${URL_}/users`, history: `${URL_}/history`, settings: `${URL_}/settings`, groups: `${URL_}/users?view=groups`, roles: `${URL_}/users?view=roles`, access: `${URL_}/access`, 'plan-settings': `${plan}/settings`, cost: `${plan}/cost`, overview: `${plan}/overview`, project: `${plan}/project`, budget: `${plan}/budget`, milestones: `${plan}/milestones`, resourcing: `${plan}/resourcing`, workload: `${URL_}/workload`, leave: `${URL_}/leave`, 'leave-calendar': `${URL_}/leave?view=calendar&on=2027-04-01`, capacity: `${URL_}/capacity/days`, availability: `${URL_}/capacity/availability`, 'coming-free': `${URL_}/capacity/availability?view=coming`, demand: `${URL_}/capacity/demand`, pis: `${URL_}/capacity/pis`, organisation: `${URL_}/capacity/teams`, 'capacity-settings': `${URL_}/capacity/settings`, backup: `${URL_}/backup`, teams: `${plan}/teams`, 'plan-history': `${plan}/history` });
     const visit = async (phone) => { for (let next; (next = pages.shift());) { const [name, url] = next;
       await phone.goto(url);
       await phone.getByRole('heading', { level: 1 }).waitFor();
@@ -958,7 +1014,7 @@ try {
     const list = admin.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link');
     await list.first().waitFor();
     const jobs = await list.evaluateAll((all) => all.map((a) => a.href)), pages = new Set();
-    assert.equal(jobs.length, 17);
+    assert.equal(jobs.length, 18);
     for (const job of jobs) { await admin.goto(job); await admin.locator('ol li').first().waitFor(); for (const href of await admin.locator('ol').getByRole('link').evaluateAll((all) => all.map((a) => a.href))) pages.add(href); }
     const left = [...pages];
     await Promise.all([1, 2, 3].map(async () => {

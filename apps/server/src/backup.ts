@@ -14,7 +14,7 @@ import { eraseAgain } from './removal.ts';
 const FORMAT = 'Falcon backup 1';
 /** What a backup holds, in an order that respects links between tables. Each sheet is one table. */
 export const BACKED_UP = {
-  workspace_setting: 'Settings', worker_type: 'Worker types', country: 'Countries', person: 'People', organisation_unit: 'Organisation', team_allocation: 'Team allocations', holiday: 'Capacity holidays', leave_type: 'Leave types', leave: 'Leave', pi: 'PIs', sprint: 'Sprints', sprint_override: 'Capacity changes', pi_record: 'Closed PI figures',
+  workspace_setting: 'Settings', worker_type: 'Worker types', capability: 'Capabilities', country: 'Countries', person: 'People', organisation_unit: 'Organisation', team_allocation: 'Team allocations', holiday: 'Capacity holidays', leave_type: 'Leave types', leave: 'Leave', pi: 'PIs', sprint: 'Sprints', sprint_override: 'Capacity changes', pi_record: 'Closed PI figures',
   plan: 'Plans', plan_holiday: 'Holidays', role: 'Roles', rate: 'Rates', fx_rate: 'Exchange rates', cost_group: 'Cost groups', budget: 'Budgets',
   delivery_team: 'Teams', delivery_team_role: 'Team roles', project_line: 'Lines', line_team: 'Line teams', line_dependency: 'Dependencies', cost_item: 'Other costs', actual: 'Actuals', milestone: 'Milestones', resource_assignment: 'Assignments', kudos: 'Kudos', plan_version: 'Versions', audit_entry: 'History',
 } as const;
@@ -25,7 +25,7 @@ const TABLES = Object.keys(BACKED_UP) as Name[];
 /** Shown beside an id so people can follow the sheet. Ignored when restoring. */
 const NAMES: Record<string, { header: string; table: Name }> = {
   from_id: { header: 'From', table: 'person' }, to_id: { header: 'Thanked', table: 'person' }, plan_id: { header: 'Plan name', table: 'plan' }, person_id: { header: 'Person name', table: 'person' }, owner_id: { header: 'Owner name', table: 'person' }, team_id: { header: 'Team name', table: 'delivery_team' },
-  role_id: { header: 'Role name', table: 'role' }, line_id: { header: 'Line name', table: 'project_line' }, after_id: { header: 'After line name', table: 'project_line' }, type_id: { header: 'Type name', table: 'worker_type' }, organisation_team_id: { header: 'Organisation team', table: 'organisation_unit' }, parent_id: { header: 'Belongs to', table: 'organisation_unit' }, pi_id: { header: 'PI name', table: 'pi' }, sprint_id: { header: 'Sprint name', table: 'sprint' }, country_id: { header: 'Country name', table: 'country' }, cost_group_id: { header: 'Cost group name', table: 'cost_group' },
+  role_id: { header: 'Role name', table: 'role' }, line_id: { header: 'Line name', table: 'project_line' }, after_id: { header: 'After line name', table: 'project_line' }, type_id: { header: 'Type name', table: 'worker_type' }, organisation_team_id: { header: 'Organisation team', table: 'organisation_unit' }, parent_id: { header: 'Belongs to', table: 'organisation_unit' }, pi_id: { header: 'PI name', table: 'pi' }, sprint_id: { header: 'Sprint name', table: 'sprint' }, country_id: { header: 'Country name', table: 'country' }, capability_id: { header: 'Capability name', table: 'capability' }, cost_group_id: { header: 'Cost group name', table: 'cost_group' },
 };
 /** Two tables use these names for something else. */
 const NAMES_IN: Partial<Record<Name, Record<string, { header: string; table: Name }>>> = { leave: { type_id: { header: 'Leave type name', table: 'leave_type' } }, cost_group: { parent_id: { header: 'Inside', table: 'cost_group' } }, team_allocation: { team_id: { header: 'Team name', table: 'organisation_unit' } } };
@@ -52,7 +52,7 @@ export async function backupFile(db: Db, actor: Actor): Promise<Uint8Array> {
       (select group_concat(g.name, ', ') from group_member m join access_group g on g.id = m.group_id where m.user_id = u.id) as groups from user_account u order by fold(u.username)`.execute(tx);
     return { rows, columns, logins: logins.rows };
   });
-  const names = Object.fromEntries((['plan', 'person', 'delivery_team', 'role', 'project_line', 'worker_type', 'organisation_unit', 'leave_type', 'pi', 'sprint', 'country', 'cost_group'] as const).map((t) => [t, new Map(rows[t]!.map((r) => [r.id, r.name]))]));
+  const names = Object.fromEntries((['plan', 'person', 'delivery_team', 'role', 'project_line', 'worker_type', 'capability', 'organisation_unit', 'leave_type', 'pi', 'sprint', 'country', 'cost_group'] as const).map((t) => [t, new Map(rows[t]!.map((r) => [r.id, r.name]))]));
   const long: string[][] = [];
   const sheets = TABLES.map((t): Sheet => {
     // Names and values first; the ids Falcon needs come last.
@@ -158,7 +158,9 @@ export async function fromExcel(db: Db, file: Uint8Array): Promise<Source> {
   return { absent, rows, notes: [...notes, ...olderNote(absent)], from: about[1]?.[0] ?? '', logins: user < 0 ? [] : logins.slice(1).filter((r) => r[user]).map((r) => ({ username: r[user]!, person_id: r[person] || null })) };
 }
 
-const olderNote = (all: Name[]) => { const absent = all.filter((t) => t !== 'leave_type'); return absent.length ? [`This was made before Falcon kept ${absent.map((t) => BACKED_UP[t].replace(/^(?!PI)./, (c) => c.toLowerCase())).join(', ')}. ${absent.length === 1 ? 'Any now in Falcon are removed' : 'Those are emptied'} if you restore it.`] : []; };
+/** These start out filled, and a backup from before them says nothing about them, so they stay as they are. */
+const FILLED: Name[] = ['leave_type', 'capability'];
+const olderNote = (all: Name[]) => { const absent = all.filter((t) => !FILLED.includes(t)); return absent.length ? [`This was made before Falcon kept ${absent.map((t) => BACKED_UP[t].replace(/^(?!PI)./, (c) => c.toLowerCase())).join(', ')}. ${absent.length === 1 ? 'Any now in Falcon are removed' : 'Those are emptied'} if you restore it.`] : []; };
 export function fromCopy(path: string, at: string): Source {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -187,8 +189,7 @@ async function apply(db: Db, actor: Actor, source: Source, rehearse: boolean, ex
       const before = Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await count(t)] as const)));
       const left = new Map((await getPeople(tx)).filter((p) => p.erased).map((p) => [p.id, p.endDate]));
       await sql`pragma defer_foreign_keys = on`.execute(tx);
-      // Leave types start out filled, and nobody could book leave without them.
-      const kept = (t: Name) => t === 'leave_type' && source.absent.includes(t);
+      const kept = (t: Name) => FILLED.includes(t) && source.absent.includes(t);
       for (const t of TABLES.toReversed()) if (t !== 'audit_entry' && !kept(t)) await sql`delete from ${sql.table(t)}`.execute(tx);
 
       for (const t of TABLES) {

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams, useRouterState } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
-import { budgetFilter, canAccess, capacityFilter, catalogueFilter, costFilter, demandFilter, historyFilter, kudosFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, problemFilter, resourcingFilter, userFilter, workloadFilter, workspaceHistoryFilter, seesGarden, type PlanSummary, type Session } from '@falcon/shared';
+import { availabilityFilter, budgetFilter, canAccess, capacityFilter, catalogueFilter, costFilter, demandFilter, historyFilter, kudosFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, problemFilter, resourcingFilter, userFilter, workloadFilter, workspaceHistoryFilter, seesGarden, type PlanSummary, type Session } from '@falcon/shared';
 import { z } from 'zod';
 import { api, fromQuery, get, queryClient, toQuery } from './api.ts';
 import { Button, Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
@@ -18,6 +18,7 @@ import { Budget } from './pages/Budget.tsx';
 import { Capacity } from './pages/Capacity.tsx';
 import { CapacitySettingsPage } from './pages/CapacitySettings.tsx';
 import { Cost } from './pages/Cost.tsx';
+import { Availability } from './pages/Availability.tsx';
 import { Demand } from './pages/Demand.tsx';
 import { Kudos } from './pages/Kudos.tsx';
 import { Leave } from './pages/Leave.tsx';
@@ -182,6 +183,7 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/kudos', component: Kudos, validateSearch: filters(kudosFilter.extend({ view: z.literal('list').optional().catch(undefined), /** Whose island, or all of them. */ island: z.union([z.uuid(), z.literal('all')]).optional().catch(undefined), /** Whose plot is open. */ person: z.uuid().optional().catch(undefined) })) }),
   createRoute({ getParentRoute: () => root, path: '/capacity', component: CapacityHome }),
   createRoute({ getParentRoute: () => root, path: '/capacity/days', component: Capacity, validateSearch: filters(capacityFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/capacity/availability', component: Availability, validateSearch: filters(availabilityFilter) }),
   createRoute({ getParentRoute: () => root, path: '/capacity/demand', component: Demand, validateSearch: filters(demandFilter) }),
   createRoute({ getParentRoute: () => root, path: '/capacity/pis', component: Pis }),
   createRoute({ getParentRoute: () => root, path: '/capacity/teams', component: Organisation, validateSearch: filters(organisationFilter) }),

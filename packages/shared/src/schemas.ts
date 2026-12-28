@@ -89,7 +89,7 @@ const optionalDate = z.union([isoDate, z.literal('').transform(() => null), z.nu
 const optionalText = (max: number) => optional(max).nullable().transform((v) => v || null);
 export const personFields = z.object({
   name: text(160, 'name'), typeId: z.uuid('Choose a type'), active: z.boolean(), startDate: optionalDate, endDate: optionalDate,
-  employeeId: optionalText(60), employer: optional(120), location: optional(120), countryId: reference,
+  employeeId: optionalText(60), employer: optional(120), location: optional(120), countryId: reference, /** What kind of work they do. */ capabilityId: reference,
   email: z.union([z.literal('').transform(() => null), z.null(), z.email('Enter a valid email address').max(200)]), phone: optionalText(60),
 });
 export type PersonField = keyof z.infer<typeof personFields>;
@@ -120,7 +120,7 @@ const months = { dates: pageOf(DATE_PRESETS), from: z.string().transform((v) => 
 const moneyFilter = z.coerce.string().transform((v) => v.replace(/[,\s]/g, '')).pipe(z.string().regex(/^\d{1,12}(\.\d{1,4})?$/)).optional().catch(undefined);
 export const planFilter = z.object({ q: search, status: many(z.enum(PLAN_STATUSES)), committed: pageOf(['yes', 'no']), department: words(), sponsor: words(), manager: words(), currency: words(3), ...days, budgetFrom: moneyFilter, budgetTo: moneyFilter });
 export const milestoneFilter = z.object({ q: search, status: many(z.enum(MILESTONE_STATUSES)), owner: ids, workstream: words(), line: ids, overdue: pageOf(['yes']), ...days });
-export const personFilter = z.object({ q: search, type: ids, status: pageOf(['active', 'inactive']), employer: words(), location: words(), country: idsOrNone, team: ids, login: pageOf(['yes', 'no']), ...days });
+export const personFilter = z.object({ q: search, type: ids, status: pageOf(['active', 'inactive']), employer: words(), location: words(), country: idsOrNone, team: ids, capability: idsOrNone, login: pageOf(['yes', 'no']), ...days });
 export const historyFilter = z.object({ user: words(), record: words(), action: words(), ...days });
 /** `none` stands for changes that belong to no plan, such as people, leave and access. */
 export const workspaceHistoryFilter = historyFilter.extend({ plan: idsOrNone });
@@ -171,7 +171,7 @@ export type CostFilter = z.infer<typeof costFilter>;
 /** The line to show every calculation of. */
 const detail = z.uuid().optional();
 export const costQuestion = costFilter.extend({ row: z.string().max(120).optional(), detail, /** One column of the grid. The filters still apply to the whole range, as they do on the page. */ periodFrom: isoDate.optional(), periodTo: isoDate.optional() });
-export const catalogueFilter = z.object({ team: ids, organisationTeam: idsOrNone, role: ids, roleType: ids, grade: grades, currency: words(3), /** Only the rate that applies on this day. */ on: isoDate.optional(), rateFrom: moneyFilter, rateTo: moneyFilter });
+export const catalogueFilter = z.object({ team: ids, organisationTeam: idsOrNone, role: ids, roleType: ids, capability: idsOrNone, grade: grades, currency: words(3), /** Only the rate that applies on this day. */ on: isoDate.optional(), rateFrom: moneyFilter, rateTo: moneyFilter });
 export type CatalogueFilter = z.infer<typeof catalogueFilter>;
 
 export const newLineTeam = z.object({ teamId: z.uuid('Choose a delivery team'), allocation: positive('allocation', 1000) });
@@ -186,9 +186,10 @@ export const personAssignmentChange = changesTo(personAssignmentFields.keyof()).
 export const transfer = z.object({ place: z.string().regex(/^[0-9a-f-]{36} [0-9a-f-]{36}$/, 'Choose a team and role').transform((v) => { const [teamId, roleId] = v.split(' ') as [string, string]; return { teamId, roleId }; }), startDate: isoDate, allocation: share, confirmed });
 export const candidateQuery = z.object({ from: isoDate, to: isoDate, except: z.uuid().optional() });
 export const newRate = z.object({ startDate: isoDate, amount: money, currency, unit: z.enum(RATE_UNITS) });
-export const roleFields = z.object({ name: text(120, 'name'), grade: z.coerce.number().int().min(5, 'Grades run from 5 to 12').max(12, 'Grades run from 5 to 12'), typeId: z.uuid('Choose a type') });
-export const newRole = roleFields.extend({ rate: newRate.optional() });
+export const roleFields = z.object({ name: text(120, 'name'), grade: z.coerce.number().int().min(5, 'Grades run from 5 to 12').max(12, 'Grades run from 5 to 12'), typeId: z.uuid('Choose a type'), capabilityId: reference });
+export const newRole = roleFields.extend({ capabilityId: reference.default(null), rate: newRate.optional() });
 export const roleChange = changesTo(roleFields.keyof());
+export const roleCapabilities = z.object({ roles: z.array(z.object({ id: z.uuid(), from: reference, to: reference })).min(1).max(500) });
 export const rateChange = changesTo(newRate.keyof());
 export const newTeam = z.object({
   name: text(120, 'name'), organisationTeamId: reference.default(null),
@@ -255,6 +256,10 @@ export const countryFields = z.object({ name: text(60, 'name'), weekend });
 export const newCountry = countryFields.extend({ copyFrom: z.union([z.uuid(), z.literal('standard'), z.literal('')]).default('') });
 export const countryChange = changesTo(countryFields.keyof());
 export const inCountryFields = z.object({ people: z.array(z.object({ id: z.uuid(), countryId: reference })).min(1, 'Choose at least one person').max(2000), countryId: reference });
+export const capabilityFields = z.object({ name: text(60, 'name'), /** No longer offered, but kept where it is used. */ retired: z.boolean() });
+export const newCapability = capabilityFields.pick({ name: true });
+export const capabilityChange = changesTo(capabilityFields.keyof());
+export const peopleCapability = z.object({ people: z.array(z.object({ id: z.uuid(), capabilityId: reference })).min(1, 'Choose at least one person').max(2000), capabilityId: reference });
 const lines = z.string().trim().min(1, 'Enter at least one holiday').max(20_000);
 export const holidayLines = z.object({ countryId: reference.default(null), lines });
 /** `calendar`: the standard one, a country's, or one kept only for this plan. */
@@ -303,10 +308,18 @@ const amount = z.coerce.string().trim().regex(/^\d{1,6}(\.\d{1,2})?$/).optional(
 export const capacityFilter = z.object({ ...capacityFacets, q: search, type: ids, location: words(), country: idsOrNone, show: pageOf(['away', 'adjusted']), min: amount, max: amount });
 export const capacityQuestion = capacityFilter.extend({ from: isoDate, to: isoDate, person: z.uuid().optional(), unit: z.union([z.uuid(), z.literal('none')]).optional() });
 export const demandFilter = z.object({ ...capacityFacets, /** An uncommitted plan to try. */ plan: z.uuid().optional(), /** Count only these plans. */ only: ids, deliveryTeam: ids, show: pageOf(['short']) });
+export const availabilityFilter = z.object({
+  ...capacityFacets, /** What the rows are. Capabilities unless chosen. */ split: pageOf(['area', 'team']), view: pageOf(['coming', 'places']), capability: idsOrNone, q: search, type: ids, location: words(), country: idsOrNone,
+  /** An uncommitted plan to try. */ plan: z.uuid().optional(), /** Only people and places in these plans. */ only: ids,
+});
+/** A row of the page, such as `area:<id>/capability:none`. */
+export const availabilityQuestion = availabilityFilter.extend({ from: isoDate, to: isoDate, row: z.string().regex(/^(capability|area|team):([0-9a-f-]{36}|none)(\/(capability|team):([0-9a-f-]{36}|none))?$/).optional() });
 export const organisationFilter = z.object({ q: search, team: idsOrNone, type: ids, location: words(), country: idsOrNone });
 export type LeaveFilter = z.infer<typeof leaveFilter>;
 export type CapacityFilter = z.infer<typeof capacityFilter>;
 export type CapacityQuestion = z.infer<typeof capacityQuestion>;
+export type AvailabilityFilter = z.infer<typeof availabilityFilter>;
+export type AvailabilityQuestion = z.infer<typeof availabilityQuestion>;
 export type DemandFilter = z.infer<typeof demandFilter>;
 export type OrganisationFilter = z.infer<typeof organisationFilter>;
 

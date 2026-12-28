@@ -1,6 +1,6 @@
 # Falcon: rebuild brief
 
-Condensed from the Falcon functional specification: 80 numbered requirements reduced to 28, plus two new ones: demand against capacity (R29) and capacity by period (R30).
+Condensed from the Falcon functional specification: 80 numbered requirements reduced to 28, plus three new ones: demand against capacity (R29), capacity by period (R30) and availability by capability (R31).
 
 - Sections 1–3 are the overview and features.
 - Sections 4–5 are the requirements and calculation rules.
@@ -50,12 +50,13 @@ It has two workspaces, **Plan** (questions 1 and 2) and **Team Capacity** (quest
 | 8 | Leave | Self-service booking, team view and calendar | Must |
 | 9 | Capacity | Available days by day, sprint, month and quarter; PI and sprint planning, overrides, leave impact | Must |
 | 10 | Demand against capacity | Compare plan demand with available days for linked teams | Must |
-| 11 | Audit and versions | Who changed what; plan snapshots and restore | Must |
-| 12 | Exports | Excel, from every page | Must |
-| 13 | Backup, restore and legacy import | Workspace backup; one-off migration of old data | Must |
-| 14 | Filtering | One consistent filter bar on every view: dates, people, teams, cost and more | Must |
-| 15 | Global search, quick add | Find, go to or add anything from any page | Must |
-| 16 | Kudos garden | Thank people. Each area is an island, where every thank-you grows a flower; who sees and thanks in which area is set by permission | Should |
+| 11 | Availability | Available, allocated, free and still needed days by capability, team and area; who comes free and when | Must |
+| 12 | Audit and versions | Who changed what; plan snapshots and restore | Must |
+| 13 | Exports | Excel, from every page | Must |
+| 14 | Backup, restore and legacy import | Workspace backup; one-off migration of old data | Must |
+| 15 | Filtering | One consistent filter bar on every view: dates, people, teams, cost and more | Must |
+| 16 | Global search, quick add | Find, go to or add anything from any page | Must |
+| 17 | Kudos garden | Thank people. Each area is an island, where every thank-you grows a flower; who sees and thanks in which area is set by permission | Should |
 
 ## 3. Suggested build order
 
@@ -147,6 +148,7 @@ SuperAdmins can change these later.
 | Leave and calendar | Leave dates, upcoming or past | Person, organisation team, area, portfolio, location | Leave type (if permitted) |
 | Capacity | Day, sprint, month, quarter, PI or range | Person, person type, location, organisation team, area, portfolio | Available-days range, on leave, has override |
 | Demand against capacity | As Capacity | Organisation team, delivery team, area, portfolio | Plan, Committed, shortfall only |
+| Availability | As Capacity | Person, person type, capability, location, organisation team, area, portfolio | Plan, Committed |
 | People directory | Start and end dates | Name, organisation team, employer, location | Type, status, has login |
 | Users and groups | Last sign-in | User, group, access role | Active or inactive |
 | Audit | Change date | User | Plan, record type, action |
@@ -187,6 +189,7 @@ Cost cannot be filtered by named person, because it is calculated from role rate
 | R28 | **PI capacity view.** For a chosen PI: grid, sprint chart, leave impact, summary cards and PI management. Filters apply everywhere and subtotals match their children. Inactive or excluded people are omitted. Split people are never double-counted. Calculation follows section 5. | CAP-17, CAP-19 |
 | R29 | **Demand against capacity.** By day, sprint, month or quarter, compare demand from linked delivery teams with the organisation team's available days, showing the surplus or shortfall. Demand covers Committed plans, plus one uncommitted plan the user chooses to test. It can be narrowed to chosen plans and delivery teams. Unlinked delivery teams are listed, so missing demand is visible. Users need Read access to both Plan and Team Capacity. | New (D2) |
 | R30 | **Capacity by period.** Show available days by day, sprint, month or quarter for any date range, with or without a PI, by person, organisation team, area or portfolio. Users switch period without losing filters, and can open any figure to see working days, holidays, leave, active capacity, adjustments and shares. All periods add up from the same daily figures, so totals always agree; partial periods are marked. A person counts only between their start and end dates. The daily view shows up to 92 days at a time. | New (requested) |
+| R31 | **Availability by capability.** A list of capabilities, such as Development, Quality Assurance and Implementation, that users can add to, rename and retire. Each person and each plan role has one. By day, sprint, month or quarter, show available, allocated, free and still needed days by capability, team or area, and open any figure to see the people and plans behind it. List who comes free, from which date, how much of their time, what ends and what they do next. Allocated means a named person assigned in a Committed plan, plus one uncommitted plan the user chooses to test. Overbooking is shown apart and never lowers anyone else's free time. Anyone without a capability appears under Not set. Users need Read access to Capacity and Resourcing. | New (requested) |
 
 ### Kudos garden
 
@@ -214,6 +217,8 @@ Keep full precision and round only for display. Turn each rule into automated te
 | Spreading a sprint adjustment over days | In proportion to each day's availability. If the person has none, evenly over the sprint's non-holiday working days |
 | Month, quarter or range capacity | Sum of the daily figures, including adjustments |
 | Demand for a period (days) | Sum over the period's dates of `role quantity × allocation` on each Plan working day of the assigned line; cancelled and archived lines excluded |
+| Allocated, free and overbooked days | For each person and day: allocated is `available × min(assignments, 100%)`, free is the rest, and overbooked is `available × (assignments − 100%)` where above zero |
+| Days still needed | For each Plan working day, delivery team and role: `max(0, places needed − places filled)`, added up |
 | Active capacity | Sprint value, else PI value, else 100%. Dates outside any sprint use the PI value or 100% |
 | Leave days | Working days excluding weekends and holidays; a working half day is 0.5 |
 
@@ -282,4 +287,4 @@ All are agreed and applied. The right-hand column shows what was adopted.
 - **Access:** User (login, → Person), Group (→ Access roles), Access role (capability and page levels, named permissions)
 - **Plan:** Plan → Project line → Team assignment, Cost item; Milestone; Cost group (tree); Role → Rate; Delivery team (→ optional Organisation team) → Role quantity; Resource assignment (→ Person); Monthly actual (→ Cost group or whole plan); Version
 - **Team Capacity:** Portfolio → Area → Organisation team; Capacity profile (→ Person) → Team allocation (dated); Leave (→ Person), Leave type; PI → Sprint → Person override
-- **Shared:** Person, Calendar (weekends, holidays), Audit entry
+- **Shared:** Person (→ Capability), Capability (→ also from Role), Calendar (weekends, holidays), Audit entry

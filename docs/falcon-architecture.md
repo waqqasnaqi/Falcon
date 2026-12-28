@@ -60,7 +60,7 @@ The versions in the diagram are from 27 December 2026. `package-lock.json` has t
 | Module | Owns | May use |
 | --- | --- | --- |
 | Access | Logins, sessions, groups, access roles, access to areas | People, Workspace, Audit |
-| People | Directory, countries, worker types, organisation structure, who is in which team | Audit |
+| People | Directory, countries, worker types, capabilities, organisation structure, who is in which team | Audit |
 | Workspace | Time zone and first month of the financial year | Audit |
 | Capacity | Leave, holidays, PIs, sprints, overrides | People, Audit |
 | Plan | Plans, lines and their links, milestones, delivery teams, roles, cost groups, versions | People, Capacity, Audit |
@@ -94,10 +94,10 @@ db/migrations     SQL
 
 | Area | Tables |
 | --- | --- |
-| Shared | `person` (optional `country_id`), `worker_type`, `country` (weekend), `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
+| Shared | `person` (optional `country_id` and `capability_id`), `worker_type`, `capability` (can be retired), `country` (weekend), `organisation_unit` (portfolio, area, team), `workspace_setting`, `team_allocation` (with start date) |
 | Access | `user_account` (optional `person_id`), `session`, `sign_in_throttle`, `access_group`, `group_member`, `access_role`, `group_role`, `role_capability_level`, `role_page_level`, `role_permission`, `role_area_level`, `user_area_level` |
 | Kudos | `kudos` |
-| Plan | `plan` (status, committed, revision, and the calendar it follows), `plan_holiday` (only for a plan with its own calendar), `project_line`, `milestone`, `role`, `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `cost_group`, `plan_version` |
+| Plan | `plan` (status, committed, revision, and the calendar it follows), `plan_holiday` (only for a plan with its own calendar), `project_line`, `milestone`, `role` (optional `capability_id`), `delivery_team` (optional `organisation_team_id`), `delivery_team_role`, `line_team`, `resource_assignment`, `cost_group`, `plan_version` |
 | Cost | `rate` (start date only), `cost_item`, `fx_rate`, `budget`, `actual` |
 | Capacity | `holiday` (optional `country_id`), `leave_type`, `leave`, `pi`, `sprint`, `sprint_override`, `pi_record` (figures of a closed PI) |
 | Other | `audit_entry` |
@@ -528,3 +528,24 @@ The steps and the files to use are in `deploy/README.md`.
 **Tested** on Linux at an address other than `localhost`: first set-up, staying signed in, replacing the program without losing data, and resetting a password. GitHub runs all tests and the package on Windows and Linux at every push. **Not tested:** the service under a running systemd (its file was only checked), and nginx.
 
 The diagrams are `docs/diagram-*.svg`. They are text, so change them with the code they describe.
+
+## 29. Availability by capability
+
+The Availability page under Capacity answers three questions: how much time is booked, how much is free, and who comes free when. It splits the answer by capability, area or team.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Capability | One workspace list, starting with Development, Quality Assurance and Implementation. People and the roles in every plan use the same list | Free time and open places can be compared only if both use the same words |
+| One each | A person has one main capability, and so has a role | Splitting someone's day between capabilities would need a second set of shares to keep up to date |
+| Not set | Shown as its own row, with links to put it right | Leaving people out would make the totals disagree with Available days |
+| Retiring | A retired capability stays where it is used, but cannot be chosen. Deleting works only when no person, plan or saved version uses it | Old plans keep their meaning |
+| Allocated | A named person assigned in a Committed plan. An open place counts only as still needed | A place that nobody fills takes nobody's time |
+| Free | Worked out for each person and day, so available is always allocated plus free | The figures come from the same daily capacity as Available days |
+| Overbooked | Shown apart, never taken from the free days | Otherwise one person at 130% would hide a colleague who is free |
+| Still needed | Compared day by day. Left out while filtering by person, type, country or location | Too many people in May do not fill a place in March, and an open place has no person to match |
+| Whose row | Time follows the person's capability and team. An open place follows the role's capability and the delivery team's organisation team | A tester who fills a developer's place is still a tester's time |
+| Coming free | Someone appears when a booking ends and leaves them with more free time on their next working day. Without chosen dates it looks at least six months ahead | A PI alone would hide everyone who is free the day after it ends |
+| Access | Read on both Available days and Resourcing | It shows who works on which plan |
+| Older data | Versions and backups from before this keep the capabilities that are set now | They do not say what the capability was |
+
+The calculation is in `packages/engine/src/availability.ts` and the page is put together in `apps/server/src/views/availability.ts`.

@@ -17,7 +17,7 @@ const loads = (spans: Span[], periods: Period[]) => {
   return periods.map((p) => { const [from, to] = [toDay(p.from), toDay(p.to)]; return stretches.reduce((m, s) => (s.to < from || s.from > to ? m : Math.max(m, s.values[0]!)), 0); });
 };
 /** The people a team's work calls for in one role. Work above 100% shows as team load: it cannot be met by filling places. */
-const needsOf = (load: Span[], quantity: number): Span[] => overlay(load).map((s) => ({ from: s.from, to: s.to, value: (Math.min(s.values[0]!, 100) / 100) * quantity }));
+export const needsOf = (load: Span[], quantity: number): Span[] => overlay(load).map((s) => ({ from: s.from, to: s.to, value: (Math.min(s.values[0]!, 100) / 100) * quantity }));
 export const fiscalStart = async (db: Tx) => (await db.selectFrom('workspace_setting').select('fiscal_start_month').executeTakeFirstOrThrow()).fiscal_start_month;
 
 export const facetsOf = async (tx: Tx, people: PersonDetails[], directory: boolean): Promise<PersonFacets> => {

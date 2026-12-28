@@ -1,15 +1,16 @@
 import type { z } from 'zod';
-import { newTeam, roleFields, type CatalogueView } from '@falcon/shared';
-import { applyChanges, type Changes } from '../../changes.ts';
+import { newTeam, roleFields, type CatalogueView, type roleCapabilities } from '@falcon/shared';
+import { applyChanges, outOfDate, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
 import type { Actor } from '../audit/index.ts';
-import { getUnits, getWorkerTypes } from '../people/index.ts';
+import { capabilityNames, capabilityToGive, getCapabilities, getUnits, getWorkerTypes } from '../people/index.ts';
 import { changePlan, insertAll, type Entry } from './core.ts';
 
 export async function insertRole(tx: Tx, planId: string, input: z.output<typeof roleFields>): Promise<Entry> {
-  const { id } = await tx.insertInto('role').values({ plan_id: planId, name: input.name, grade: input.grade, type_id: input.typeId }).returning('id').executeTakeFirstOrThrow();
-  return { record: 'role', recordId: id, label: input.name, action: 'create', changes: { grade: input.grade } };
+  const capability = await capabilityToGive(tx, input.capabilityId);
+  const { id } = await tx.insertInto('role').values({ plan_id: planId, name: input.name, grade: input.grade, type_id: input.typeId, capability_id: input.capabilityId }).returning('id').executeTakeFirstOrThrow();
+  return { record: 'role', recordId: id, label: input.name, action: 'create', changes: { grade: input.grade, ...(capability && { capability }) } };
 }
 async function findRole(tx: Tx, planId: string, id: string) {
   const row = await tx.selectFrom('role').selectAll().where('plan_id', '=', planId).where('id', '=', id).executeTakeFirst();
@@ -20,15 +21,28 @@ export const getRoleName = async (tx: Tx, planId: string, id: string) => (await 
 
 export const updateRole = (db: Db, actor: Actor, planId: string, id: string, changes: Changes<string>) => changePlan(db, actor, planId, async (tx) => {
   const row = await findRole(tx, planId, id);
-  const { next, changed, log } = applyChanges(roleFields, { name: row.name, grade: row.grade, typeId: row.type_id }, changes);
+  const { next, changed, log } = applyChanges(roleFields, { name: row.name, grade: row.grade, typeId: row.type_id, capabilityId: row.capability_id }, changes);
   if (!changed.length) return { entries: [], result: undefined };
-  await tx.updateTable('role').set({ name: next.name, grade: next.grade, type_id: next.typeId }).where('id', '=', id).execute();
+  await tx.updateTable('role').set({ name: next.name, grade: next.grade, type_id: next.typeId, capability_id: next.capabilityId }).where('id', '=', id).execute();
   if (log.typeId) {
     const types = new Map((await getWorkerTypes(tx)).map((t) => [t.id, t.name]));
     log.type = { from: types.get(row.type_id), to: types.get(next.typeId) };
     delete log.typeId;
   }
+  if (log.capabilityId) {
+    log.capability = { from: (await capabilityNames(tx)).get(row.capability_id ?? '') ?? null, to: await capabilityToGive(tx, next.capabilityId) };
+    delete log.capabilityId;
+  }
   return { entries: [{ record: 'role', recordId: id, label: next.name, action: 'change', changes: log }], result: undefined };
+});
+/** Sets the capability of several roles at once, or of none if someone else changed one. */
+export const setRoleCapabilities = (db: Db, actor: Actor, planId: string, { roles }: z.output<typeof roleCapabilities>) => changePlan(db, actor, planId, async (tx) => {
+  const names = await capabilityNames(tx), rows = await Promise.all(roles.map(async (r) => ({ ...r, row: await findRole(tx, planId, r.id) })));
+  const newer = rows.filter(({ row, from, to }) => row.capability_id !== from && row.capability_id !== to);
+  if (newer.length) throw outOfDate(newer.map(({ row }) => `the capability of ${row.name}`));
+  const changing = rows.filter(({ row, to }) => row.capability_id !== to);
+  for (const { id, to } of changing) { await capabilityToGive(tx, to); await tx.updateTable('role').set({ capability_id: to }).where('id', '=', id).execute(); }
+  return { entries: changing.map(({ id, row, to }): Entry => ({ record: 'role', recordId: id, label: row.name, action: 'change', changes: { capability: { from: names.get(row.capability_id ?? '') ?? null, to: names.get(to ?? '') ?? null } } })), result: undefined };
 });
 export const deleteRole = (db: Db, actor: Actor, planId: string, id: string) => changePlan(db, actor, planId, async (tx) => {
   const role = await findRole(tx, planId, id);
@@ -93,12 +107,13 @@ export const deleteTeam = (db: Db, actor: Actor, planId: string, id: string) => 
 });
 
 export async function getCatalogue(db: Db | Tx, planId: string): Promise<Omit<CatalogueView, 'plan' | 'exchange' | 'organisationTeams' | 'shown'>> {
-  const [roleTypes, roles, teams, members] = await Promise.all([
+  const [roleTypes, capabilities, roles, teams, members] = await Promise.all([
     getWorkerTypes(db),
-    db.selectFrom('role').select(['id', 'name', 'grade', 'type_id as typeId']).where('plan_id', '=', planId).orderBy('name', (o) => o.collate('nocase').asc()).orderBy('grade').execute(),
+    getCapabilities(db),
+    db.selectFrom('role').select(['id', 'name', 'grade', 'type_id as typeId', 'capability_id as capabilityId']).where('plan_id', '=', planId).orderBy('name', (o) => o.collate('nocase').asc()).orderBy('grade').execute(),
     db.selectFrom('delivery_team').select(['id', 'name', 'organisation_team_id as organisationTeamId']).where('plan_id', '=', planId).orderBy('name', (o) => o.collate('nocase').asc()).execute(),
     db.selectFrom('delivery_team_role as tr').innerJoin('role', 'role.id', 'tr.role_id').select(['team_id', 'role_id as roleId', 'role.name as roleName', 'quantity']).where('tr.plan_id', '=', planId).orderBy('role.name', (o) => o.collate('nocase').asc()).execute(),
   ]);
-  const types = new Map(roleTypes.map((t) => [t.id, t.name]));
-  return { roleTypes, roles: roles.map((r) => ({ ...r, type: types.get(r.typeId)! })), teams: teams.map((t) => ({ ...t, roles: members.filter((r) => r.team_id === t.id).map(({ team_id: _, ...r }) => r) })) };
+  const types = new Map(roleTypes.map((t) => [t.id, t.name])), work = new Map(capabilities.map((c) => [c.id, c.name]));
+  return { roleTypes, capabilities, roles: roles.map((r) => ({ ...r, type: types.get(r.typeId)!, capability: work.get(r.capabilityId ?? '') ?? '' })), teams: teams.map((t) => ({ ...t, roles: members.filter((r) => r.team_id === t.id).map(({ team_id: _, ...r }) => r) })) };
 }

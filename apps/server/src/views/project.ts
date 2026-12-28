@@ -56,8 +56,8 @@ export async function catalogueView(db: Db, planId: string, filter: CatalogueFil
   // Filtering by an amount would tell someone who may not see rates what they are.
   const byRate = withCosts && (filter.currency || filter.rateFrom !== undefined || filter.rateTo !== undefined);
   const rateFits = (r: RateView) => (!filter.currency || filter.currency.includes(r.currency)) && (filter.rateFrom === undefined || Number(r.amount) >= Number(filter.rateFrom)) && (filter.rateTo === undefined || Number(r.amount) <= Number(filter.rateTo));
-  const wanted = new Set(roles.filter((r) => (!filter.role || filter.role.includes(r.id)) && (!filter.roleType || filter.roleType.includes(r.typeId)) && (!filter.grade || filter.grade.includes(String(r.grade))) && (!byRate || r.rates.some(rateFits))).map((r) => r.id));
-  const aboutRoles = filter.role || filter.roleType || filter.grade || byRate, aboutTeams = filter.team || (organisation && filter.organisationTeam);
+  const wanted = new Set(roles.filter((r) => (!filter.role || filter.role.includes(r.id)) && (!filter.roleType || filter.roleType.includes(r.typeId)) && (!filter.capability || filter.capability.includes(r.capabilityId ?? 'none')) && (!filter.grade || filter.grade.includes(String(r.grade))) && (!byRate || r.rates.some(rateFits))).map((r) => r.id));
+  const aboutRoles = filter.role || filter.roleType || filter.capability || filter.grade || byRate, aboutTeams = filter.team || (organisation && filter.organisationTeam);
   const shownTeams = teams.filter((t) => (!filter.team || filter.team.includes(t.id)) && (!organisation || !filter.organisationTeam || filter.organisationTeam.includes(t.organisationTeamId ?? 'none')) && (!aboutRoles || t.roles.some((r) => wanted.has(r.roleId))));
   const inTeams = new Set(shownTeams.flatMap((t) => t.roles.map((r) => r.roleId)));
   // Every role and team is sent, because dialogs offer them all. `shown` says which ones the filters leave.

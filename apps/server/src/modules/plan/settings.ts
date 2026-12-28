@@ -88,14 +88,16 @@ export async function getFollowers(db: Db | Tx): Promise<Record<string, number>>
   return counts;
 }
 
-/** The plan that still needs a country or worker type, now or in a saved version, in words. */
-export async function planNeeding(tx: Tx, kind: 'country' | 'type', id: string): Promise<string | undefined> {
+/** The plan that still needs a country, worker type or capability, now or in a saved version, in words. */
+export async function planNeeding(tx: Tx, kind: 'country' | 'type' | 'capability', id: string): Promise<string | undefined> {
   const now = kind === 'country' ? (await following(tx, id))[0]?.name
-    : (await tx.selectFrom('role').innerJoin('plan', 'plan.id', 'role.plan_id').select('plan.name').where('type_id', '=', id).executeTakeFirst())?.name;
+    : (await tx.selectFrom('role').innerJoin('plan', 'plan.id', 'role.plan_id').select('plan.name').where(kind === 'type' ? 'type_id' : 'capability_id', '=', id).executeTakeFirst())?.name;
   if (now) return `the plan ${now}`;
   // Restoring such a version would otherwise fail, or quietly cost something else.
   const version = await tx.selectFrom('plan_version').innerJoin('plan', 'plan.id', 'plan_version.plan_id').select(['plan_version.name', 'plan.name as plan']).where(sql<boolean>`instr(plan_version.snapshot, ${id}) > 0`).executeTakeFirst();
   return version && `the saved version ${version.name} of ${version.plan}`;
 }
+/** How many plans have a role with each capability. */
+export const getCapabilityPlans = async (db: Db | Tx) => new Map((await db.selectFrom('role').select(['capability_id', sql<number>`count(distinct plan_id)`.as('n')]).where('capability_id', 'is not', null).groupBy('capability_id').execute()).map((r) => [r.capability_id!, r.n]));
 /** How many plans have a role of each worker type. */
 export const getTypePlans = async (db: Db | Tx) => new Map((await db.selectFrom('role').select(['type_id', sql<number>`count(distinct plan_id)`.as('n')]).groupBy('type_id').execute()).map((r) => [r.type_id, r.n]));

@@ -7,9 +7,10 @@ import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Confirm, Dialog, Failed, Field, Form, Loading, RowMenu, saveChanges, useNotify, ExportButton } from '../components/ui.tsx';
 import { date, moneyExact, number } from '../format.ts';
 import { useAccess } from '../session.ts';
+import { CapabilityOptions, capabilityField } from './Capacity.tsx';
 
 type Team = CatalogueView['teams'][number];
-type Open = { kind: 'role'; role?: RoleView } | { kind: 'rate'; role: RoleView; rate?: RateView } | { kind: 'team'; team?: Team } | { kind: 'exchange'; currency?: string; value?: string } | { kind: 'delete'; title: string; note: string; path: string };
+type Open = { kind: 'role'; role?: RoleView } | { kind: 'rate'; role: RoleView; rate?: RateView } | { kind: 'team'; team?: Team } | { kind: 'capabilities' } | { kind: 'exchange'; currency?: string; value?: string } | { kind: 'delete'; title: string; note: string; path: string };
 const link = 'text-slate underline decoration-line underline-offset-3 hover:decoration-current';
 
 export function Teams() {
@@ -22,7 +23,7 @@ export function Teams() {
   const notify = useNotify();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const { roles, teams, roleTypes, plan, exchange, organisationTeams, shown } = view.data;
+  const { roles, teams, roleTypes, capabilities, plan, exchange, organisationTeams, shown } = view.data;
   const shownRoles = roles.filter((r) => shown.roles.includes(r.id)), shownTeams = teams.filter((t) => shown.teams.includes(t.id));
   const grades = [...new Set(roles.map((r) => String(r.grade)))].sort((a, b) => Number(a) - Number(b)), choices = (list: { id: string; name: string }[]) => list.map((x) => ({ value: x.id, label: x.name }));
   const linked = organisationTeams.length > 0, organisation = new Map(organisationTeams.map((t) => [t.id, t.name]));
@@ -46,17 +47,17 @@ export function Teams() {
     <main className="mx-auto grid w-full max-w-[1180px] gap-10 px-6 py-8">
       <div className="flex items-center justify-between gap-4"><h1>Teams and rates</h1><ExportButton path={`/plans/${planId}/catalogue?${query}`} /></div>
       {roles.length > 0 && <FilterBar filter={filter} fields={[
-        ...(teams.length ? [{ key: 'team', label: 'Delivery team', many: true, options: choices(teams) }] : []), { key: 'role', label: 'Role', many: true, options: choices(roles) }, { key: 'roleType', label: 'Role type', many: true, options: choices(roleTypes) }, { key: 'grade', label: 'Grade', many: true, options: grades },
+        ...(teams.length ? [{ key: 'team', label: 'Delivery team', many: true, options: choices(teams) }] : []), { key: 'role', label: 'Role', many: true, options: choices(roles) }, { key: 'roleType', label: 'Role type', many: true, options: choices(roleTypes) }, ...capabilityField(capabilities), { key: 'grade', label: 'Grade', many: true, options: grades },
         ...(linked ? [{ key: 'organisationTeam', label: 'Organisation team', many: true, more: true, options: [{ value: 'none', label: 'Not linked' }, ...choices(organisationTeams)] }] : []),
         ...(showRates ? [{ key: 'currency', label: 'Currency', many: true, more: true, options: exchange.map((e) => e.currency) }, { key: 'on', label: 'Rates on', type: 'date' as const, more: true }, { key: 'rateFrom', label: 'Rate from', type: 'number' as const, more: true }, { key: 'rateTo', label: 'Rate to', type: 'number' as const, more: true }] : []),
       ]} />}
       {canAccess(access, 'plan.rates') && <section>
-        <div className="mb-3 flex items-center justify-between"><h2>{showRates ? 'Roles and rates' : 'Roles'}</h2>{editRates && <Button variant={roles.length ? 'plain' : 'main'} onClick={() => setOpen({ kind: 'role' })}>Add role</Button>}</div>
+        <div className="mb-3 flex items-center justify-between"><h2>{showRates ? 'Roles and rates' : 'Roles'}</h2>{editRates && <div className="flex gap-2">{roles.length > 0 && capabilities.length > 0 && <Button onClick={() => setOpen({ kind: 'capabilities' })}>Set capabilities</Button>}<Button variant={roles.length ? 'plain' : 'main'} onClick={() => setOpen({ kind: 'role' })}>Add role</Button></div>}</div>
         {roles.length > 0 && !shownRoles.length ? <p className="text-quiet">No roles match these filters.</p> : roles.length ? (
           <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">
-            <thead><tr><th>Role</th><th className="num">Grade</th><th>Type</th>{showRates && <th>Rates</th>}{editRates && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+            <thead><tr><th>Role</th><th className="num">Grade</th><th>Type</th>{capabilities.length > 0 && <th>Capability</th>}{showRates && <th>Rates</th>}{editRates && <th><span className="sr-only">Actions</span></th>}</tr></thead>
             <tbody>{shownRoles.map((r) => (
-              <tr key={r.id}><td className="font-medium">{r.name}</td><td className="num">{r.grade}</td><td>{r.type}</td>
+              <tr key={r.id}><td className="font-medium">{r.name}</td><td className="num">{r.grade}</td><td>{r.type}</td>{capabilities.length > 0 && <td>{r.capability || <span className="text-quiet">Not set</span>}</td>}
                 {showRates && <td>{r.rates?.length ? r.rates.map((x) => { const text = `${x.currency} ${moneyExact(x.amount)} per ${x.unit}`; return <div key={x.id}>{editRates ? <button type="button" className={link} aria-label={`${text}, edit rate for ${r.name}`} onClick={() => setOpen({ kind: 'rate', role: r, rate: x })}>{text}</button> : text} <span className="text-quiet">from {date(x.startDate)}</span></div>; }) : <span className="text-warn">No rate yet, so it cannot be assigned</span>}</td>}
                 {editRates && <td className="num py-1!"><RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Add rate', run: () => setOpen({ kind: 'rate', role: r }) }, { label: 'Edit role', run: () => setOpen({ kind: 'role', role: r }) },
                   { label: 'Delete', danger: true, run: () => setOpen({ kind: 'delete', title: `Delete ${r.name}?`, note: 'Its rates are deleted too.', path: `${base}/roles/${r.id}` }) }]} /></td>}
@@ -84,8 +85,8 @@ export function Teams() {
       </section>}
 
       {open?.kind === 'role' && <Dialog title={open.role ? `Edit ${open.role.name}` : 'Add role'} onClose={close}>
-        <Form submit={open.role ? 'Save role' : 'Add role'} onCancel={close} action={async ({ name, grade, typeId, ...rate }) => {
-          if (open.role) await saveChanges(`${base}/roles/${open.role.id}`, { ...open.role }, { name, grade: Number(grade), typeId }); else await api('POST', `${base}/roles`, { name, grade, typeId, rate });
+        <Form submit={open.role ? 'Save role' : 'Add role'} onCancel={close} action={async ({ name, grade, typeId, capabilityId = '', ...rate }) => {
+          if (open.role) await saveChanges(`${base}/roles/${open.role.id}`, { ...open.role }, { name, grade: Number(grade), typeId, capabilityId }); else await api('POST', `${base}/roles`, { name, grade, typeId, capabilityId, rate });
           await done(open.role ? 'Role saved' : `${name} added`);
         }}>
           <Field label="Name" name="name" defaultValue={open.role?.name} />
@@ -93,8 +94,15 @@ export function Teams() {
             <Field label="Grade" name="grade" defaultValue={open.role?.grade ?? 8}>{Array.from({ length: 8 }, (_, i) => <option key={i}>{i + 5}</option>)}</Field>
             <Field label="Type" name="typeId" defaultValue={open.role?.typeId ?? roleTypes.find((t) => t.name === 'FTE')?.id}>{roleTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Field>
           </div>
+          {capabilities.length > 0 && <Field label="Capability" name="capabilityId" defaultValue={open.role?.capabilityId ?? ''} hint="The kind of work it is. Open places count under it on Availability."><CapabilityOptions all={capabilities} now={open.role?.capabilityId} /></Field>}
           {!open.role && rateFields()}
         </Form></Dialog>}
+      {open?.kind === 'capabilities' && <Dialog title="Set capabilities" description="The kind of work each role is. Open places count under it on Availability." onClose={close}>
+        <Form submit="Save capabilities" onCancel={close} action={async (v) => {
+          const changed = roles.map((r) => ({ id: r.id, from: r.capabilityId, to: v[r.id] || null })).filter((r) => r.from !== r.to);
+          if (changed.length) await api('POST', `${base}/roles/capabilities`, { roles: changed });
+          await done('Capabilities saved');
+        }}>{roles.map((r) => <Field key={r.id} label={`${r.name}, grade ${r.grade}, ${r.type}`} name={r.id} defaultValue={r.capabilityId ?? ''}><CapabilityOptions all={capabilities} now={r.capabilityId} /></Field>)}</Form></Dialog>}
       {open?.kind === 'rate' && <Dialog title={`${open.rate ? 'Edit' : 'Add'} rate for ${open.role.name}`} description="It applies from its start date until a later rate begins." onClose={close}>
         <Form submit={open.rate ? 'Save rate' : 'Add rate'} onCancel={close} action={async (v) => { if (open.rate) await saveChanges(`${base}/rates/${open.rate.id}`, { ...open.rate }, v); else await api('POST', `${base}/roles/${open.role.id}/rates`, v); await done(open.rate ? 'Rate saved' : 'Rate added'); }}>
           {rateFields(open.rate)}

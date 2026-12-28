@@ -165,6 +165,18 @@ it('restores a backup made before lines could wait for each other, and refuses l
   await fresh.close();
   for (const id of [first, second]) await s.admin('DELETE', `${base}/lines/${id}`);
 });
+it('restores a backup made before capabilities existed, and keeps the list', async () => {
+  const older = edit(await download(s, '/api/backup/file'), (b) => {
+    b.delete('Capabilities');
+    b.set('About', b.get('About')!.filter((r) => !r.includes('Capabilities')));
+    for (const sheet of ['People', 'Roles']) for (const c of ['Capability id', 'Capability name']) { const rows = b.get(sheet)!, i = at(rows, c); expect(i, c).toBeGreaterThan(-1); b.set(sheet, rows.map((r) => r.filter((_, k) => k !== i))); }
+  });
+  const fresh = await start();
+  expect((await upload(fresh, 'check', older)).body.notes.join()).not.toMatch(/capabilities/);
+  expect((await upload(fresh, 'restore', older)).body.message).toBeUndefined();
+  expect((await fresh.admin('GET', '/api/capacity/settings')).body.capabilities.map((c: any) => [c.name, c.people])).toEqual([['Development', 0], ['Implementation', 0], ['Quality Assurance', 0]]);
+  await fresh.close();
+});
 it('can go back to the copy made before a restore', async () => {
   const file = await download(s, '/api/backup/file');
   await manager('PATCH', `/api/plans/${p.plan}`, { changes: { sponsor: { from: '', to: 'Noor' } } });

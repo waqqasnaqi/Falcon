@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
-import { canAccess, hasPermission, type CapacityAnswer, type CapacityFilter, type CapacityRow, type CapacityView, type PeriodView, type Choice, type UnitView } from '@falcon/shared';
+import { canAccess, hasPermission, type CapacityAnswer, type CapacityFilter, type CapacityRow, type CapacityView, type PeriodView, type CapabilityOption, type Choice, type UnitView } from '@falcon/shared';
 import { get, refresh, toQuery } from '../api.ts';
 import { FilterBar, type FilterField } from '../components/FilterBar.tsx';
 import { NameCell, PeriodGrid, periodLabel } from '../components/PeriodGrid.tsx';
@@ -17,6 +17,9 @@ export const periodFields = (pis: CapacityView['pis'], by: CapacityView['by']): 
 export const unitFields = (units: UnitView[], more = false): FilterField[] => (['team', 'area', 'portfolio'] as const).flatMap((kind) => { const options = units.filter((u) => u.kind === kind); return options.length ? [{ key: kind, label: { team: 'Team', area: 'Area', portfolio: 'Portfolio' }[kind], many: true, more: more && kind !== 'team', options: options.map((u) => ({ value: u.id, label: u.name })) }] : []; });
 /** Nothing to choose from until someone adds a country. */
 export const countryField = (countries: Choice[], more = false): FilterField[] => (countries.length ? [{ key: 'country', label: 'Country', many: true, more, options: [...countries.map((c) => ({ value: c.id, label: c.name })), { value: 'none', label: 'No country' }] }] : []);
+export const capabilityField = (capabilities: CapabilityOption[]): FilterField[] => (capabilities.length ? [{ key: 'capability', label: 'Capability', many: true, options: [...capabilities.map((c) => ({ value: c.id, label: c.name })), { value: 'none', label: 'Not set' }] }] : []);
+/** What a capability can be set to. A retired one is offered only where it is already used. */
+export const CapabilityOptions = ({ all, now }: { all: CapabilityOption[]; now?: string | null }) => <><option value="">Not set</option>{all.filter((c) => !c.retired || c.id === now).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</>;
 
 type Cell = { row: CapacityRow; path: string[]; period: PeriodView };
 
