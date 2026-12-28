@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { copyFileSync, readdirSync } from 'node:fs';
 import { mkdtemp, open, stat } from 'node:fs/promises';
+import { connect as openSocket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { sql } from 'kysely';
@@ -66,6 +67,19 @@ it('keeps every confirmed save when the server is stopped, or killed in the midd
   await server.end('SIGTERM');
   expect(readdirSync(folder)).not.toContain('running');
 }, 60_000);
+
+it('stops at once although a browser holds a connection it never used', async () => {
+  const folder = await mkdtemp(`${tmpdir()}/falcon-data-`), server = await run(folder);
+  await call('POST', '/setup', { code: 'code', username: 'Admin', password: PASSWORD });
+  const spare = openSocket(freePort, '127.0.0.1');
+  spare.on('error', () => {}); // Windows reports a connection closed by the other side as an error.
+  await new Promise((done) => spare.once('connect', done));
+  await new Promise((done) => setTimeout(done, 200));
+  const from = Date.now();
+  expect(await server.end('SIGTERM')).toBe(0);
+  expect(Date.now() - from).toBeLessThan(5000);
+  expect(readdirSync(`${folder}/copies`).some((f) => f.endsWith('-stop.db'))).toBe(true);
+}, 20_000);
 
 it('refuses to start on a missing folder or a damaged file, instead of looking empty', async () => {
   const folder = await mkdtemp(`${tmpdir()}/falcon-data-`);

@@ -505,6 +505,7 @@ This covers R33. Migration 010 adds `kudos`, `role_area_level` and `user_area_le
 | Loading | Three.js and the engine are one separate file, loaded only for the garden | No other page gets slower |
 | Without WebGL | The page opens as a list | Everything in the garden is also in the list |
 | Reduced motion | The scene stands still. Anyone can also pause it | |
+| Slow computers | The garden first draws fewer pixels, then pauses its movement and says so. Anyone can start it again | Without a graphics card, as on many virtual desktops, constant drawing made every click on the page take over a second |
 | Large gardens | Islands are built one per frame, the one in view first. From afar, detail smaller than a pixel is dropped and the scene is drawn 15 times a second | Tried with 12 islands, 300 people and 1,500 thank-yous. Building all of it at once froze the page for four seconds |
 
 ## 28. Deployment

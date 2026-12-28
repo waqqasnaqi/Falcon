@@ -1,4 +1,5 @@
 import cookie from '@fastify/cookie';
+import type { Socket } from 'node:net';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import files from '@fastify/static';
@@ -41,6 +42,13 @@ export async function buildApp({ db, copies, alerts, setupCode, secureCookies, w
     logger: logger && { redact: ['req.headers.cookie', 'req.headers.authorization'], serializers: { req: (r) => ({ method: r.method, url: r.url?.split('?')[0] }) } },
   };
   const app = Fastify(options);
+  // Browsers open spare connections in advance. Node.js counts one that never carried a request as busy, and would wait
+  // minutes for it before Falcon could stop. Requests that have begun are still finished.
+  const spare = new Set<Socket>();
+  let closing = false;
+  app.server.on('connection', (socket) => { if (closing) socket.destroy(); else { spare.add(socket); socket.once('close', () => spare.delete(socket)); } });
+  app.server.on('request', (req) => spare.delete(req.socket));
+  app.addHook('preClose', async () => { closing = true; for (const socket of spare) socket.destroy(); });
   cost.registerCosts();
   resourcing.registerResourcing();
 

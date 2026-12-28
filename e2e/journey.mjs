@@ -882,8 +882,6 @@ try {
       await call('POST', '/users', { username: 'nadia', password, groupIds: [groups.find((g) => g.name === 'Team members').id], personId: nadia });
     }, PW);
     const nadia = await signIn('nadia', {}, 'Leave');
-    // Without a graphics card the processor draws the garden, and a busy test machine can hold up a click for several seconds.
-    nadia.setDefaultTimeout(30_000);
     await nadia.getByRole('link', { name: 'Kudos', exact: true }).click();
     await nadia.getByRole('group', { name: 'Loans' }).or(nadia.getByText('Loans', { exact: true })).first().waitFor();
     await nadia.getByRole('group', { name: 'Online' }).or(nadia.getByText('Online', { exact: true })).first().waitFor();
@@ -957,7 +955,9 @@ try {
     await maya.getByRole('heading', { name: 'Needs attention' }).waitFor();
     // Every step has to lead to a page that opens.
     await admin.goto(`${URL_}/help`);
-    const jobs = await admin.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link').evaluateAll((all) => all.map((a) => a.href)), pages = new Set();
+    const list = admin.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link');
+    await list.first().waitFor();
+    const jobs = await list.evaluateAll((all) => all.map((a) => a.href)), pages = new Set();
     assert.equal(jobs.length, 17);
     for (const job of jobs) { await admin.goto(job); await admin.locator('ol li').first().waitFor(); for (const href of await admin.locator('ol').getByRole('link').evaluateAll((all) => all.map((a) => a.href))) pages.add(href); }
     const left = [...pages];

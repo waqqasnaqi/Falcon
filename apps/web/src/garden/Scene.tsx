@@ -20,7 +20,7 @@ export interface SceneProps {
 export default function Scene({ garden, island, person, onPerson, onIsland, onThank, onEdit, onRemove, onFailed }: SceneProps) {
   const host = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null), cameFrom = useRef<HTMLElement>(null);
   const [stage, setStage] = useState<Stage>();
-  const [still, setStill] = useState(wantsStill);
+  const [still, setStill] = useState(wantsStill), [slow, setSlow] = useState(false);
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number }>();
   const [flower, setFlower] = useState<string>();
   const month = new Date().toISOString().slice(0, 7), model = useMemo(() => layOut(garden, month), [garden, month]);
@@ -37,7 +37,7 @@ export default function Scene({ garden, island, person, onPerson, onIsland, onTh
     const closing = new AbortController();
     let mine: Stage | undefined;
     const fail = () => { if (!closing.signal.aborted) latest.current.onFailed(); };
-    Stage.open(host.current!, 'The garden. Arrow keys move around, plus and minus zoom.', { onHover: (hit, x, y) => setTip((old) => (Object.keys(hit).length ? { hit, x, y } : old && undefined)), onTap: (hit) => latest.current.tapped(hit), onLost: fail }, closing.signal)
+    Stage.open(host.current!, 'The garden. Arrow keys move around, plus and minus zoom.', { onHover: (hit, x, y) => setTip((old) => (Object.keys(hit).length ? { hit, x, y } : old && undefined)), onTap: (hit) => latest.current.tapped(hit), onLost: fail, onSlow: () => { setSlow(true); setStill(true); } }, closing.signal)
       .then((s) => { mine = s; setStage(s); }).catch((e: unknown) => { console.error(e); fail(); });
     return () => { closing.abort(); mine?.close(); setStage(undefined); };
   }, []);
@@ -57,7 +57,7 @@ export default function Scene({ garden, island, person, onPerson, onIsland, onTh
   useEffect(() => { if (plot) panel.current?.focus(); else setFlower(undefined); }, [plot?.pid]);
 
   const close = () => { onPerson(undefined); cameFrom.current?.focus(); cameFrom.current = null; };
-  const toggle = () => { const next = !still; setStill(next); try { localStorage.setItem(STILL, next ? 'yes' : 'no'); } catch { /* It lasts until the page closes. */ } };
+  const toggle = () => { const next = !still; setStill(next); setSlow(false); try { localStorage.setItem(STILL, next ? 'yes' : 'no'); } catch { /* It lasts until the page closes. */ } };
   const round = 'grid size-9 place-items-center rounded-full border border-line bg-surface text-[18px] leading-none hover:bg-raised';
   return (
     <div ref={host} className="garden group/garden relative min-h-[420px] flex-1 overflow-hidden" onKeyDown={(e) => { if (e.key === 'Escape' && plot) close(); }}>
@@ -71,6 +71,7 @@ export default function Scene({ garden, island, person, onPerson, onIsland, onTh
         <button type="button" className={round} aria-label="Zoom in" onClick={() => stage.zoom(1.5)}>+</button><button type="button" className={round} aria-label="Zoom out" onClick={() => stage.zoom(1 / 1.5)}>−</button>
         <button type="button" className="h-9 rounded-full border border-line bg-surface px-3.5 hover:bg-raised" onClick={() => stage.look(target)}>Fit</button>
         <button type="button" aria-pressed={still} className="h-9 rounded-full border border-line bg-surface px-3.5 hover:bg-raised aria-pressed:bg-slate aria-pressed:text-on-slate" onClick={toggle}>Pause movement</button>
+        <p role="status" className={slow ? 'self-center rounded-full border border-line bg-surface px-3 py-1 text-[13px] max-sm:sr-only' : 'sr-only'}>{slow && 'Paused, because this computer draws the garden slowly'}</p>
       </div>}
       {open && plot && <aside ref={panel} tabIndex={-1} aria-label={`${open.name}’s plot`} className="panel-in absolute flex flex-col rounded-[8px] border border-line bg-surface shadow-panel outline-none max-sm:inset-x-2 max-sm:bottom-2 max-sm:max-h-[56%] sm:top-3 sm:right-3 sm:max-h-[calc(100%-24px)] sm:w-[360px]">
         <div className="flex items-start justify-between gap-3 px-4 pt-3.5 pb-3">

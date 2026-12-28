@@ -4,7 +4,7 @@ import tooth from './engine/tooth.png';
 
 /** What is under a point, from the most to the least exact. */
 export interface Hit { flower?: string; person?: string; area?: string; /** An empty plot on this area's island. */ free?: string }
-export interface StageEvents { onHover: (hit: Hit, x: number, y: number) => void; onTap: (hit: Hit) => void; /** The drawing was lost and cannot go on. */ onLost: () => void }
+export interface StageEvents { onHover: (hit: Hit, x: number, y: number) => void; onTap: (hit: Hit) => void; /** The drawing was lost and cannot go on. */ onLost: () => void; /** Even with fewer pixels this computer cannot keep up, so movement should pause. Said once. */ onSlow: () => void }
 export type Target = { area: string } | { person: string } | 'all';
 
 /** Pixels per metre. Below FAR crayon marks are thinner than a pixel, and below SPECKS so are most flowers. */
@@ -33,6 +33,7 @@ export class Stage {
   private covered = { right: 0, bottom: 0 };
   private quality = 1;
   private late = 0;
+  private toldSlow = false;
   /** Frames still to draw while nothing moves. */
   private due = 3;
   private model: GardenModel | undefined;
@@ -164,7 +165,7 @@ export class Stage {
     if (this.garden.islands.size && !this.view.touched) this.look(this.target, 0);
     this.wake();
   }
-  /** Draws with fewer pixels on a computer that cannot keep up. */
+  /** Draws with fewer pixels on a computer that cannot keep up, and then asks to pause, so that the rest of the page stays quick. */
   private govern(gap: number): void {
     // Longer than two seconds is a page that was out of sight.
     if (gap <= 0 || gap > 2000) return;
@@ -172,6 +173,7 @@ export class Stage {
     if (this.late < 1600) return;
     this.late = 0;
     if (this.quality > 0.62) { this.quality = Math.max(0.6, this.quality - 0.14); this.resize(); }
+    else if (!this.toldSlow && !state.calm) { this.toldSlow = true; U.uWind.value = 0; this.events.onSlow(); }
   }
   private readonly tick = (now: number): void => {
     this.request = requestAnimationFrame(this.tick);
@@ -186,7 +188,7 @@ export class Stage {
     // Nothing moves by itself while still, so nothing is drawn until something happens.
     const wind = U.uWind.value, settled = state.calm && !wind && !moving && !this.coming.length && !this.art.waiting.size;
     if (settled && --this.due < 0) return;
-    if (!slow) this.govern(gap);
+    if (!slow || gap > 3 * BEAT) this.govern(gap);
     U.uHideMarks.value = far ? 1 : 0;
     for (const plot of garden.plots.values()) for (const { flowers } of plot.beds) if (flowers) flowers.group.visible = view.ppm > SPECKS || garden.plots.size < 60;
     state.time += dt; state.frames++;
