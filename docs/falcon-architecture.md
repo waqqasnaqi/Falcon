@@ -546,6 +546,7 @@ The Availability page under Capacity answers three questions: how much time is b
 | Whose row | Time follows the person's capability and team. An open place follows the role's capability and the delivery team's organisation team | A tester who fills a developer's place is still a tester's time |
 | Coming free | Someone appears when a booking ends and leaves them with more free time on their next working day. Without chosen dates it looks at least six months ahead | A PI alone would hide everyone who is free the day after it ends |
 | Access | Read on both Available days and Resourcing | It shows who works on which plan |
+| Capacity managers | Their starting role gets View on Resourcing, added by migration 013 | Free capacity is their question too. It also opens Resourcing in each plan and Workload to them, but no costs, and they cannot assign anyone. A role that someone had already changed keeps what they chose |
 | Older data | Versions and backups from before this keep the capabilities that are set now | They do not say what the capability was |
 
 The calculation is in `packages/engine/src/availability.ts` and the page is put together in `apps/server/src/views/availability.ts`.

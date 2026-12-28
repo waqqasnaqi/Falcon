@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { referencePlan, start, type Client } from './helpers.ts';
 
@@ -155,6 +156,7 @@ it('filters people without inventing vacancies, and keeps the directory private'
   expect((await assign(p, a.id, {}, viewer)).status).toBe(403);
   // Workload needs both the directory and Resourcing. Each of these people has only one of them.
   const capacityManager = await s.member('Capacity managers');
+  await sql`delete from role_page_level where page = 'plan.resourcing' and role_id = (select id from access_role where name = 'Capacity manager')`.execute(s.db);
   for (const url of ['/api/workload', '/api/excel/workload']) for (const call of [viewer, capacityManager]) expect((await call('GET', url)).status).toBe(403);
 });
 it('shows workload across Committed plans, or all plans when asked', async () => {

@@ -378,7 +378,7 @@ try {
     await cara.getByRole('button', { name: /^Cards/ }).click();
     await cara.getByRole('link', { name: 'Payments 2027' }).click();
     await cara.getByRole('heading', { name: 'Project plan' }).waitFor();
-    assert.deepEqual(await cara.getByRole('navigation', { name: 'Plan' }).getByRole('link').allTextContents(), ['Project plan']);
+    assert.deepEqual(await cara.getByRole('navigation', { name: 'Plan' }).getByRole('link').allTextContents(), ['Project plan', 'Resourcing']);
     assert.equal(await cara.getByRole('button', { name: 'Add line' }).count(), 0);
     assert.deepEqual(cara.problems, []);
   });
@@ -435,7 +435,8 @@ try {
     await menu(cara, 'Actions for Design', 'Delete');
     await cara.getByRole('alertdialog').or(cara.getByRole('dialog')).getByRole('button', { name: 'Delete' }).click();
     await cara.getByRole('cell', { name: /^Design/ }).waitFor({ state: 'detached' });
-    assert.equal(await cara.getByRole('link', { name: 'Availability' }).count(), 0, 'a capacity manager cannot see who works on which plan');
+    await cara.getByRole('link', { name: 'Availability' }).click();
+    await cara.getByRole('button', { name: /^Everyone shown, Free/ }).waitFor();
     assert.deepEqual([...rana.problems, ...cara.problems], []);
   });
   await step('refuse a stale save, delete a mistake and erase someone', async () => {

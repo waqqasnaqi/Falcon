@@ -124,7 +124,10 @@ it('keeps the capability of roles in copies, and through a version from before t
 });
 
 it('needs access to capacity and to resourcing, and exports the same figures', async () => {
-  await no(capacity('GET', `/api/capacity/availability?${APRIL}`), 403);
+  // Capacity managers see who works on what, but no costs, and cannot assign anyone.
+  await see('', capacity);
+  expect(JSON.stringify(await ok(capacity('GET', `/api/plans/${plan.plan}/resourcing`)))).not.toMatch(/"costs?":|"rates?":/);
+  await no(capacity('POST', `/api/plans/${plan.plan}/resourcing`, { personId: rami, teamId: plan.team, roleId: plan.dev, startDate: '2027-04-01', endDate: '2027-04-30', allocation: 10 }), 403);
   await no((await s.member('Plan viewers'))('GET', `/api/capacity/availability?${APRIL}`), 403);
   await no((await s.member('Team members'))('GET', `/api/capacity/availability/explain?${APRIL}`), 403);
   const cookie = String((await s.app.inject({ method: 'POST', url: '/api/sign-in', payload: { username: 'Admin', password: PASSWORD } })).headers['set-cookie']).split(';')[0]!;

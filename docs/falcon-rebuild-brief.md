@@ -110,7 +110,7 @@ SuperAdmins can change these later.
 | Resource manager | Read; Write on Resourcing | Read | Write | View contact details |
 | Finance | Read; Write on Budget, Roles and Rates | None | None | View rates and costs |
 | Team member | None | Read; Write on Record Leave | None | None |
-| Capacity manager | None; Read on Project plan | Write | Write | Manage others' leave, Manage PI, Override capacity |
+| Capacity manager | None; Read on Project plan and Resourcing | Write | Write | Manage others' leave, Manage PI, Override capacity |
 
 ### Shared behaviour
 

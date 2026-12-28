@@ -11,7 +11,7 @@ const STARTING = {
   'Resource manager': role({ plan: 'read', capacity: 'read', people: 'write' }, { 'plan.resourcing': 'write' }, ['view-contacts']),
   Finance: role({ plan: 'read' }, { 'plan.budget': 'write', 'plan.rates': 'write' }, [costs]),
   'Team member': role({ capacity: 'read' }, { 'capacity.leave': 'write' }),
-  'Capacity manager': role({ capacity: 'write', people: 'write' }, { 'plan.project': 'read' }, ['manage-others-leave', 'manage-pi', 'override-capacity']),
+  'Capacity manager': role({ capacity: 'write', people: 'write' }, { 'plan.project': 'read', 'plan.resourcing': 'read' }, ['manage-others-leave', 'manage-pi', 'override-capacity']),
   SuperAdmin: resolveAccess(true, [], { area: 'write' }),
 };
 
@@ -25,7 +25,7 @@ it('does not promise a role a job it cannot finish', () => {
   expect(can('Team member')).toEqual(['leave', 'thank']);
   expect(can('Finance')).toEqual(['actuals', 'budget', 'follow', 'thank']);
   expect(can('Resource manager')).toEqual(['demand', 'follow', 'free', 'move', 'people', 'staff', 'thank']);
-  expect(can('Capacity manager')).toEqual(['demand', 'leave', 'people', 'pi', 'teams', 'thank']);
+  expect(can('Capacity manager')).toEqual(['demand', 'free', 'leave', 'people', 'pi', 'teams', 'thank']);
   expect(can('Plan manager')).toEqual(['actuals', 'budget', 'build', 'commit', 'demand', 'follow', 'free', 'staff', 'thank', 'track']);
   expect(can('SuperAdmin')).toHaveLength(JOURNEYS.length);
 });

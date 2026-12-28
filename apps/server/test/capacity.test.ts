@@ -276,8 +276,23 @@ it('shows capacity managers the work behind demand, without costs or anything el
   expect(project.lines).toHaveLength(1);
   expect(JSON.stringify(project)).not.toMatch(/"costs":\{|"rate/);
   await no(manager('POST', `/api/plans/${plan}/lines`, { name: 'X', workstream: 'Y', startDate: '2027-04-01', endDate: '2027-04-30' }), 403);
-  for (const page of ['overview', 'cost', 'budget', 'resourcing', 'history']) await no(manager('GET', `/api/plans/${plan}/${page}`), 403);
+  for (const page of ['overview', 'cost', 'budget', 'history']) await no(manager('GET', `/api/plans/${plan}/${page}`), 403);
   await no(manager('GET', '/api/plans'), 403);
+});
+it('opens availability in a Falcon that is already in use, unless someone changed what the role sees in plans', async () => {
+  const migration = readFileSync(`${MIGRATIONS}/013_availability_for_capacity_managers.sql`, 'utf8');
+  const { id } = await s.db.selectFrom('access_role').select('id').where('name', '=', 'Capacity manager').executeTakeFirstOrThrow();
+  const after = async (pages: Record<string, string>, capability?: string) => {
+    await sql`delete from role_page_level where role_id = ${id}`.execute(s.db); await sql`delete from role_capability_level where role_id = ${id} and capability = 'plan'`.execute(s.db);
+    if (capability) await sql`insert into role_capability_level values (${id}, 'plan', ${capability})`.execute(s.db);
+    for (const [page, level] of Object.entries(pages)) await sql`insert into role_page_level values (${id}, ${page}, ${level})`.execute(s.db);
+    await sql.raw(migration).execute(s.db);
+    return Object.fromEntries((await sql<{ page: string; level: string }>`select page, level from role_page_level where role_id = ${id}`.execute(s.db)).rows.map((r) => [r.page, r.level]));
+  };
+  const untouched: Record<string, string>[] = [{}, { 'plan.project': 'none' }, { 'plan.project': 'read', 'plan.resourcing': 'none' }, { 'plan.project': 'read', 'plan.cost': 'read' }];
+  for (const kept of untouched) expect(await after(kept)).toEqual(kept);
+  expect(await after({ 'plan.project': 'read' }, 'read')).toEqual({ 'plan.project': 'read' });
+  expect(await after({ 'plan.project': 'read' }, 'none')).toEqual({ 'plan.project': 'read', 'plan.resourcing': 'read' });
 });
 it('opens demand in a Falcon that is already in use, unless someone gave the role plan access', async () => {
   const migration = readFileSync(`${MIGRATIONS}/008_demand_for_capacity_managers.sql`, 'utf8');
