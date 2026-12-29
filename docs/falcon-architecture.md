@@ -416,6 +416,10 @@ This closes the gaps found by checking the build against the brief. A fifth migr
 | Worker types | Can be renamed at any time, and deleted when no person, plan or saved version uses them | |
 | Several values in one filter | The key is repeated in the address, and every such filter reaches the server as a list | One shape everywhere, whether one value or five |
 | Named dates | The address keeps the name, such as `dates=this-quarter`. The server turns it into dates once, for pages and Excel files alike | A bookmark for "this quarter" stays right next quarter |
+| Levels | Two: the main bar, then the pages inside a plan, Capacity or Admin. A line sets the pages for daily work apart from those for setting up | Everyone keeps the same places, and what is used rarely does not compete with what is used daily |
+| Workload | Inside Capacity, beside Availability. The old address leads there | It answers the same question for one person that Availability answers for a kind of work |
+| Team capacity | The page once called Available days | Next to Availability the two names could not be told apart. Available days is still the name of the figure |
+| Another plan | The plan's name opens a list, and leads to the same page of the plan chosen, without filters | Comparing two plans took three clicks through the list of plans |
 | Filters between pages | Each page in `navigation.ts` lists the filters it shares. Another plan starts afresh | |
 | Cost page | One calculation, split eight ways. Rows of any split add up to the same total | |
 | Opening an amount | Cost and Budget amounts open the lines behind them, biggest first, and each line opens its calculation | |
@@ -537,16 +541,16 @@ The Availability page under Capacity answers three questions: how much time is b
 | --- | --- | --- |
 | Capability | One workspace list, starting with Development, Quality Assurance and Implementation. People and the roles in every plan use the same list | Free time and open places can be compared only if both use the same words |
 | One each | A person has one main capability, and so has a role | Splitting someone's day between capabilities would need a second set of shares to keep up to date |
-| Not set | Shown as its own row, with links to put it right | Leaving people out would make the totals disagree with Available days |
+| Not set | Shown as its own row, with links to put it right | Leaving people out would make the totals disagree with Team capacity |
 | Retiring | A retired capability stays where it is used, but cannot be chosen. Deleting works only when no person, plan or saved version uses it | Old plans keep their meaning |
 | Allocated | A named person assigned in a Committed plan. An open place counts only as still needed | A place that nobody fills takes nobody's time |
-| Free | Worked out for each person and day, so available is always allocated plus free | The figures come from the same daily capacity as Available days |
+| Free | Worked out for each person and day, so available is always allocated plus free | The figures come from the same daily capacity as Team capacity |
 | Overbooked | Shown apart, never taken from the free days | Otherwise one person at 130% would hide a colleague who is free |
 | Still needed | Compared day by day. Left out while filtering by person, type, country or location | Too many people in May do not fill a place in March, and an open place has no person to match |
 | Whose row | Time follows the person's capability and team. An open place follows the role's capability and the delivery team's organisation team | A tester who fills a developer's place is still a tester's time |
 | Coming free | Someone appears when a booking ends and leaves them with more free time on their next working day. Without chosen dates it looks at least six months ahead | Free time a few weeks after the dates shown still matters |
 | Periods | Days, weeks, months (the usual view) or quarters, never sprints. Without dates it shows 4 weeks, 13 weeks, 6 months or 4 quarters from now. A week starts on the first working day of the standard calendar. By day, everyone's weekend is left out | Staffing is planned in calendar time, and not every team works in sprints. What a PI sets for its dates, such as 80% active capacity, still counts in the days |
-| Access | Read on both Available days and Resourcing | It shows who works on which plan |
+| Access | Read on both Team capacity and Resourcing | It shows who works on which plan |
 | Capacity managers | Their starting role gets View on Resourcing, added by migration 013 | Free capacity is their question too. It also opens Resourcing in each plan and Workload to them, but no costs, and they cannot assign anyone. A role that someone had already changed keeps what they chose |
 | Older data | Versions and backups from before this keep the capabilities that are set now | They do not say what the capability was |
 

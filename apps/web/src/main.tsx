@@ -1,9 +1,9 @@
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { Fragment, StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect, useParams, useRouterState } from '@tanstack/react-router';
 import { DropdownMenu as M } from 'radix-ui';
-import { availabilityFilter, budgetFilter, canAccess, capacityFilter, catalogueFilter, costFilter, demandFilter, historyFilter, kudosFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, problemFilter, resourcingFilter, userFilter, workloadFilter, workspaceHistoryFilter, seesGarden, type PlanSummary, type Session } from '@falcon/shared';
+import { availabilityFilter, budgetFilter, canAccess, capacityFilter, catalogueFilter, costFilter, demandFilter, historyFilter, kudosFilter, leaveFilter, organisationFilter, lineFilter, milestoneFilter, overviewFilter, personFilter, planFilter, problemFilter, resourcingFilter, userFilter, workloadFilter, workspaceHistoryFilter, seesGarden, type PlansView, type PlanSummary, type Session } from '@falcon/shared';
 import { z } from 'zod';
 import { api, fromQuery, get, queryClient, toQuery } from './api.ts';
 import { Button, Dialog, Empty, Failed, Field, Form, Loading, Notifications, useNotify } from './components/ui.tsx';
@@ -59,14 +59,41 @@ const tab = 'flex h-12 items-center border-b-2 border-transparent px-1 text-quie
 /** How many problems nobody has dealt with. */
 const Count = ({ problems }: { problems: number }) => problems > 0 && <span className="ml-1.5 inline-block min-w-5 rounded-full bg-bad-soft px-1.5 text-center text-[12px] leading-5 font-semibold text-bad"><span className="sr-only">, problems not fixed: </span>{problems > 99 ? '99+' : problems}</span>;
 
+/** Keeps the open page in view where the bar is too narrow for all of them, as on a phone. */
+function useOpenPageInView() {
+  const bar = useRef<HTMLElement>(null), path = useRouterState({ select: (s) => s.location.pathname });
+  useEffect(() => { bar.current?.querySelector('.active')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, [path]);
+  return bar;
+}
+
+/** The name of the open plan, and a way to the same page of another one. */
+function PlanSwitcher({ planId, title }: { planId: string; title: string | undefined }) {
+  const { access } = useSession(), path = useRouterState({ select: (s) => s.location.pathname });
+  const plans = useQuery({ queryKey: ['plans', ''], queryFn: () => get<PlansView>('/plans'), enabled: canAccess(access, 'plan.plans') }).data?.plans ?? [];
+  const others = plans.filter((p) => p.id !== planId && p.status !== 'Closed');
+  const page = PLAN_PAGES.find((p) => path.endsWith(p.to.slice(p.to.lastIndexOf('/')))) ?? PLAN_PAGES[0];
+  const name = <span className="max-w-[28ch] truncate">{title ?? '\u00a0'}</span>, item = 'block max-w-[44ch] truncate rounded px-3 py-2 data-highlighted:bg-raised';
+  return <span className="mr-2 flex shrink-0 border-r border-line pr-3 font-semibold">
+    {!others.length ? <span className="flex py-1 pr-1 pl-2">{name}</span> : <M.Root modal={false}>
+      <M.Trigger className="flex items-center gap-1.5 rounded-[5px] py-1 pr-1.5 pl-2 hover:bg-raised">{name}<span className="sr-only">, switch plan</span>
+        <svg aria-hidden viewBox="0 0 12 12" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m3 4.5 3 3 3-3" /></svg></M.Trigger>
+      <M.Portal><M.Content align="start" sideOffset={6} className="z-50 max-h-[min(60vh,420px)] min-w-56 overflow-y-auto rounded-[6px] border border-line bg-surface p-1 shadow-panel">
+        <M.Label className="px-3 py-1.5 text-[13px] text-quiet">{page.label} in another plan</M.Label>
+        {others.map((p) => <M.Item key={p.id} asChild className={item}><Link to={page.to} params={{ plan: p.id }}>{p.name}</Link></M.Item>)}
+        <M.Separator className="my-1 h-px bg-line" />
+        <M.Item asChild className={item}><Link to="/plans">All plans</Link></M.Item>
+      </M.Content></M.Portal>
+    </M.Root>}
+  </span>;
+}
+
 /** The pages inside a plan, Capacity or Admin, under the main bar. */
 function SectionBar({ label, pages, planId, title, carried, problems = 0 }: { problems?: number; label: string; pages: typeof PLAN_PAGES | typeof CAPACITY_PAGES | typeof ADMIN_PAGES; planId?: string; title?: string | undefined; carried: ReturnType<typeof useCarried> }) {
-  const { access } = useSession(), bar = useRef<HTMLElement>(null), path = useRouterState({ select: (s) => s.location.pathname });
-  // On a phone the open page can be past the edge.
-  useEffect(() => { bar.current?.querySelector('.active')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, [path]);
+  const { access } = useSession(), bar = useOpenPageInView();
+  const setup = pages.findIndex((p) => 'startsSetup' in p), mine = pages.flatMap((p, i) => (p.may(access) ? [{ p, group: setup >= 0 && i >= setup }] : []));
   return <nav ref={bar} aria-label={label} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4 py-1.5 whitespace-nowrap">
-    {planId && <span className="mr-2 max-w-[28ch] shrink-0 truncate border-r border-line py-1 pr-4 pl-2 font-semibold">{title ?? '\u00a0'}</span>}
-    {pages.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} {...(planId && { params: { plan: planId } as never })} search={carried(p) as never} activeOptions={{ includeSearch: false }} className="rounded-[5px] px-2.5 py-1 text-quiet hover:text-ink [&.active]:bg-ground [&.active]:font-medium [&.active]:text-ink">{p.label}{p.to === '/problems' && <Count problems={problems} />}</Link>)}</nav>;
+    {planId && <PlanSwitcher planId={planId} title={title} />}
+    {mine.map(({ p, group }, i) => <Fragment key={p.to}>{group && mine[i - 1]?.group === false && <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 bg-line" />}<Link to={p.to} {...(planId && { params: { plan: planId } as never })} search={carried(p) as never} activeOptions={{ includeSearch: false }} className="rounded-[5px] px-2.5 py-1 text-quiet hover:text-ink [&.active]:bg-ground [&.active]:font-medium [&.active]:text-ink">{p.label}{p.to === '/problems' && <Count problems={problems} />}</Link></Fragment>)}</nav>;
 }
 
 /** Picks up other people's changes on whichever plan page is open, but never while someone is typing or has something open. */
@@ -94,6 +121,7 @@ function TopBar() {
   const { pathname: path, search } = useRouterState({ select: (s) => s.location });
   const carried = useCarried(path, search);
   useRememberPage(username, path, access);
+  const bar = useOpenPageInView();
   const [changing, setChanging] = useState(false);
   const notify = useNotify();
   const signOut = async () => { await api('POST', '/sign-out').catch(() => {}); queryClient.clear(); location.assign('/'); };
@@ -101,7 +129,7 @@ function TopBar() {
   return <>
     <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-6 border-b border-line bg-surface px-6 pt-2 sm:pt-0">
       <Link to="/plans" className="flex items-center gap-2 font-semibold"><img src="/falcon.svg" alt="" className="size-6" />Falcon</Link>
-      <nav aria-label="Main" className="order-last -mx-1 flex w-full items-center gap-5 overflow-x-auto px-1 whitespace-nowrap sm:order-none sm:w-auto sm:flex-1">
+      <nav ref={bar} aria-label="Main" className="order-last -mx-1 flex w-full items-center gap-5 overflow-x-auto px-1 whitespace-nowrap sm:order-none sm:w-auto sm:flex-1">
         {MAIN_PAGES.filter((p) => p.may(access)).map((p) => <Link key={p.to} to={p.to} search={carried(p) as never} activeOptions={{ includeSearch: false }} className={`${tab} ${p.to === '/admin' && admin ? 'active' : ''}`}>{p.label}{p.to === '/admin' && <Count problems={problems} />}</Link>)}
       </nav>
       <Finder planId={planId} />
@@ -148,7 +176,7 @@ function CapacityHome() {
   return <Navigate to={first?.to ?? '/plans'} replace />;
 }
 
-const root = createRootRoute({ component: Shell, notFoundComponent: () => <main className="px-6"><Empty title="This page does not exist"><Link to="/plans" className="text-slate underline">Go to plans</Link></Empty></main> });
+const root = createRootRoute({ component: Shell, notFoundComponent: () => <main className="px-6"><Empty title="This page does not exist"><Link to="/plans" className="text-slate underline">Go to the start page</Link></Empty></main> });
 /** Ignores a filter in the address that is not valid instead of failing the page. */
 const filters = <T extends z.ZodType>(schema: T) => (search: Record<string, unknown>): z.output<T> => {
   const r = schema.safeParse(search);
@@ -178,7 +206,9 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/admin', beforeLoad: () => { throw redirect({ to: '/users' }); } }),
   createRoute({ getParentRoute: () => root, path: '/history', component: WorkspaceHistory, validateSearch: filters(workspaceHistoryFilter) }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: WorkspaceSettings }),
-  createRoute({ getParentRoute: () => root, path: '/workload', component: Workload, validateSearch: filters(workloadFilter) }),
+  createRoute({ getParentRoute: () => root, path: '/capacity/workload', component: Workload, validateSearch: filters(workloadFilter) }),
+  // Where Workload was, for links people have kept.
+  createRoute({ getParentRoute: () => root, path: '/workload', beforeLoad: ({ search }) => { throw redirect({ to: '/capacity/workload', search }); } }),
   createRoute({ getParentRoute: () => root, path: '/leave', component: Leave, validateSearch: filters(leaveFilter) }),
   createRoute({ getParentRoute: () => root, path: '/kudos', component: Kudos, validateSearch: filters(kudosFilter.extend({ view: z.literal('list').optional().catch(undefined), /** Whose island, or all of them. */ island: z.union([z.uuid(), z.literal('all')]).optional().catch(undefined), /** Whose plot is open. */ person: z.uuid().optional().catch(undefined) })) }),
   createRoute({ getParentRoute: () => root, path: '/capacity', component: CapacityHome }),

@@ -51,7 +51,7 @@ export const JOURNEYS: Journey[] = [
   { id: 'staff', title: 'Fill the places', lane: 'Resource manager', stage: 3, leadsTo: ['demand', 'commit', 'free'], why: 'A plan says which roles it needs and when. You say who does the work.', steps: [
     { to: '/plans/$plan/resourcing', does: 'Set [Show] to [Open places] to see what still needs someone.' },
     { to: '/plans/$plan/resourcing', does: 'Choose [Assign] beside a role. Each name shows how much time they have free.', write: 'plan.resourcing', tip: 'Only this plan and Committed plans count towards that.' },
-    { to: '/workload', does: 'Check nobody is over 100% across all plans.', tip: 'Set [Show] to [With time free] to find people to ask.' },
+    { to: '/capacity/workload', does: 'Check nobody is over 100% across all plans.', tip: 'Set [Show] to [With time free] to find people to ask.' },
   ] },
   { id: 'commit', title: 'Commit a plan', lane: 'Plan manager', stage: 4, leadsTo: ['track'], why: 'Drafts affect nobody else. Committing a plan makes it count towards people’s time and team demand.', steps: [
     { to: '/plans/$plan/overview', does: 'Look under [Needs attention] and deal with what is there.' },
@@ -76,7 +76,7 @@ export const JOURNEYS: Journey[] = [
     { to: '/capacity/availability', does: 'Use [Try adding a plan] to see whether a draft would fit.' },
   ] },
   { id: 'move', title: 'Move someone', lane: 'Resource manager', stage: 5, why: 'For when someone changes role, has too much to do, or leaves.', steps: [
-    { to: '/workload', does: 'Set [Show] to [Over 100%] to see who has too much, and in which plans.' },
+    { to: '/capacity/workload', does: 'Set [Show] to [Over 100%] to see who has too much, and in which plans.' },
     { to: '/plans/$plan/resourcing', does: 'Open the person’s menu and choose [Transfer], or [Change dates or time].', write: 'plan.resourcing', tip: 'Their old place ends the day before the new one starts.' },
     { to: '/people', does: 'If they are leaving, set their [End date].', write: 'people.directory', tip: 'Ask a SuperAdmin to turn off their login too.' },
   ] },

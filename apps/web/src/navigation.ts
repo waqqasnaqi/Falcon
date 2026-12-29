@@ -4,7 +4,8 @@ import { canAccess, hasPermission, seesGarden, type Access } from '@falcon/share
 /* Filters that mean the same thing on several pages go along when someone moves between them. */
 const DATES = ['dates', 'from', 'to'], ROLES = ['role', 'roleType', 'grade'], UNITS = ['team', 'area', 'portfolio'], PERSON = ['type', 'location', 'country'], WORK = ['capability'];
 
-/* Every page people can go to, who may, and the filters it shares. The top bar, search and recent pages all read these lists. */
+/* Every page people can go to, who may, and the filters it shares. The top bar, search and recent pages all read these lists.
+   `startsSetup` marks where the pages for daily work end and those for setting up begin. */
 export const PLAN_PAGES = [
   { to: '/plans/$plan/overview', label: 'Overview', carries: [...DATES, 'by'], may: (a: Access) => canAccess(a, 'plan.overview') },
   { to: '/plans/$plan/project', label: 'Project plan', carries: [...DATES, 'group', 'workstream', 'status', 'team'], may: (a: Access) => canAccess(a, 'plan.project') },
@@ -12,15 +13,16 @@ export const PLAN_PAGES = [
   { to: '/plans/$plan/budget', label: 'Budget', carries: [...DATES, 'by', 'group'], may: (a: Access) => canAccess(a, 'plan.budget') && hasPermission(a, 'view-costs') },
   { to: '/plans/$plan/milestones', label: 'Milestones', carries: [...DATES, 'workstream'], may: (a: Access) => canAccess(a, 'plan.milestones') },
   { to: '/plans/$plan/resourcing', label: 'Resourcing', carries: [...DATES, 'by', 'team', ...ROLES], may: (a: Access) => canAccess(a, 'plan.resourcing') },
-  { to: '/plans/$plan/teams', label: 'Teams and rates', carries: ['team', ...ROLES], may: (a: Access) => canAccess(a, 'plan.teams') || canAccess(a, 'plan.rates') },
+  { to: '/plans/$plan/teams', label: 'Teams and rates', startsSetup: true, carries: ['team', ...ROLES], may: (a: Access) => canAccess(a, 'plan.teams') || canAccess(a, 'plan.rates') },
   { to: '/plans/$plan/history', label: 'History', carries: [], may: (a: Access) => canAccess(a, 'plan.audit') },
   { to: '/plans/$plan/settings', label: 'Settings', carries: [], may: (a: Access) => canAccess(a, 'plan.configuration') },
 ] as const;
 export const CAPACITY_PAGES = [
-  { to: '/capacity/days', label: 'Available days', carries: [...DATES, 'by', 'pi', ...UNITS, ...PERSON], may: (a: Access) => canAccess(a, 'capacity.days') },
+  { to: '/capacity/days', label: 'Team capacity', carries: [...DATES, 'by', 'pi', ...UNITS, ...PERSON], may: (a: Access) => canAccess(a, 'capacity.days') },
   { to: '/capacity/availability', label: 'Availability', carries: [...DATES, 'by', ...UNITS, ...PERSON, ...WORK], may: (a: Access) => canAccess(a, 'capacity.days') && canAccess(a, 'plan.resourcing') },
+  { to: '/capacity/workload', label: 'Workload', carries: [...DATES, 'by', 'employer', 'status', 'type', 'location'], may: (a: Access) => canAccess(a, 'people.directory') && canAccess(a, 'plan.resourcing') },
   { to: '/capacity/demand', label: 'Demand', carries: [...DATES, 'by', 'pi', ...UNITS], may: (a: Access) => canAccess(a, 'capacity.days') && canAccess(a, 'plan.project') },
-  { to: '/capacity/pis', label: 'PIs and sprints', carries: [], may: (a: Access) => canAccess(a, 'capacity.pi') },
+  { to: '/capacity/pis', label: 'PIs and sprints', startsSetup: true, carries: [], may: (a: Access) => canAccess(a, 'capacity.pi') },
   { to: '/capacity/teams', label: 'Teams', carries: ['team', ...PERSON], may: (a: Access) => canAccess(a, 'capacity.setup') },
   { to: '/capacity/settings', label: 'Settings', carries: [], may: (a: Access) => canAccess(a, 'capacity.setup') },
 ] as const;
@@ -34,7 +36,6 @@ export const ADMIN_PAGES = [
 export const MAIN_PAGES = [
   { to: '/plans', label: 'Plans', carries: [], may: (a: Access) => canAccess(a, 'plan.plans') },
   { to: '/people', label: 'People', carries: ['employer', 'status', 'team', ...PERSON, ...WORK], may: (a: Access) => canAccess(a, 'people.directory') },
-  { to: '/workload', label: 'Workload', carries: [...DATES, 'by', 'employer', 'status', 'type', 'location'], may: (a: Access) => canAccess(a, 'people.directory') && canAccess(a, 'plan.resourcing') },
   { to: '/leave', label: 'Leave', carries: [...UNITS, 'location', 'country'], may: (a: Access) => canAccess(a, 'capacity.leave') },
   { to: '/capacity', label: 'Capacity', carries: [], may: (a: Access) => CAPACITY_PAGES.some((p) => p.may(a)) },
   { to: '/kudos', label: 'Kudos', carries: [], may: seesGarden },
@@ -48,7 +49,7 @@ export interface Place { to: (typeof PLAN_PAGES | typeof CAPACITY_PAGES | typeof
 export function placeAt(path: string, access: Access): Place | undefined {
   const [, planId, name] = /^\/plans\/([^/]+)\/(\w+)$/.exec(path) ?? [];
   if (planId) { const page = PLAN_PAGES.find((p) => p.to.endsWith(`/${name}`)); return page?.may(access) ? { to: page.to, label: page.label, group: '', planId } : undefined; }
-  const inside = CAPACITY_PAGES.find((p) => p.to === path), admin = ADMIN_PAGES.find((p) => p.to === path), page = inside ?? admin ?? MAIN_PAGES.find((p) => p.to === path);
+  const inside = CAPACITY_PAGES.find((p) => p.to === path), admin = ADMIN_PAGES.find((p) => p.to === path), page = inside ?? admin ?? MAIN_PAGES.find((p) => p.to === path && p.to !== '/capacity' && p.to !== '/admin'); // Those two only lead to a page inside them.
   return page?.may(access) ? { to: page.to, label: page.label, group: inside ? 'Capacity' : admin ? 'Admin' : '' } : undefined;
 }
 

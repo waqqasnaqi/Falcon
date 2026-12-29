@@ -8,7 +8,7 @@ import { BarRow, NameCell, PeriodGrid, VIEW_BY, periodLabel } from '../component
 import { Empty, ExportButton, Failed, Loading } from '../components/ui.tsx';
 
 export function Workload() {
-  const filter = useSearch({ from: '/workload' });
+  const filter = useSearch({ from: '/capacity/workload' });
   const query = toQuery(filter);
   const view = useQuery({ queryKey: ['workload', query], queryFn: () => get<WorkloadView>(`/workload?${query}`), placeholderData: keepPreviousData });
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());

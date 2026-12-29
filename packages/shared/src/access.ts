@@ -15,7 +15,7 @@ export const PAGE_NAMES: Record<Page, string> = {
   'plan.plans': 'List of plans', 'plan.overview': 'Overview', 'plan.project': 'Project plan', 'plan.milestones': 'Milestones', 'plan.teams': 'Delivery teams',
   'plan.rates': 'Roles and rates', 'plan.resourcing': 'Resourcing', 'plan.cost': 'Cost', 'plan.budget': 'Budget', 'plan.configuration': 'Plan settings', 'plan.audit': 'History and versions',
   'people.directory': 'People directory',
-  'capacity.leave': 'Leave', 'capacity.days': 'Available days', 'capacity.pi': 'PIs and sprints', 'capacity.setup': 'Teams and capacity settings',
+  'capacity.leave': 'Leave', 'capacity.days': 'Team capacity', 'capacity.pi': 'PIs and sprints', 'capacity.setup': 'Teams and capacity settings',
 };
 
 export const PERMISSIONS = [

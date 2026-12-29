@@ -56,7 +56,7 @@ export function Capacity() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
-        <div><h1>Available days</h1>
+        <div><h1>Team capacity</h1>
           <p className="max-w-[75ch] text-quiet">{people ? <><strong className="font-semibold text-ink">{dayCount(total.available)} days</strong> from {plural(people, 'person', 'people')}, {dateRange(from, to)}. Leave takes {dayCount(total.leave)} and holidays {dayCount(total.holidays)}.</> : dateRange(from, to)}{view.data.shortened && <span className="text-warn"> {view.data.shortened}</span>}</p></div>
         <ExportButton path={`/capacity/days?${query}`} />
       </div>
@@ -66,7 +66,7 @@ export function Capacity() {
         ...countryField(view.data.countries, true),
         { key: 'min', label: 'At least (days)', type: 'number', more: true }, { key: 'max', label: 'At most (days)', type: 'number', more: true }]} /></div>
       {!rows.length ? <div className="border-t border-line bg-surface px-6"><Empty title={query ? 'Nothing matches these filters' : 'No capacity yet'}>{query ? 'Change or clear the filters to see more.' : canAccess(access, 'capacity.setup') ? <>Capacity comes from the people directory. Add people there, then <Link to="/capacity/teams" className="text-slate underline">put them in teams</Link>.</> : 'It appears here once people are in the directory.'}</Empty></div> : (
-        <PeriodGrid label="Available days by period" first="Team and person" periods={periods} stale={view.isPlaceholderData} total
+        <PeriodGrid label="Team capacity by period" first="Team and person" periods={periods} stale={view.isPlaceholderData} total
           foot={<tr>{[<th key="t" scope="row" className="sticky bottom-0 left-0 z-20 border-t border-line bg-surface py-2 pl-6 text-left font-semibold">Total</th>, ...available.map((v, i) => <td key={i} className="sticky bottom-0 z-10 border-t border-l border-line bg-surface px-2 text-right font-semibold">{dayCount(v)}</td>), <td key="all" className="sticky bottom-0 z-10 border-t border-l border-line bg-surface px-2 text-right font-semibold">{dayCount(total.available)}</td>]}</tr>}>
           <ChartRow periods={periods} available={available} lost={lost} />
           {rows.map((r) => show(r, 0, []))}

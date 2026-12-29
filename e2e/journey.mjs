@@ -288,6 +288,7 @@ try {
     // A second plan may use the same person, but only after confirming.
     await rana.goto(`${URL_}/workload?plans=all&from=2027-04-01&to=2027-06-30`);
     await rana.getByRole('button', { name: /Sam Lee.*2 assignments/ }).click();
+    assert.equal(new URL(rana.url()).pathname, '/capacity/workload', 'the old address still works');
     await rana.getByRole('link', { name: 'Payments 2027' }).first().waitFor();
     await accessible(rana, 'workload');
     assert.deepEqual(rana.problems, []);
@@ -296,7 +297,7 @@ try {
     const cara = await signIn('cara', {}, 'Leave');
     const dialog = cara.getByRole('dialog'), send = (name) => dialog.getByRole('button', { name, exact: true }).click();
     await cara.getByRole('link', { name: 'Capacity' }).click();
-    await cara.getByRole('heading', { name: 'Available days' }).waitFor();
+    await cara.getByRole('heading', { name: 'Team capacity' }).waitFor();
     await cara.getByRole('link', { name: 'Settings' }).click();
     await press(cara, 'Add holidays');
     await fill(cara, { Holidays: '5 Apr 2027, Spring holiday\n5/4/2027, Unclear' });
@@ -545,6 +546,13 @@ try {
     await press(maya, 'Duplicate plan');
     await maya.getByRole('link', { name: 'Payments 2027 copy', exact: true }).waitFor();
     // The copy holds the same people, so committing it as well would double-book them.
+    // From one plan to the same page of another, and back to the list.
+    await maya.goto(projectUrl.replace(/\/project.*/, '/resourcing?by=quarter'));
+    await maya.getByRole('button', { name: /^Payments 2027 ?, switch plan/ }).click(); await accessible(maya, 'switch-plan');
+    await maya.getByRole('menuitem', { name: 'Payments 2027 copy' }).click();
+    const other = maya.getByRole('button', { name: /^Payments 2027 copy ?, switch plan/ }); await other.waitFor();
+    assert.match(maya.url(), /\/plans\/[^/]+\/resourcing$/); assert.notEqual(maya.url().split('/')[4], projectUrl.split('/')[4]);
+    await other.click(); await maya.getByRole('menuitem', { name: 'All plans' }).click();
     await menu('Payments 2027 copy', 'Commit');
     await press(maya, 'Commit plan');
     await maya.getByText(/Sam Lee to 200%/).waitFor();

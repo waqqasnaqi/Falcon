@@ -108,7 +108,7 @@ export async function rangeOf(tx: Tx, f: Pick<CapacityFilter, 'by' | 'pi' | 'fro
 export const columnOf = (periods: PeriodView[]) => { const ranges = periods.map((p) => [toDay(p.from), toDay(p.to)] as const); let i = 0; return (day: number) => { if (i >= ranges.length || day < ranges[i]![0]) i = 0; while (i < ranges.length && day > ranges[i]![1]) i++; return i < ranges.length && day >= ranges[i]![0] ? i : -1; }; };
 export const matches = (p: PersonDetails, f: Pick<CapacityFilter, 'q' | 'country' | 'type' | 'location'>, directory: boolean) => includes(p.name, f.q) && fromCountry(p, f) && (!directory || ((!f.type || f.type.includes(p.typeId)) && (!f.location || f.location.includes(p.location))));
 
-// Available days ----------------------------------------------------------------
+// Team capacity -----------------------------------------------------------------
 export const capacityView = (db: Db, filter: CapacityFilter, today: string, directory: boolean): Promise<CapacityView> => snapshot(db, async (tx) => {
   const { units, settings, everyone: all, view } = await rangeOf(tx, filter, today);
   const shown = all.filter(({ person }) => matches(person, filter, directory));
