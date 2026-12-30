@@ -317,7 +317,7 @@ export const availabilityFilter = z.object({
   /** An uncommitted plan to try. */ plan: z.uuid().optional(), /** Only people and places in these plans. */ only: ids,
 });
 /** A row of the page, such as `area:<id>/capability:none`. */
-export const availabilityQuestion = availabilityFilter.extend({ from: isoDate, to: isoDate, row: z.string().regex(/^(capability|area|team):([0-9a-f-]{36}|none)(\/(capability|team):([0-9a-f-]{36}|none))?$/).optional() });
+export const availabilityQuestion = availabilityFilter.extend({ from: isoDate, to: isoDate, /** All the dates on the page. They decide who is in the chosen plans. */ shownFrom: isoDate.optional(), shownTo: isoDate.optional(), row: z.string().regex(/^(capability|area|team):([0-9a-f-]{36}|none)(\/(capability|team):([0-9a-f-]{36}|none))?$/).optional() });
 export const organisationFilter = z.object({ q: search, team: idsOrNone, type: ids, location: words(), country: idsOrNone });
 export type LeaveFilter = z.infer<typeof leaveFilter>;
 export type CapacityFilter = z.infer<typeof capacityFilter>;

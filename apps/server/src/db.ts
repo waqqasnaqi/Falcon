@@ -60,4 +60,4 @@ export type Db = Kysely<Schema>;
 export type Tx = Transaction<Schema>;
 
 /** There is one connection, and Kysely gives it to one transaction at a time. Saves therefore never overlap, and need no locks. */
-export const connect = (file: string, migrations: string): Db => new Kysely<Schema>({ dialect: new SqliteDialect({ database: async () => openDatabase(file, migrations) }) });
+export const connect = (file: string, migrations: string, copies?: string): Db => new Kysely<Schema>({ dialect: new SqliteDialect({ database: async () => openDatabase(file, migrations, copies) }) });

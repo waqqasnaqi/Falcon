@@ -51,7 +51,7 @@ async function periodsOf(tx: Tx, f: AvailabilityFilter, today: string, planWeeke
 type Booked = Span & { of: Assignment };
 
 /** Everything the page needs, before it is put into rows. */
-async function gather(tx: Tx, filter: AvailabilityFilter, today: string, directory: boolean) {
+async function gather(tx: Tx, filter: AvailabilityFilter, today: string, directory: boolean, shown?: { from: string | undefined; to: string | undefined }) {
   const plans = await countedPlans(tx, filter.plan), counted = [...plans.keys()].filter((id) => !filter.only || filter.only.includes(id));
   const [catalogues, calendars] = [new Map<string, Awaited<ReturnType<typeof getCatalogue>>>(), new Map<string, Awaited<ReturnType<typeof getPlanCalendar>>>()];
   for (const id of plans.keys()) { catalogues.set(id, await getCatalogue(tx, id)); calendars.set(id, await getPlanCalendar(tx, id)); }
@@ -60,6 +60,7 @@ async function gather(tx: Tx, filter: AvailabilityFilter, today: string, directo
   const comingUntil = lookAhead(filter, to, today), everyone = from > to ? [] : await getCapacity(tx, from, comingUntil);
   const [first, last] = [toDay(from), toDay(to)], scope = scopeOf(units, filter), unitNames = new Map(units.map((u) => [u.id, u.name]));
   const capabilities = await getCapabilities(tx), capabilityNames = new Map(capabilities.map((c) => [c.id, c.name]));
+  const [shownFirst, shownLast] = [toDay(shown?.from ?? from), toDay(shown?.to ?? to)];
   const wanted = (s: Spot) => (!scope || (!!s.teamId && scope.has(s.teamId))) && (!filter.capability || filter.capability.includes(s.capabilityId ?? 'none'));
 
   const directoryPeople = await getPeople(tx), people = new Map(directoryPeople.map((p) => [p.id, p]));
@@ -77,7 +78,7 @@ async function gather(tx: Tx, filter: AvailabilityFilter, today: string, directo
       if (r.day < toDay(today) || (filter.only && !r.ending.some((b) => filter.only!.includes(b.of.planId))) || !teams.some((t) => wanted({ teamId: t.teamId, capabilityId: person.capabilityId }))) continue;
       coming.push({ personId: person.id, name: person.name, capability: capabilityNames.get(person.capabilityId ?? '') ?? '', teams: teamsInWords(teams, unitNames), date: toIso(r.day), share: round(r.free), ending: r.ending.map((b) => inWords(b.of)), next: r.next && inWords(r.next.of) });
     }
-    if (filter.only && !during.some((b) => filter.only!.includes(b.of.planId))) continue;
+    if (filter.only && !booked.some((b) => b.from <= shownLast && b.to >= shownFirst && b.from <= b.to && filter.only!.includes(b.of.planId))) continue;
     const mine = new Map<string | null, AvailabilityFigures[]>(), column = columnOf(periods), use = useOfDays(days, booked), { capabilityId } = person;
     days.forEach((d, n) => {
       const i = column(d.day);
@@ -155,8 +156,8 @@ export const availabilityView = (db: Db, filter: AvailabilityFilter, today: stri
   };
 });
 /** The people and places behind one figure. */
-export const explainAvailability = (db: Db, { row, ...filter }: AvailabilityQuestion, today: string, directory: boolean): Promise<AvailabilityAnswer> => snapshot(db, async (tx) => {
-  const g = await gather(tx, { ...filter, by: undefined }, today, directory), area = areaOf(g.units), parts = row?.split('/') ?? [];
+export const explainAvailability = (db: Db, { row, shownFrom, shownTo, ...filter }: AvailabilityQuestion, today: string, directory: boolean): Promise<AvailabilityAnswer> => snapshot(db, async (tx) => {
+  const g = await gather(tx, { ...filter, by: undefined }, today, directory, { from: shownFrom, to: shownTo }), area = areaOf(g.units), parts = row?.split('/') ?? [];
   const inRow = (s: Spot) => parts.every((p) => partOf(p.split(':')[0] as Split, area)(s) === p);
   const [members, gaps] = [g.members.filter(inRow), g.gaps.filter(inRow)];
   return {

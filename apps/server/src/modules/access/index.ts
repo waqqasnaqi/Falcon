@@ -43,7 +43,7 @@ export async function signIn(db: Db, username: string, password: string): Promis
     const wait = throttle?.locked_until ? Math.ceil((throttle.locked_until.getTime() - Date.now()) / 1000) : 0;
     if (wait > 0) return { wait };
     const failures = (throttle?.failures ?? 0) + 1;
-    const locked_until = failures >= 5 ? new Date(Date.now() + Math.min(900, 30 * 2 ** Math.min(failures - 5, 10)) * 1000) : null;
+    const locked_until = failures >= 5 ? new Date(Date.now() + Math.min(900, 30 * 2 ** Math.min(failures - 5, 10)) * 1000) : new Date();
     await tx.insertInto('sign_in_throttle').values({ username: key, failures, locked_until }).onConflict((c) => c.column('username').doUpdateSet({ failures, locked_until })).execute();
     return { user: await tx.selectFrom('user_account').select(['id', 'password_hash', 'active']).where(sql`fold(username)`, '=', key).executeTakeFirst() };
   });
@@ -59,6 +59,8 @@ export async function signIn(db: Db, username: string, password: string): Promis
   await db.transaction().execute(async (tx) => {
     await tx.deleteFrom('sign_in_throttle').where('username', '=', key).execute();
     await tx.deleteFrom('session').where('expires_at', '<', new Date()).execute();
+    // Most of these are names that do not exist, which nobody will ever sign in with.
+    await tx.deleteFrom('sign_in_throttle').where((e) => e.or([e('locked_until', 'is', null), e('locked_until', '<', new Date(Date.now() - 86_400_000))])).execute();
     await tx.insertInto('session').values({ token_hash: tokenHash(token), user_id: user.id, expires_at: expires }).execute();
     await tx.updateTable('user_account').set({ last_sign_in: new Date() }).where('id', '=', user.id).execute();
   });

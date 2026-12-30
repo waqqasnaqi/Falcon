@@ -1,20 +1,16 @@
 // One-off: gives the "User 01…" people made by import-legacy.mjs their real names and emails, and creates a login for each.
-// Usage: node scripts/map-legacy-users.mjs <backup.zip> <users.xlsx> <falcon url> <admin username> <admin password> [--apply]
-// The spreadsheet needs the columns Name, Username, Password, User ID. Without --apply it only prints what it would do.
+// Usage: npx tsx scripts/map-legacy-users.mjs <backup.zip> <users.xlsx> <falcon url> <admin username> <admin password> [--apply]
+// The spreadsheet needs the columns Name, Username and User ID. Without --apply it only prints what it would do.
 // A login's password is its username (the email), as asked, so everyone should change it after the first sign-in.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { readFileSync } from 'node:fs';
+import { readExcel } from '../apps/server/src/excel.ts';
+import { legacyBackup } from './legacy-backup.mjs';
 
 const [zip, xlsx, url, adminName, adminPassword, flag] = process.argv.slice(2);
-if (!adminPassword) { console.error('Usage: node scripts/map-legacy-users.mjs <backup.zip> <users.xlsx> <url> <username> <password> [--apply]'); process.exit(2); }
+if (!adminPassword) { console.error('Usage: npx tsx scripts/map-legacy-users.mjs <backup.zip> <users.xlsx> <url> <username> <password> [--apply]'); process.exit(2); }
 const apply = flag === '--apply';
 
-const out = mkdtempSync(join(tmpdir(), 'falcon-legacy-'));
-execFileSync('tar', ['-xf', zip, '-C', out]);
-const read = (prefix) => JSON.parse(readFileSync(join(out, readdirSync(out).find((f) => f.startsWith(prefix))), 'utf8'));
+const read = legacyBackup(zip);
 const profiles = read('team-capacity-').data.profiles, plans = Object.values(read('plan-').plans);
 
 // Reproduces the order in which import-legacy.mjs numbered its placeholders.
@@ -24,14 +20,11 @@ const placeholder = new Map();
 let n = 0;
 for (const p of profiles) if (!known.has(p.userId)) placeholder.set(p.userId, `User ${String(++n).padStart(2, '0')}`);
 
-const zipped = unzipSync(new Uint8Array(readFileSync(xlsx)));
-const strings = [...strFromU8(zipped['xl/sharedStrings.xml']).matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join(''));
-const unescape = (s) => s.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'");
-const rows = [...strFromU8(zipped['xl/worksheets/sheet1.xml']).matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map((r) => [...r[1].matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map((c) => {
-  const v = /<v>([\s\S]*?)<\/v>/.exec(c[2] ?? '')?.[1];
-  return unescape(/t="s"/.test(c[1]) ? strings[+v] : (v ?? /<t[^>]*>([\s\S]*?)<\/t>/.exec(c[2] ?? '')?.[1] ?? ''));
-}));
-const people = rows.slice(1).filter((r) => r[3]).map(([name, username, , userId]) => ({ name: name.trim(), username: username.trim(), userId: userId.trim() }));
+const [header, ...rows] = [...readExcel(new Uint8Array(readFileSync(xlsx))).values()][0];
+const cell = (row, title) => { const i = header.findIndex((h) => h?.trim().toLowerCase() === title.toLowerCase()); if (i < 0) throw new Error(`The spreadsheet has no column called ${title}`); return (row[i] ?? '').trim(); };
+const people = rows.map((r, i) => ({ row: i + 2, name: cell(r, 'Name'), username: cell(r, 'Username'), userId: cell(r, 'User ID') })).filter((p) => p.name || p.username || p.userId);
+const incomplete = people.filter((p) => !p.name || !p.username || !p.userId);
+if (incomplete.length) throw new Error(`Name, Username and User ID are needed for everyone. Something is missing in row ${incomplete.map((p) => p.row).join(', ')}.`);
 const tidy = (name) => (name === name.toUpperCase() ? name.toLowerCase().replaceAll(/(^|[\s'-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : name);
 
 let cookie = '';

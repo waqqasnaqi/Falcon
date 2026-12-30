@@ -1,11 +1,11 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { copyFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { mkdtemp, open, stat } from 'node:fs/promises';
 import { connect as openSocket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { sql } from 'kysely';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Copies } from '../src/copies.ts';
 import { connect } from '../src/db.ts';
 import { MIGRATIONS, PASSWORD } from './helpers.ts';
@@ -125,6 +125,14 @@ it('keeps recent copies and one per day, and clears out the rest', async () => {
   await db.destroy();
 });
 
+it('keeps a good copy when an old one cannot be deleted', async () => {
+  const folder = await mkdtemp(`${tmpdir()}/falcon-copies-`);
+  for (let i = 10; i < 22; i++) mkdirSync(`${folder}/falcon-2020-01-${i}T00-00-00-000-daily.db`); // A folder is not deleted either.
+  const db = connect(':memory:', MIGRATIONS), copies = new Copies(db, folder), said = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(existsSync(await copies.save('before-restore'))).toBe(true);
+  expect(said).toHaveBeenCalled();
+  said.mockRestore(); await db.destroy();
+});
 it('upgrades holidays saved before countries, losing none', async () => {
   const folder = await mkdtemp(`${tmpdir()}/falcon-upgrade-`), before = await mkdtemp(`${tmpdir()}/falcon-before-`);
   for (const f of ['001_start.sql', '002_leave_and_capacity.sql']) copyFileSync(`${MIGRATIONS}/${f}`, `${before}/${f}`);
@@ -146,10 +154,11 @@ it('upgrades data saved before leave and capacity, keeping a copy of how it was'
   await sql`insert into plan (name, currency, start_date, end_date) values ('Payments', 'AED', '2027-01-01', '2027-12-31')`.execute(old);
   await sql`insert into delivery_team (plan_id, name) select id, 'Squad' from plan where name = 'Payments'`.execute(old);
   await old.destroy();
-  const now = connect(`${folder}/falcon.db`, MIGRATIONS);
+  const now = connect(`${folder}/falcon.db`, MIGRATIONS, `${folder}/elsewhere`);
   expect(await now.selectFrom('person').select(['name', 'in_capacity']).execute()).toEqual([{ name: 'Lina', in_capacity: true }]);
   expect(await now.selectFrom('delivery_team').select(['name', 'organisation_team_id']).execute()).toEqual([{ name: 'Squad', organisation_team_id: null }]);
   expect(await now.selectFrom('leave_type').select('name').execute()).toHaveLength(4);
   await now.destroy();
-  expect(readdirSync(folder, { recursive: true }).filter((f) => String(f).endsWith('.db')).length).toBeGreaterThan(1);
+  expect(readdirSync(`${folder}/elsewhere`)).toEqual([expect.stringMatching(/-before-upgrade\.db$/)]);
+  expect(existsSync(`${folder}/copies`)).toBe(false);
 });

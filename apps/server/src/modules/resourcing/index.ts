@@ -53,7 +53,8 @@ async function askIfOverloaded(tx: Tx, planId: string, personIds: string[], conf
   if (found.length) throw new AppError(409, { code: 'over-allocated', message: found.length === 1 ? `This takes ${inWords(found[0]!)}.` : `This takes ${found.length} people above 100%:\n${found.map(inWords).join('\n')}` });
 }
 
-/** Everyone must have a place, inside the plan's dates, and no role may hold more people than the team has places. */
+/** Everyone must have a place, inside the plan's dates, and no role may hold more people than the team has places.
+ * Only the places a change touches are counted. One can be too full already, because someone came back, and that must not stop others from being put right. */
 async function mustFit(tx: Tx, planId: string, { entries, confirmed }: Saving): Promise<void> {
   const touched = (record: string) => entries.some((e) => e.record === record);
   if (!['plan', 'version', 'delivery team', RECORD].some(touched)) return;
@@ -66,7 +67,10 @@ async function mustFit(tx: Tx, planId: string, { entries, confirmed }: Saving): 
   if (touched('delivery team') || touched(RECORD)) {
     const { teams } = await getCatalogue(tx, planId);
     const people = new Map((await getPeople(tx)).map((p) => [p.id, p]));
+    // A restored backup names no records, so everything in it is checked. Someone who was removed is no longer among the rows.
+    const changed = new Set(entries.filter((e) => e.record === RECORD || (e.record === 'delivery team' && (e.action !== 'change' || e.changes?.roles))).map((e) => e.recordId));
     for (const [place, held] of Map.groupBy(rows, (a) => `${a.teamId} ${a.roleId}`)) {
+      if (!changed.has(null) && !changed.has(held[0]!.teamId) && !held.some((a) => changed.has(a.id))) continue;
       const team = teams.find((t) => place.startsWith(t.id));
       const role = team?.roles.find((r) => place.endsWith(r.roleId));
       if (!team) throw invalid('This team has people assigned to it. Remove them in Resourcing first.');

@@ -352,6 +352,13 @@ try {
     await send('Close');
     await cara.getByRole('button', { name: 'Sam Lee, Sprint 1: 8.2 days, changed for this sprint' }).waitFor();
     await accessible(cara, 'capacity');
+    // A filter that hides people from the page hides them from the working too.
+    await cara.getByRole('combobox', { name: /^Show/ }).selectOption({ label: 'Changed for a sprint' });
+    await cara.getByRole('button', { name: 'Cards, Sprint 1: 8.2 days' }).click();
+    await dialog.getByRole('columnheader', { name: 'Person' }).waitFor();
+    assert.deepEqual(await dialog.locator('tbody tr td:first-child').allTextContents(), ['Sam Lee']);
+    assert.equal(await dialog.locator('tfoot td').last().textContent(), '8.2');
+    await send('Close');
 
     // The plan manager links the delivery team, and the shortage appears.
     await maya.goto(projectUrl.replace(/\/project.*/, '/teams'));

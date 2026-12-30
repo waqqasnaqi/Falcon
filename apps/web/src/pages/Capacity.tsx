@@ -97,6 +97,8 @@ function ChartRow({ periods, available, lost }: { periods: PeriodView[]; availab
   );
 }
 
+/** Everyone counted in a row. */
+const idsIn = (r: CapacityRow): string[] => (r.kind === 'person' ? [r.id!] : r.children.flatMap(idsIn));
 /** How a figure was reached, and for a person in a sprint, the place to change it. */
 function Explain({ row, path, period, filter, onClose }: Cell & { filter: CapacityFilter; onClose: () => void }) {
   const access = useAccess();
@@ -107,14 +109,16 @@ function Explain({ row, path, period, filter, onClose }: Cell & { filter: Capaci
   const question = toQuery({ ...filter, by: undefined, pi: undefined, from: period.from, to: period.to, unit, person: chosen?.id });
   const answer = useQuery({ queryKey: ['capacity-explain', question], queryFn: () => get<CapacityAnswer>(`/capacity/explain?${question}`) });
   const person = chosen && answer.data?.people[0];
+  // Some filters look at all the dates shown, such as who has leave, so the row decides who belongs and not this one period.
+  const counted = new Set(idsIn(row)), people = answer.data?.people.filter((p) => counted.has(p.id)) ?? [];
   const canChange = !!period.sprint && canAccess(access, 'capacity.pi', 'write') && hasPermission(access, 'override-capacity');
   const now = answer.data?.override;
   return (
     <Dialog side title={chosen?.name ?? row.name} description={`${[...path.slice(-1), periodLabel(period)].join(', ')}, ${dateRange(period.from, period.to)}`} onClose={onClose}>
       {answer.isPending ? <Loading /> : answer.error ? <Failed error={answer.error} retry={answer.refetch} /> : !chosen ? (
         <table className="table"><thead><tr><th>Person</th><th className="num">Working days</th><th className="num">Holidays</th><th className="num">Leave</th><th className="num">Available</th></tr></thead>
-          <tbody>{answer.data.people.map((p) => <tr key={p.id}><td><button type="button" className="text-left text-slate underline underline-offset-3" onClick={() => setChosen(p)}>{p.name}</button></td><td className="num">{p.working}</td><td className="num">{p.holidays}</td><td className="num">{p.leave}</td><td className="num font-medium">{dayCount(p.available, 2)}</td></tr>)}</tbody>
-          <tfoot><tr className="font-semibold"><td>Total</td><td /><td /><td /><td className="num">{dayCount(answer.data.people.reduce((n, p) => n + p.available, 0), 2)}</td></tr></tfoot></table>
+          <tbody>{people.map((p) => <tr key={p.id}><td><button type="button" className="text-left text-slate underline underline-offset-3" onClick={() => setChosen(p)}>{p.name}</button></td><td className="num">{p.working}</td><td className="num">{p.holidays}</td><td className="num">{p.leave}</td><td className="num font-medium">{dayCount(p.available, 2)}</td></tr>)}</tbody>
+          <tfoot><tr className="font-semibold"><td>Total</td><td /><td /><td /><td className="num">{dayCount(people.reduce((n, p) => n + p.available, 0), 2)}</td></tr></tfoot></table>
       ) : <div className="grid gap-7">
         {row.kind !== 'person' && <button type="button" className="justify-self-start text-slate underline underline-offset-3" onClick={() => setChosen(undefined)}>Back to {row.name}</button>}
         {!person && <p className="text-quiet">Not working here in this period.</p>}

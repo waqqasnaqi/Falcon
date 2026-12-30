@@ -50,7 +50,7 @@ export class Copies {
     return path;
   }
 
-  /** Keeps the newest ten, the last one of each day for 30 days, and those made before a restore or upgrade for 90. */
+  /** Keeps the newest ten, the last one of each day for 30 days, and those made before a restore or upgrade for 90. An old copy that cannot be deleted is left for next time, because the new one is safe. */
   #prune(): void {
     const now = Date.now();
     const days = new Set<string>();
@@ -59,7 +59,7 @@ export class Copies {
       const day = c.at.slice(0, 10);
       const keep = i < 10 || (c.reason.startsWith('before') ? age < 90 * DAY : age < 30 * DAY && !days.has(day));
       if (!c.reason.startsWith('before')) days.add(day);
-      if (!keep) rmSync(resolve(this.folder, c.name), { force: true });
+      if (!keep) try { rmSync(resolve(this.folder, c.name), { force: true }); } catch (error) { console.error(`An old safety copy could not be deleted: ${(error as Error).message}`); }
     });
   }
 

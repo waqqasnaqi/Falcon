@@ -35,6 +35,12 @@ describe('setup and sign-in', () => {
     expect((await s.anonymous('POST', '/api/sign-in', { username: 'slow', password: PASSWORD })).status).toBe(200);
     expect(await s.db.selectFrom('sign_in_throttle').selectAll().where('username', '=', 'slow').execute()).toEqual([]);
   });
+  it('forgets failed sign-ins after a day, most of which are for names that do not exist', async () => {
+    for (const username of ['ghost', 'recent']) await s.anonymous('POST', '/api/sign-in', { username, password: 'wrong' });
+    await s.db.updateTable('sign_in_throttle').set({ locked_until: new Date(Date.now() - 90_000_000) }).where('username', '=', 'ghost').execute();
+    await s.as('slow');
+    expect((await s.db.selectFrom('sign_in_throttle').select('username').where('username', 'in', ['ghost', 'recent']).execute())).toEqual([{ username: 'recent' }]);
+  });
   it('changing a password ends other sessions and retires the old password', async () => {
     await s.admin('POST', '/api/users', { username: 'changer', password: PASSWORD });
     const [here, elsewhere] = [await s.as('changer'), await s.as('changer')];

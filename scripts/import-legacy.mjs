@@ -2,28 +2,17 @@
 // Usage: node --disable-warning=ExperimentalWarning scripts/import-legacy.mjs <backup.zip | folder> [dataFolder]
 // Stop Falcon first. A safety copy is made, and everything is imported in one transaction or not at all.
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { legacyBackup } from './legacy-backup.mjs';
 
 const [source, dataArg] = process.argv.slice(2);
 if (!source) { console.error('Usage: node --disable-warning=ExperimentalWarning scripts/import-legacy.mjs <backup.zip | folder> [dataFolder]'); process.exit(2); }
 const root = resolve(import.meta.dirname, '..');
 const dataDir = resolve(dataArg ?? join(root, 'data'));
 
-let folder = resolve(source);
-if (statSync(folder).isFile()) {
-  const out = mkdtempSync(join(tmpdir(), 'falcon-legacy-'));
-  execFileSync('tar', ['-xf', folder, '-C', out]);
-  folder = out;
-}
-const find = (prefix) => {
-  const file = readdirSync(folder).find((f) => f.startsWith(prefix) && f.endsWith('.json'));
-  if (!file) throw new Error(`No ${prefix}*.json in ${folder}`);
-  return JSON.parse(readFileSync(join(folder, file), 'utf8'));
-};
+const find = legacyBackup(source);
 const planFile = find('plan-'), capacity = find('team-capacity-').data, kudosFile = find('kudos-').data;
 
 const db = new DatabaseSync(join(dataDir, 'falcon.db'), { timeout: 5000 });
@@ -129,6 +118,10 @@ try {
     run('insert into leave (person_id, type_id, start_date, end_date, start_half, end_half, note) values (?, ?, ?, ?, ?, ?, ?)', personOf.get(l.userId), leaveType.get(l.leaveTypeId), l.startDate, l.endDate, l.halfDayStart ? 1 : 0, l.halfDayEnd ? 1 : 0, (l.note ?? '').slice(0, 200));
     bump('leave records');
   }
+  // Falcon refuses to restore a backup that holds overlapping leave, so it must not get in here.
+  const [starts, ends] = [(l) => `julianday(${l}.start_date) * 2 + ${l}.start_half`, (l) => `julianday(${l}.end_date) * 2 + 1 - ${l}.end_half`]; // Counted in half days: a morning and an afternoon do not overlap.
+  const clashes = all(`select distinct p.name, max(a.start_date, b.start_date) as start_date from leave a join leave b on b.person_id = a.person_id and a.rowid < b.rowid and ${starts('a')} <= ${ends('b')} and ${starts('b')} <= ${ends('a')} join person p on p.id = a.person_id order by 1, 2`);
+  if (clashes.length) throw new Error(`Some leave overlaps. Correct it in the old Falcon, then export again:\n${clashes.map((c) => `${c.name}, from ${c.start_date}`).join('\n')}`);
   for (const h of capacity.publicHolidays) { if (run('insert or ignore into holiday (country_id, date, name) values (null, ?, ?)', h.date, h.name).changes) bump('public holidays'); }
 
   const s = capacity.settings;

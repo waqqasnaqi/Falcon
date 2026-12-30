@@ -108,6 +108,10 @@ it('shows overbooked people apart, without hiding who is free', async () => {
   const only = await see(`only=${other.plan}`);
   expect([only.people, only.counted, ...figures(only.total).slice(0, 4)]).toEqual([1, 1, 22, 22, 0, 6.6]);
   expect(only.places.every((p: any) => p.plan === 'Second')).toBe(true);
+  // Someone booked only in April is shown for March too, and the working names them.
+  const spring = `from=2027-03-01&to=2027-04-30&only=${other.plan}`, page = await ok(resource('GET', `/api/capacity/availability?${spring}`));
+  const march = await ok(resource('GET', `/api/capacity/availability/explain?from=2027-03-01&to=2027-03-31&shownFrom=2027-03-01&shownTo=2027-04-30&only=${other.plan}`));
+  expect([march.people.map((x: any) => x.name), figures(march.total)]).toEqual([['Nadia'], figures(page.figures[0])]);
   await ok(planner('POST', `/api/plans/${other.plan}/committed`, { committed: false }));
 });
 

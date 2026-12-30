@@ -57,6 +57,22 @@ it('never fills more places than the team has', async () => {
   expect((await manager('DELETE', `/api/plans/${p.plan}/teams/${p.team}`)).body.message).toMatch(/people assigned/);
   expect((await manager('PATCH', `/api/plans/${p.plan}`, { changes: { endDate: { from: '2027-12-31', to: '2027-05-15' } } })).body.message).toMatch(/leave 1 person assignment outside/);
 });
+it('lets places that are too full be put right one at a time', async () => {
+  const p = await referencePlan(manager), role = { roleId: p.tester, quantity: 1 };
+  const second = (await ok(manager('POST', `/api/plans/${p.plan}/teams`, { name: 'Second', roles: [role] }))).id as string;
+  const [a, b] = [await person(), await person()], all = { roleId: p.tester, startDate: '2027-01-01', endDate: '2027-12-31', confirmed: true }, ids: string[] = [];
+  for (const [who, teamId] of [[a, p.team], [b, second]] as const) {
+    ids.push((await ok(assign(p, who.id, { ...all, teamId }))).id);
+    await ok(resource('PATCH', `/api/people/${who.id}`, { changes: { endDate: { from: null, to: '2027-03-31' } } }));
+    await ok(assign(p, (await person()).id, { ...all, teamId, startDate: '2027-04-01' }));
+    await ok(resource('PATCH', `/api/people/${who.id}`, { changes: { endDate: { from: '2027-03-31', to: null } } })); // They came back, and someone has their place.
+  }
+  expect((await assign(p, (await person()).id, { ...all, teamId: second })).body.message).toMatch(/Second has 1 place for Tester/);
+  await ok(assign(p, (await person()).id)); // Another role in a team that is too full.
+  await ok(manager('PATCH', `/api/plans/${p.plan}/teams/${second}`, { changes: { name: { from: 'Second', to: 'Crew' } } }));
+  await ok(resource('DELETE', `/api/plans/${p.plan}/resourcing/${ids[0]}`));
+  await ok(manager('PATCH', `/api/plans/${p.plan}/teams/${second}`, { changes: { roles: { from: [role], to: [{ ...role, quantity: 2 }] } } }));
+});
 it('counts this plan and Committed plans towards 100%, and asks before going over', async () => {
   const [p, q] = [await referencePlan(manager), await referencePlan(manager)];
   const a = await person();

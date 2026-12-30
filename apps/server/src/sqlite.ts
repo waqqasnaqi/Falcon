@@ -42,12 +42,12 @@ function open(file: string): DatabaseSync {
 }
 
 /** Applies new SQL files in order, all or nothing. An existing file is copied first. */
-export function migrate(db: DatabaseSync, file: string, dir: string): string[] {
+export function migrate(db: DatabaseSync, file: string, dir: string, copies = resolve(dirname(file), 'copies')): string[] {
   db.exec("create table if not exists schema_migration (name text primary key not null, applied_at timestamp not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))");
   const done = new Set(db.prepare('select name from schema_migration').all().map((r) => r.name));
   const waiting = readdirSync(dir).filter((f) => f.endsWith('.sql') && !done.has(f)).sort();
   if (!waiting.length) return [];
-  if (done.size && file !== ':memory:') db.prepare('vacuum into ?').run(copyPath(resolve(dirname(file), 'copies'), 'before-upgrade'));
+  if (done.size && file !== ':memory:') db.prepare('vacuum into ?').run(copyPath(copies, 'before-upgrade'));
   db.exec('begin immediate');
   try {
     for (const name of waiting) {
@@ -63,9 +63,9 @@ export function migrate(db: DatabaseSync, file: string, dir: string): string[] {
 }
 
 /** Node's built-in SQLite, in the shape Kysely expects. */
-export function openDatabase(file: string, migrations: string): SqliteDatabase {
+export function openDatabase(file: string, migrations: string, copies?: string): SqliteDatabase {
   const db = open(file);
-  migrate(db, file, migrations);
+  migrate(db, file, migrations, copies);
   const prepared = new Map<string, SqliteStatement>();
   return {
     get inTransaction() { return db.isTransaction; },

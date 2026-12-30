@@ -96,7 +96,7 @@ export function Availability() {
             {rows.map((r) => show(r))}
           </PeriodGrid>)}
       </div>
-      {asked && <Behind asked={asked} filter={filter} onClose={() => setAsked(undefined)} />}
+      {asked && <Behind asked={asked} shown={{ from, to }} filter={filter} onClose={() => setAsked(undefined)} />}
     </main>
   );
 }
@@ -119,8 +119,8 @@ const PlacesTable = ({ list }: { list: UnfilledPlace[] }) =>
     <tbody>{list.map((x) => <tr key={`${x.planId} ${x.team} ${x.role} ${x.grade}`}><td className="font-medium"><Resourcing plan={x} /></td><td>{x.role}, grade {x.grade}<span className="block text-[13px] text-quiet">{x.team}{x.organisationTeam && x.organisationTeam !== x.team && ` for ${x.organisationTeam}`}</span></td><td>{x.capability || <span className="text-quiet">Not set</span>}</td><td className="whitespace-nowrap">{dateRange(x.from, x.to)}</td><td className="num">{dayCount(x.places, 2)}</td><td className="num font-medium">{dayCount(x.days)}</td></tr>)}</tbody></TableBox>;
 
 /** The people and open places behind a figure. */
-function Behind({ asked: { row, title, from, to, when }, filter, onClose }: { asked: Asked; filter: AvailabilityFilter; onClose: () => void }) {
-  const question = toQuery({ ...filter, by: undefined, dates: undefined, split: undefined, view: undefined, from, to, row: row?.key });
+function Behind({ asked: { row, title, from, to, when }, shown, filter, onClose }: { asked: Asked; shown: { from: string; to: string }; filter: AvailabilityFilter; onClose: () => void }) {
+  const question = toQuery({ ...filter, by: undefined, dates: undefined, split: undefined, view: undefined, from, to, shownFrom: shown.from, shownTo: shown.to, row: row?.key });
   const answer = useQuery({ queryKey: ['availability-explain', question], queryFn: () => get<AvailabilityAnswer>(`/capacity/availability/explain?${question}`) });
   return (
     <Dialog side title={title} description={when} onClose={onClose}>

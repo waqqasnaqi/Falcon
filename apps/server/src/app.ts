@@ -371,9 +371,10 @@ export async function buildApp({ db, copies, alerts, setupCode, secureCookies, w
   app.post('/api/backup/copies/:name/check', superAdmin, async (req) => backup.rehearse(db, req.user, copy(req)));
   app.post('/api/backup/copies/:name/restore', superAdmin, async (req) => backup.restore(db, req.user, copies, copy(req)));
 
-  if (webRoot) await app.register(files, { root: webRoot, wildcard: false, maxAge: '1h' });
-  app.setNotFoundHandler((req, reply) => webRoot && req.method === 'GET' && !req.url.startsWith('/api')
-    ? reply.header('cache-control', 'no-cache').sendFile('index.html', { maxAge: 0 })
+  // The start page names the files of one version, so it is asked for anew each time. Otherwise it could ask for files that an upgrade has replaced.
+  if (webRoot) await app.register(files, { root: webRoot, wildcard: false, maxAge: '1h', preCompressed: true, setHeaders: (reply, path) => { if (path.endsWith('index.html')) reply.header('cache-control', 'no-cache'); } });
+  app.setNotFoundHandler((req, reply) => webRoot && req.method === 'GET' && !/^\/(api|assets\/)/.test(req.url)
+    ? reply.sendFile('index.html')
     : reply.status(404).send({ code: 'not-found', message: 'Not found' }));
   return app;
 }

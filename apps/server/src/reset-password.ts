@@ -1,7 +1,7 @@
 import './env.ts';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { dataFolder, migrationsDir } from './config.ts';
+import { copyFolder, dataFolder, migrationsDir } from './config.ts';
 import { connect } from './db.ts';
 import { resetPasswordByName, superAdmins } from './modules/access/index.ts';
 
@@ -9,7 +9,7 @@ import { resetPasswordByName, superAdmins } from './modules/access/index.ts';
 async function run(username: string | undefined): Promise<string> {
   const file = resolve(dataFolder(), 'falcon.db');
   if (!existsSync(file)) throw new Error(`There is no Falcon data in ${dataFolder()}. Set DATA_DIR to the folder Falcon uses.`);
-  const db = connect(file, migrationsDir());
+  const db = connect(file, migrationsDir(), copyFolder());
   try {
     const admins = await superAdmins(db), known = `SuperAdmins: ${admins.join(', ')}`;
     if (!username) throw new Error(`Say whose password to reset, for example: npm run reset-password -- ${admins[0]}\n${known}`);

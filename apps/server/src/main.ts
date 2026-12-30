@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { resolve } from 'node:path';
 import { Alerts, channelFrom, couldNotStart } from './alerts.ts';
 import { buildApp } from './app.ts';
-import { dataFolder, migrationsDir } from './config.ts';
+import { copyFolder, dataFolder, migrationsDir } from './config.ts';
 import { Copies } from './copies.ts';
 import { connect } from './db.ts';
 import { needsSetup } from './modules/access/index.ts';
@@ -15,15 +15,14 @@ const channel = channelFrom(process.env);
 
 function openData() {
   const folder = dataFolder(), file = resolve(folder, 'falcon.db'), found = existsSync(file);
-  return { folder, file, found, db: connect(file, migrationsDir()) };
+  return { folder, file, found, db: connect(file, migrationsDir(), copyFolder()) };
 }
 const { folder, file, found, db } = await (async () => openData())().catch(async (error) => {
   if (channel) await couldNotStart(channel).catch((e: Error) => console.error(`An alert could not be sent: ${e.message}`));
   throw error;
 });
-const copyFolder = process.env.BACKUP_DIR ? resolve(process.env.BACKUP_DIR) : resolve(folder, 'copies');
-const alerts = new Alerts({ db, channel, folders: [folder, copyFolder], log: console.error });
-const copies = new Copies(db, copyFolder, async (error) => {
+const alerts = new Alerts({ db, channel, folders: [folder, copyFolder()], log: console.error });
+const copies = new Copies(db, copyFolder(), async (error) => {
   if (!error) return alerts.over('copy');
   console.error(`Safety copy failed: ${error instanceof Error ? error.message : error}`);
   return alerts.report({ kind: 'copy', key: 'copy', title: 'A safety copy could not be made', error });
