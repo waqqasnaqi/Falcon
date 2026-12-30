@@ -30,7 +30,7 @@ export function PeriodGrid({ label, first, periods, stale, children, foot, total
   const wide = periods.length && periods[0]!.label.startsWith('FY') ? 150 : periods[0]?.label.startsWith('Q') ? 112 : isDay(periods[0]) ? 68 : 88;
   const head = 'sticky top-0 z-20 border-b border-line bg-surface px-2 py-1.5 align-bottom font-medium text-quiet';
   return (
-    <div tabIndex={0} role="region" aria-label={label} className={`relative border-t border-line bg-surface ${fill ? 'overflow-x-auto overflow-y-hidden border-b' : 'min-h-0 flex-1 overflow-auto max-sm:min-h-[70vh]'} ${stale ? 'opacity-60' : ''}`}>
+    <div tabIndex={0} role="region" aria-label={label} className={`relative border-t border-line bg-surface ${fill ? 'overflow-x-auto overflow-y-hidden border-b' : 'min-h-0 flex-1 overflow-auto max-sm:min-h-[70vh]'} ${stale ? 'stale' : ''}`}>
       <table className={`border-separate border-spacing-0 ${fill ? 'w-full table-fixed' : 'w-max'}`} style={fill ? { minWidth: `calc(var(--person) + ${periods.length * FILL}px)` } : undefined}>
         <colgroup><col style={{ width: 'var(--person)' }} />{columns.map((c) => <col key={c} style={{ width: 100 }} />)}{periods.map((p) => <col key={p.key} style={{ width: fill ? undefined : wide }} />)}</colgroup>
         <thead><tr>

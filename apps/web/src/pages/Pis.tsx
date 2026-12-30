@@ -27,7 +27,7 @@ export function Pis() {
   const setStatus = (pi: PiView, status: string) => attempt(async () => { await api('POST', `/capacity/pis/${pi.id}/status`, { status }); await done(status === 'Closed' ? `${pi.name} closed` : pi.status === 'Closed' ? `${pi.name} reopened` : `${pi.name} is active`); });
   const pi = open?.pi;
   return (
-    <main className="mx-auto grid w-full max-w-[1180px] gap-10 px-6 py-8">
+    <main className="grid w-full max-w-[1600px] gap-10 px-6 pt-5 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-4"><h1>PIs and sprints</h1><div className="flex gap-2"><ExportButton path="/capacity/pis" />{canWrite && <Button variant="main" onClick={() => setOpen({ kind: 'pi' })}>Add PI</Button>}</div></div>
       {!pis.length && <Empty title="No PIs yet">{canWrite ? `Add a PI with its dates, and Falcon divides it into sprints of ${sprintDays} working days.` : 'A capacity manager can add them.'} Without one, capacity is still shown by day, month and quarter.</Empty>}
       {pis.map((p) => (

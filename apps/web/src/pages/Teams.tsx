@@ -44,8 +44,8 @@ export function Teams() {
   </div>;
 
   return (
-    <main className="mx-auto grid w-full max-w-[1180px] gap-10 px-6 py-8">
-      <div className="flex items-center justify-between gap-4"><h1>Teams and rates</h1><ExportButton path={`/plans/${planId}/catalogue?${query}`} /></div>
+    <main className="grid w-full max-w-[1600px] gap-10 px-6 pt-5 pb-10">
+      <div className="flex items-start justify-between gap-4"><h1>Teams and rates</h1><ExportButton path={`/plans/${planId}/catalogue?${query}`} /></div>
       {roles.length > 0 && <FilterBar filter={filter} fields={[
         ...(teams.length ? [{ key: 'team', label: 'Delivery team', many: true, options: choices(teams) }] : []), { key: 'role', label: 'Role', many: true, options: choices(roles) }, { key: 'roleType', label: 'Role type', many: true, options: choices(roleTypes) }, ...capabilityField(capabilities), { key: 'grade', label: 'Grade', many: true, options: grades },
         ...(linked ? [{ key: 'organisationTeam', label: 'Organisation team', many: true, more: true, options: [{ value: 'none', label: 'Not linked' }, ...choices(organisationTeams)] }] : []),

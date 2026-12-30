@@ -42,9 +42,9 @@ export function Users() {
   const roleNames = (g: AccessGroupView) => g.roleIds.map((id) => roles.find((r) => r.id === id)?.name).join(', ');
   const box = 'relative overflow-x-auto rounded-[8px] border border-line bg-surface', actions = <th><span className="sr-only">Actions</span></th>;
   return (
-    <main className="mx-auto w-full max-w-[1080px] px-6 py-8">
+    <main className="w-full max-w-[1600px] px-6 pt-5 pb-10">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
-        <div><h1>Users and access</h1><p className="text-quiet">Roles say what is allowed. A group holds roles, and people get access by being in groups.</p></div>
+        <div className="min-w-0 max-sm:flex-1"><h1>Users and access</h1><p className="text-quiet">Roles say what is allowed. A group holds roles, and people get access by being in groups.</p></div>
         <div className="flex gap-2"><ExportButton path={`/users?${query}`} />{tab === 'users' ? <Button variant="main" onClick={() => setOpen({ kind: 'user' })}>Add user</Button> : tab === 'groups' ? <Button variant="main" onClick={() => setOpen({ kind: 'group' })}>Add group</Button> : tab === 'roles' && <Button variant="main" onClick={() => setOpen({ kind: 'role' })}>Add role</Button>}</div>
       </div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">

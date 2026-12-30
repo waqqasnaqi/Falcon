@@ -27,9 +27,9 @@ export function People() {
   const free = people.filter((p) => !p.erased), picked = free.filter((p) => chosen.has(p.id)), choosing = canWrite && capabilities.length > 0;
   const pick = (ids: string[], on: boolean) => { const next = new Set(chosen); for (const id of ids) if (on) next.add(id); else next.delete(id); setChosen(next); };
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
+    <main className="w-full max-w-[1600px] px-6 pt-5 pb-10">
       <div className="mb-4 flex items-center justify-between gap-4">
-        <div><h1>People</h1><p className="text-quiet">{people.length === total ? `${total} in the directory` : `${people.length} of ${total}`}</p></div>
+        <div className="min-w-0 max-sm:flex-1"><h1>People</h1><p className="text-quiet">{people.length === total ? `${total} in the directory` : `${people.length} of ${total}`}</p></div>
         <div className="flex flex-wrap items-center justify-end gap-2">{picked.length > 0 && <><span className="text-quiet">{picked.length} chosen</span><Button onClick={() => setSetting(picked)}>Set capability</Button></>}<ExportButton path={`/people?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add person</Button>}</div>
       </div>
       {total > 0 && <div className="mb-5"><FilterBar filter={filter} fields={[

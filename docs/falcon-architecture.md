@@ -467,7 +467,7 @@ A seventh migration adds `problem`, one row for each kind of thing that went wro
 
 ## 25. Help
 
-Help is one page, `/help`, with the jobs people do kept as data in `apps/web/src/journeys.ts`. The map, the steps and the links all come from it.
+Help is one page, `/help`, with the jobs people do kept as data in `apps/web/src/journeys.ts`. The stages, the steps and the links all come from it. It opens with the jobs the reader can do; everyone else's are one click away.
 
 - **It follows the reader's access.** Whether a job is theirs is worked out from the same rules as the navigation, so changed roles are respected. Jobs of others are shown too, so people know who to ask, but without links to pages they cannot open.
 - **It opens where it is needed.** The Help link picks the job that uses the page someone is on.

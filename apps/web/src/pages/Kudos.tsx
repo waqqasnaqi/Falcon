@@ -37,7 +37,7 @@ export function Kudos() {
     homeless > 0 && <span className="text-quiet">{plural(homeless, 'person has', 'people have')} no island, because their team is not in an area. <Link to="/capacity/teams" className="text-slate underline">Put teams in areas</Link></span>,
   ].filter((n) => !!n);
   return (
-    <main className={list ? 'mx-auto w-full max-w-[1280px] px-6 py-8' : 'flex min-h-0 flex-1 flex-col'}>
+    <main className={list ? 'w-full max-w-[1600px] px-6 pt-5 pb-10' : 'flex min-h-0 flex-1 flex-col'}>
       <div className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-3 ${list ? 'mb-5' : 'shrink-0 px-6 py-3'}`}>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2"><h1>Kudos garden</h1>
           {!list && (areas.length <= 4 ? areas.length > 1 && <Segments label="Island" value={chosen} onChange={(v) => go({ island: v, person: undefined })} options={[['all', 'All'], ...areas.map((a) => [a.id, a.name] as const)]} />
@@ -88,7 +88,7 @@ function KudosList({ filter, onEdit, onRemove }: { filter: object; onEdit: (k: K
     <div className="mb-5"><FilterBar filter={filter as never} keep={['view', 'island', 'person']} fields={[{ key: 'q', label: 'Search', type: 'search' }, { key: 'dates', label: 'Dates', type: 'dates' }, ...(areas.length > 1 ? [{ key: 'area', label: 'Area', many: true, options: options(areas) }] : []),
       { key: 'thanked', label: 'Thanked', many: true, options: options(people) }, { key: 'giver', label: 'From', many: true, options: options(givers) }, { key: 'kind', label: 'Kind', many: true, options: Object.entries(KIND_NAMES).map(([value, label]) => ({ value, label })) }]} /></div>
     {!kudos.length ? <Empty title={query ? 'No thank-yous match these filters' : 'Nobody has been thanked yet'}>{query ? 'Change or clear the filters to see more.' : 'Be the first: choose Thank someone.'}</Empty>
-      : <div className={view.isPlaceholderData ? 'opacity-60' : ''}><TableBox label="Thank-yous">
+      : <div className={view.isPlaceholderData ? 'stale' : ''}><TableBox label="Thank-yous">
         <thead><tr><th>Thanked</th><th>Note</th><th>Kind</th><th>From</th><th>When</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{kudos.map((k) => <tr key={k.id}><td><span className="font-medium whitespace-nowrap">{k.to}</span><span className="block text-[13px] text-quiet">{k.area || 'In no area'}</span></td><td className="min-w-[220px] wrap-anywhere">{k.note || <span className="text-quiet">No note</span>}</td>
           <td className="whitespace-nowrap">{KIND_NAMES[k.kind]}{k.golden && <span className="block text-[13px] text-quiet">Golden</span>}</td><td className="whitespace-nowrap">{k.from}</td><td className="whitespace-nowrap">{dateTime(k.at)}</td>

@@ -50,7 +50,7 @@ export function Leave() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
-        <div><h1>Leave</h1><p className="text-quiet">{v.awayToday ? <strong className="font-semibold text-ink">{plural(v.awayToday, 'person', 'people')} away today</strong> : 'Nobody is away today'}{v.awayThisWeek > v.awayToday && `, ${v.awayThisWeek} at some point this week`}.
+        <div className="min-w-0 max-sm:flex-1"><h1>Leave</h1><p className="text-quiet">{v.awayToday ? <strong className="font-semibold text-ink">{plural(v.awayToday, 'person', 'people')} away today</strong> : 'Nobody is away today'}{v.awayThisWeek > v.awayToday && `, ${v.awayThisWeek} at some point this week`}.
           {!v.me && ' Your login is not linked to you in the people directory, so you cannot book your own leave yet.'}</p></div>
         <div className="flex gap-2"><ExportButton path={`/leave?${query}`} />{v.canBook && <Button variant="main" onClick={() => setOpen({ kind: 'book' })}>Book leave</Button>}</div>
       </div>
@@ -66,7 +66,7 @@ export function Leave() {
           ...(v.canManage ? [{ key: 'leaveType', label: 'Leave type', many: true, more: true, options: v.types.map((t) => ({ value: t.id, label: t.name })) }] : []), ...(v.locations.length ? [{ key: 'location', label: 'Location', many: true, more: true, options: v.locations }] : []), ...countryField(v.countries, true)]} />
       </div>
       {!v.people.length && shape !== 'calendar' ? <div className="border-t border-line bg-surface px-6"><Empty title={shape === 'list' ? 'No leave to show' : 'Nobody matches these filters'}>{shape === 'list' ? 'Change the dates or filters to see more.' : 'Change or clear the filters to see more.'}</Empty></div>
-        : <div className={`flex min-h-0 flex-1 flex-col ${view.isPlaceholderData ? 'opacity-60' : ''}`}>
+        : <div className={`flex min-h-0 flex-1 flex-col ${view.isPlaceholderData ? 'stale' : ''}`}>
           {shape === 'timeline' ? <Timeline v={v} span={span} pick={pick} book={(personId, startDate) => setOpen({ kind: 'book', personId, startDate })} /> : shape === 'calendar' ? <Calendar v={v} pick={(day) => setOpen({ kind: 'day', day })} /> : <List v={v} pick={pick} />}</div>}
       {open?.kind === 'book' && <LeaveDialog v={v} {...open} onClose={close} onDone={done} />}
       {open?.kind === 'leave' && (open.entry.leave.canEdit ? <LeaveDialog v={v} entry={open.entry} onClose={close} onDone={done} /> : <Dialog title={open.entry.person.name} description={dateRange(open.entry.leave.startDate, open.entry.leave.endDate) + partOf(open.entry.leave)} onClose={close}>

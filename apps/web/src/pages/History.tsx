@@ -24,8 +24,8 @@ export function History() {
   const canWrite = canAccess(access, 'plan.audit', 'write');
   const canRestore = canWrite && hasPermission(access, 'delete-plan');
   return (
-    <main className="mx-auto grid w-full max-w-[1180px] gap-10 px-6 py-8">
-      <div className="flex items-center justify-between gap-4"><h1>History</h1><ExportButton path={`/plans/${planId}/history?${query}`} /></div>
+    <main className="grid w-full max-w-[1600px] gap-10 px-6 pt-5 pb-10">
+      <div className="flex items-start justify-between gap-4"><h1>History</h1><ExportButton path={`/plans/${planId}/history?${query}`} /></div>
       <section>
         <div className="mb-3 flex items-center justify-between"><h2>Saved versions</h2>{canWrite && <Button onClick={() => setSaving(true)}>Save version</Button>}</div>
         {versions.length ? <div className="relative overflow-x-auto rounded-[8px] border border-line bg-surface"><table className="table">

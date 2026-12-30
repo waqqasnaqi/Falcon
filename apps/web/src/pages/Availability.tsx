@@ -67,7 +67,7 @@ export function Availability() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
-        <div><h1>Availability</h1>
+        <div className="min-w-0 max-sm:flex-1"><h1>Availability</h1>
           <p className="max-w-[110ch] text-quiet">{people ? <><strong className="font-semibold text-ink">{dayCount(total.free)} of {dayCount(total.available)} days are free</strong> across {plural(people, 'person', 'people')}, {whole}. {plural(counted, filter.plan ? 'plan' : 'Committed plan')} {counted === 1 ? 'has' : 'have'} booked {dayCount(total.allocated)}{countsPlaces && ` and still ${counted === 1 ? 'needs' : 'need'} ${dayCount(total.needed)}`}.</> : whole}
             {overbooked > 0 && <> <strong className="font-semibold text-bad">{plural(overbooked, 'person is', 'people are')} overbooked</strong> by {dayCount(total.over)} days.</>}{view.data.shortened && <span className="text-warn"> {view.data.shortened}</span>}</p></div>
         <ExportButton path={`/capacity/availability?${query}`} />
@@ -88,7 +88,7 @@ export function Availability() {
           {unset.plans.length > 0 && opensRoles && <> Choose for the roles in {unset.plans.map((p, i) => <Fragment key={p.id}>{i > 0 && (i === unset.plans.length - 1 ? ' and ' : ', ')}<Link to="/plans/$plan/teams" params={{ plan: p.id }} className={link}>{p.name}</Link></Fragment>)}.</>}</p>}
         {filter.only && counted > 0 && <p className="text-quiet">Only people in the chosen plans are shown. All their work counts, so what is free is really free.</p>}
         {!countsPlaces && <p className="text-quiet">Days still needed are left out while you filter by person, because an open place has nobody to match.</p>}</div>}
-      <div className={`flex min-h-0 flex-1 flex-col ${view.isPlaceholderData ? 'opacity-60' : ''}`}>
+      <div className={`flex min-h-0 flex-1 flex-col ${view.isPlaceholderData ? 'stale' : ''}`}>
         {tab === 'coming' ? <Coming list={coming} until={comingUntil} narrowed={!!query} /> : tab === 'places' ? <Places list={places} counted={countsPlaces} />
           : !rows.length ? <div className="border-t border-line bg-surface px-6"><Empty title={query ? 'Nothing matches these filters' : 'No capacity yet'}>{query ? 'Change or clear the filters to see more.' : 'Add people to the directory and put them in teams. Then you can see here who is free.'}</Empty></div> : (
           <PeriodGrid label="Availability by period" first={split === 'capability' ? 'Capability and team' : split === 'area' ? 'Area and capability' : 'Team and capability'} columns={['Available', 'Allocated', 'Free', 'Still needed']} periods={periods} stale={false}>

@@ -31,7 +31,7 @@ export function Demand() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
-        <div><h1>Demand against capacity</h1>
+        <div className="min-w-0 max-sm:flex-1"><h1>Demand against capacity</h1>
           <p className="max-w-[110ch] text-quiet">Days needed by {filter.deliveryTeam ? plural(filter.deliveryTeam.length, 'chosen delivery team') : plural(counted, filter.plan ? 'plan' : 'Committed plan')} out of the days each team has, {dateRange(from, to)}. {narrowed && 'Other work the same teams do is left out. '}{short > 0 && <strong className="font-semibold text-bad">{plural(short, 'team is', 'teams are')} short.</strong>}{view.data.shortened && <span className="text-warn"> {view.data.shortened}</span>}</p></div>
         <ExportButton path={`/capacity/demand?${query}`} />
       </div>

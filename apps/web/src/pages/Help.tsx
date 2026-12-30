@@ -1,9 +1,10 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { PlanSummary } from '@falcon/shared';
 import { get } from '../api.ts';
-import { JOURNEYS, LANES, STAGES, journeyFor, lanesOf, mayDo, mayOpen, pageName, type Journey, type JourneyStep } from '../journeys.ts';
+import { JOURNEYS, LANES, STAGES, journeyFor, mayDo, mayOpen, pageName, type Journey, type JourneyStep } from '../journeys.ts';
+import { Segments } from '../components/ui.tsx';
 import { recentPaths } from '../navigation.ts';
 import { useSession } from '../session.ts';
 
@@ -18,17 +19,16 @@ export function Help() {
   const { journey: chosen } = useSearch({ from: '/help' });
   const journey = JOURNEYS.find((j) => j.id === chosen) ?? journeyFor(access);
   const detail = useRef<HTMLElement>(null);
-  const mine = lanesOf(access);
   const planId = recentPaths(username).map((p) => /^\/plans\/([^/]+)\//.exec(p)?.[1]).find((id) => id);
   const plan = useQuery({ queryKey: ['plan', planId], queryFn: () => get<PlanSummary>(`/plans/${planId}`), enabled: !!planId, retry: false }).data;
   const show = () => requestAnimationFrame(() => { detail.current?.focus({ preventScroll: true }); detail.current?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
+    <main className="w-full max-w-[1280px] px-6 pt-5 pb-10">
       <h1>Help</h1>
-      <p className="mt-1 max-w-[74ch] text-quiet">How work moves through Falcon, and who does what. Choose any job to see its steps. {access.superAdmin ? 'You are a SuperAdmin, so you can do all of them.' : <span className="max-lg:hidden">You can do the solid ones. The dashed ones need access you do not have.</span>}</p>
+      <p className="mt-1 max-w-[74ch] text-quiet">How work moves through Falcon, from left to right. Choose a job to see its steps.</p>
       <JobPicker journey={journey} />
-      <JourneyMap journey={journey} onChoose={show} mine={mine} />
-      <section ref={detail} tabIndex={-1} aria-labelledby="journey" className="mt-9 scroll-my-6 outline-none! shadow-none!">
+      <Flow journey={journey} onChoose={show} />
+      <section ref={detail} tabIndex={-1} aria-labelledby="journey" className="mt-8 border-t border-line pt-7 scroll-my-6 outline-none! shadow-none!">
         <Steps journey={journey} plan={plan} onChoose={show} />
       </section>
       <Everywhere />
@@ -36,7 +36,7 @@ export function Help() {
   );
 }
 
-/** The map in the space a phone has. */
+/** The jobs in the space a phone has. */
 function JobPicker({ journey }: { journey: Journey }) {
   const { access } = useSession(), navigate = useNavigate();
   return (
@@ -48,37 +48,28 @@ function JobPicker({ journey }: { journey: Journey }) {
   );
 }
 
-const ROW = 58, INSET = 8;
-/** One row for each role and one column for each stage. The lines show what makes what possible. */
-function JourneyMap({ journey, onChoose, mine }: { journey: Journey; onChoose: () => void; mine: readonly string[] }) {
-  const { access } = useSession();
-  const at = (j: Journey) => ({ x: j.stage * 100, y: LANES.indexOf(j.lane) * ROW + ROW / 2 });
-  const lines = JOURNEYS.flatMap((from) => (from.leadsTo ?? []).map((id) => {
-    const to = JOURNEYS.find((j) => j.id === id)!, a = at(from), b = at(to), start = a.x + 100 - INSET, end = b.x + INSET, turn = b.x - INSET;
-    // Goes straight along its own row, then turns in the gap before the next column.
-    return { key: `${from.id} ${id}`, on: from === journey || to === journey, d: `M${start} ${a.y}H${turn}C${b.x} ${a.y} ${b.x} ${b.y} ${end} ${b.y}` };
-  })).sort((a, b) => Number(a.on) - Number(b.on));
+/** One column for each stage of the work. It starts with the jobs the reader can do, because those are the ones they came for. */
+function Flow({ journey, onChoose }: { journey: Journey; onChoose: () => void }) {
+  const { access } = useSession(), navigate = useNavigate();
+  const mine = JOURNEYS.filter((j) => mayDo(access, j)), some = mine.length < JOURNEYS.length;
+  const [wide, setWide] = useState(false), all = wide || !mine.includes(journey);
+  const columns = STAGES.map((stage, i) => ({ stage, jobs: (all ? JOURNEYS : mine).filter((j) => j.stage === i).sort((a, b) => LANES.indexOf(a.lane) - LANES.indexOf(b.lane)) })).filter((c) => c.jobs.length);
   return (
-    <nav aria-label="Jobs in Falcon" className="mt-6 max-lg:hidden">
-      <div aria-hidden className="grid grid-cols-[136px_repeat(6,minmax(0,1fr))] border-b border-line pb-2 text-quiet"><span />{STAGES.map((s) => <span key={s} className="px-[8%]">{s}</span>)}</div>
-      <div className="relative">
-        <svg aria-hidden viewBox={`0 0 ${STAGES.length * 100} ${LANES.length * ROW}`} preserveAspectRatio="none" className="absolute inset-y-0 right-0 left-[136px] h-full w-[calc(100%-136px)]" fill="none">
-          {lines.map((l) => <path key={l.key} d={l.d} vectorEffect="non-scaling-stroke" className={l.on ? 'stroke-slate' : 'stroke-bar/70'} strokeWidth={l.on ? 2.25 : 1.25} />)}
-        </svg>
-        {LANES.map((lane) => (
-          <div key={lane} className="grid h-[58px] grid-cols-[136px_minmax(0,1fr)] items-center border-b border-line">
-            <h2 className={`text-[14px]! ${mine.includes(lane) ? '' : 'font-normal! text-quiet'}`}>{lane}</h2>
-            <ul className="grid grid-cols-6 items-center">
-              {JOURNEYS.filter((j) => j.lane === lane).sort((a, b) => a.stage - b.stage).map((j) => { const here = j === journey, can = mayDo(access, j); return (
-                <li key={j.id} style={{ gridColumn: j.stage + 1 }} className="relative px-[8%]">
-                  <Link to="/help" search={{ journey: j.id }} onClick={onChoose} aria-current={here ? 'true' : undefined}
-                    className={`flex min-h-10 items-center rounded-[6px] border px-2.5 py-1 leading-tight ${here ? 'border-slate bg-slate font-medium text-on-slate' : can ? 'border-slate/60 bg-surface font-medium hover:border-slate' : 'border-dashed border-quiet/60 bg-ground text-quiet hover:text-ink'}`}>
-                    {j.title}{!can && <span className="sr-only">, needs access you do not have</span>}
-                  </Link>
-                </li>); })}
-            </ul>
-          </div>))}
-      </div>
+    <nav aria-label="Jobs in Falcon" className="mt-5 max-lg:hidden">
+      {some && <div className="mb-5 flex"><Segments label="Show" value={all ? 'all' : 'mine'} options={[['mine', 'Your jobs'], ['all', 'Everyone’s jobs']] as const} onChange={(v) => { setWide(v === 'all'); if (v === 'mine' && !mine.includes(journey)) void navigate({ to: '/help', search: {} }); }} /></div>}
+      <ol className="grid gap-x-5" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, ${columns.length < 4 ? '240px' : '1fr'}))` }}>
+        {columns.map(({ stage, jobs }, i) => <li key={stage}>
+          <h2 className="relative mb-3 flex items-center gap-2.5 text-[14px]!"><span className="shrink-0">{stage}</span>
+            {i < columns.length - 1 && <svg aria-hidden viewBox="0 0 8 10" className="-mr-3 ml-auto h-2.5 w-2 shrink-0 text-quiet"><path d="m2 1 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>}</h2>
+          <ul className="grid gap-2">{jobs.map((j) => { const here = j === journey, can = mine.includes(j), next = journey.leadsTo?.includes(j.id); return (
+            <li key={j.id}><Link to="/help" search={{ journey: j.id }} onClick={onChoose} aria-current={here ? 'true' : undefined}
+              className={`block rounded-[6px] border px-3 py-2 leading-tight ${here ? 'border-slate bg-slate text-on-slate' : can ? 'border-line bg-surface hover:border-slate' : 'border-dashed border-quiet/60 text-quiet hover:text-ink'}`}>
+              <span className="block font-medium">{j.title}</span>
+              <span className={`mt-0.5 block text-[13px] ${here ? '' : 'text-quiet'}`}>{j.lane}{next && ', next'}{!can && <span className="sr-only">, needs access you do not have</span>}</span>
+            </Link></li>); })}</ul>
+        </li>)}
+      </ol>
+      {all && some && <p className="mt-3 text-[13px] text-quiet">Dashed jobs need access you do not have.</p>}
     </nav>
   );
 }
@@ -86,7 +77,7 @@ function JourneyMap({ journey, onChoose, mine }: { journey: Journey; onChoose: (
 function Steps({ journey, plan, onChoose }: { journey: Journey; plan: PlanSummary | undefined; onChoose: () => void }) {
   const { access } = useSession();
   const can = mayDo(access, journey), n = journey.steps.length;
-  const before = JOURNEYS.filter((j) => j.leadsTo?.includes(journey.id)), after = JOURNEYS.filter((j) => journey.leadsTo?.includes(j.id));
+  const after = JOURNEYS.filter((j) => journey.leadsTo?.includes(j.id));
   const inPlan = journey.steps.some((s) => s.to.includes('$plan') && mayOpen(access, s));
   const others = (title: string, list: Journey[]) => list.length > 0 && <div><dt className="text-quiet">{title}</dt>{list.map((j) => <dd key={j.id} className="py-0.5 leading-6"><Link to="/help" search={{ journey: j.id }} onClick={onChoose} className={`inline-block ${link}`}>{j.title}</Link>{j.lane !== journey.lane && <span className="text-quiet">, {roles(j.lane)}</span>}</dd>)}</div>;
   return <>
@@ -103,7 +94,7 @@ function Steps({ journey, plan, onChoose }: { journey: Journey; plan: PlanSummar
           {s.tip && <p className="mt-1.5 max-w-[56ch] text-[13px] text-quiet">{words(s.tip)}</p>}
         </li>))}
     </ol>
-    <dl className="mt-7 flex flex-wrap gap-x-14 gap-y-4 empty:hidden">{others('Comes after', before)}{others('Makes possible', after)}</dl>
+    <dl className="mt-7 flex flex-wrap gap-x-14 gap-y-4 empty:hidden">{others('Comes next', after)}</dl>
     {inPlan && <p className="mt-5 text-[13px] text-quiet">{plan ? `Links to pages inside a plan open ${plan.name}, the last one you were in.` : 'Links to pages inside a plan open your list of plans. Choose one there.'}</p>}
   </>;
 }

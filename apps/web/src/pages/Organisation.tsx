@@ -44,7 +44,7 @@ export function Organisation() {
       {units.some((x) => x.parentId === u.id) && <ul>{branch(u.id, depth + 1)}</ul>}
     </li>));
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
+    <main className="w-full max-w-[1600px] px-6 pt-5 pb-10">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><h1>Teams</h1><ExportButton path={`/organisation?${query}`} /></div>
       <div className="grid items-start gap-8 lg:grid-cols-[340px_minmax(0,1fr)]">
         <section>
@@ -56,7 +56,7 @@ export function Organisation() {
             {picked.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-quiet">{picked.length} chosen</span>{teams.length > 0 && <Button variant="main" onClick={() => setOpen({ kind: 'place', people: picked })}>Change teams</Button>}{countries.length > 0 && <Button onClick={() => setOpen({ kind: 'country', people: picked })}>Set country</Button>}<Button onClick={() => include(picked, !picked.every((p) => p.included))}>{picked.every((p) => p.included) ? 'Leave out of capacity' : 'Count in capacity'}</Button></div>}</div>
           {total > 0 && <div className="mb-4"><FilterBar filter={filter} fields={[{ key: 'q', label: 'Person', type: 'search' }, { key: 'team', label: 'Team', many: true, options: [{ value: 'none', label: 'Not in a team' }, ...teams.map((t) => ({ value: t.id, label: t.name }))] }, { key: 'type', label: 'Type', many: true, options: types.map((t) => ({ value: t.id, label: t.name })) }, ...(locations.length ? [{ key: 'location', label: 'Location', many: true, options: locations }] : []), ...countryField(countries)]} /></div>}
           {!people.length ? <Empty title={total ? 'Nobody matches these filters' : 'The directory is empty'}>{total ? 'Change or clear the filters to see more.' : 'Add people on the People page first.'}</Empty> : (
-            <div className={`relative overflow-x-auto rounded-[8px] border border-line bg-surface ${view.isPlaceholderData ? 'opacity-60' : ''}`}><table className="table">
+            <div className={`relative overflow-x-auto rounded-[8px] border border-line bg-surface ${view.isPlaceholderData ? 'stale' : ''}`}><table className="table">
               <thead><tr>{canWrite && <th className="w-10"><input type="checkbox" aria-label="Choose everyone shown" className="size-4 align-middle accent-(--slate)" checked={people.every((p) => chosen.has(p.id))} onChange={(e) => pick(people.map((p) => p.id), e.target.checked)} /></th>}<th>Name</th><th>Teams today</th><th>Later changes</th>{canWrite && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>{people.map((p) => { const later = p.sets.filter((s) => s.startDate > localToday()); return <tr key={p.id}>
                 {canWrite && <td><input type="checkbox" aria-label={`Choose ${p.name}`} className="size-4 align-middle accent-(--slate)" checked={chosen.has(p.id)} onChange={(e) => pick([p.id], e.target.checked)} /></td>}

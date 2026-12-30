@@ -53,7 +53,44 @@
   .table tbody th { vertical-align: top; }
   .table .num { text-align: right; }
 }
+/* What is shown belongs to the last question while the next answer is on its way. A quick answer changes nothing. */
+.stale { opacity: .6; transition: opacity .15s .15s; }
+.btn { position: relative; overflow: hidden; }
+.btn:disabled:not([aria-busy='true']) { opacity: .6; }
+.btn[aria-busy='true'] { cursor: progress; }
+.btn[aria-busy='true']::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; background: currentcolor; opacity: 0; animation: appear 0s .25s forwards; }
+.table tbody tr:hover { background: color-mix(in srgb, var(--raised) 70%, transparent); }
+/* Fingers need more room than a pointer, and a phone zooms in on a field with smaller text. */
+@media (pointer: coarse) {
+  .btn { min-height: 44px; }
+  .control { height: 44px; font-size: 16px; }
+  [aria-haspopup='menu']:not(.control) { min-height: 40px; min-width: 40px; }
+}
+@keyframes appear { to { opacity: 1; } }
+
+/* Motion answers something a person did, or shows where a thing came from. Nothing loops except while waiting. */
+.loading { opacity: 0; animation: appear .2s .25s forwards; }
 @media (prefers-reduced-motion: no-preference) {
-  .panel-in { animation: panel .18s ease-out; }
+  :root { --ease: cubic-bezier(.2, .8, .2, 1); }
+  .btn, a, .control, .cell { transition: background-color .12s, border-color .12s, color .12s; }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn[aria-busy='true']::after { width: 40%; animation: appear 0s .25s forwards, along 1s ease-in-out infinite alternate; }
+  .mark { transition: translate .22s var(--ease), width .22s var(--ease); }
+  .panel-in { animation: panel .22s var(--ease); }
+  .dialog-in { animation: rise .18s var(--ease); }
+  .toast-in { animation: rise .2s var(--ease); }
+  .fade-in { animation: fade .15s ease-out; }
+  [data-radix-menu-content] { animation: menu .13s var(--ease); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
+  .grow-up { animation: grow-up .45s var(--ease); transform-origin: bottom; }
+  .grow-across { animation: grow-across .5s var(--ease); transform-origin: left; }
+  .saved { animation: saved 1.1s ease-out; }
+  .bars-in { animation: fade .5s ease-out backwards; }
   @keyframes panel { from { transform: translateX(24px); opacity: 0; } }
+  @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes menu { from { transform: scale(.97) translateY(-4px); opacity: 0; } }
+  @keyframes grow-up { from { transform: scaleY(0); } }
+  @keyframes grow-across { from { transform: scaleX(0); } }
+  @keyframes along { from { transform: translateX(0); } to { transform: translateX(150%); } }
+  @keyframes saved { from { background-color: color-mix(in srgb, var(--good) 28%, transparent); } }
 }

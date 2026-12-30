@@ -20,7 +20,7 @@ export function Workload() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
-        <div><h1>Workload</h1><p className="text-quiet">Each person's busiest day in each period, across {filter.plans === 'all' ? 'all plans, drafts included' : 'Committed plans'}.{over > 0 && <> <strong className="font-semibold text-bad">{over} {over === 1 ? 'person is' : 'people are'} over 100%.</strong></>}</p></div>
+        <div className="min-w-0 max-sm:flex-1"><h1>Workload</h1><p className="text-quiet">Each person's busiest day in each period, across {filter.plans === 'all' ? 'all plans, drafts included' : 'Committed plans'}.{over > 0 && <> <strong className="font-semibold text-bad">{over} {over === 1 ? 'person is' : 'people are'} over 100%.</strong></>}</p></div>
         <ExportButton path={`/workload?${query}`} />
       </div>
       <div className="px-6 pt-3 pb-4"><FilterBar filter={filter} fields={[

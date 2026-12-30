@@ -22,7 +22,7 @@ export function Milestones() {
   const { milestones, total, lines, owners } = view.data;
   const done = async (message: string) => { await refresh(); setOpen(undefined); notify({ message }); };
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
+    <main className="w-full max-w-[1600px] px-6 pt-5 pb-10">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h1>Milestones</h1>
         <div className="flex gap-2"><ExportButton path={`/plans/${planId}/milestones?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen('new')}>Add milestone</Button>}</div>

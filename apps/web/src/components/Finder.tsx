@@ -1,14 +1,17 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
-import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { lazyRouteComponent, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Dialog as D } from 'radix-ui';
 import { canAccess, type PlansView, type PlanSummary, type SearchKind, type SearchResult, type SearchView } from '@falcon/shared';
 import { get, messageOf } from '../api.ts';
 import { date } from '../format.ts';
 import { ADMIN_PAGES, CAPACITY_PAGES, MAIN_PAGES, PLAN_PAGES, placeAt, planHome, recentPaths, type Place } from '../navigation.ts';
 import { useSession } from '../session.ts';
-import { QuickAdd, type Adding } from './QuickAdd.tsx';
+import type { Adding } from './QuickAdd.tsx';
 import { StatusDot } from './ui.tsx';
+
+/** Holds the forms of several pages, so it is fetched when something is first added. */
+const QuickAdd = lazyRouteComponent(() => import('./QuickAdd.tsx'), 'QuickAdd');
 
 interface Option { key: string; label: string; detail?: string | undefined; note?: ReactNode; run: () => void }
 interface Group { title: string; options: Option[]; more?: boolean }
@@ -40,7 +43,7 @@ export function Finder({ planId }: { planId?: string | undefined }) {
         <Glass /><span className="max-lg:sr-only">{name}</span><kbd aria-hidden className="ml-3 font-sans text-[12px] max-lg:hidden">{MAC ? '⌘ K' : 'Ctrl K'}</kbd>
       </button>
       {open && <Palette name={name} planId={planId} onClose={() => setOpen(false)} onAdd={(a) => { setOpen(false); setAdding(a); }} />}
-      {adding && <QuickAdd adding={adding} onClose={() => setAdding(undefined)} />}
+      {adding && <Suspense><QuickAdd adding={adding} onClose={() => setAdding(undefined)} /></Suspense>}
     </>
   );
 }
@@ -133,8 +136,8 @@ function Palette({ name, planId, onClose, onAdd }: { name: string; planId?: stri
   return (
     <D.Root open onOpenChange={(now) => !now && onClose()}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-40 bg-[rgb(10_20_28/.45)]" />
-        <D.Content aria-describedby={undefined} className="fixed top-[12vh] left-1/2 z-50 flex max-h-[70vh] w-[calc(100%-2rem)] max-w-[620px] -translate-x-1/2 flex-col overflow-hidden rounded-[8px] bg-surface shadow-panel max-sm:top-3 max-sm:max-h-[calc(100dvh-1.5rem)] max-sm:w-[calc(100%-1.5rem)]">
+        <D.Overlay className="fade-in fixed inset-0 z-40 bg-[rgb(10_20_28/.45)]" />
+        <D.Content aria-describedby={undefined} className="dialog-in fixed top-[12vh] left-1/2 z-50 flex max-h-[70vh] w-[calc(100%-2rem)] max-w-[620px] -translate-x-1/2 flex-col overflow-hidden rounded-[8px] bg-surface shadow-panel max-sm:top-3 max-sm:max-h-[calc(100dvh-1.5rem)] max-sm:w-[calc(100%-1.5rem)]">
           <D.Title className="sr-only">{label}</D.Title>
           <div className="flex shrink-0 items-center gap-3 border-b border-line px-4 text-quiet">
             <Glass />

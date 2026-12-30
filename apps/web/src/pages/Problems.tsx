@@ -21,9 +21,9 @@ export function Problems() {
   const work = async (name: string, done: string, run: () => Promise<unknown>) => { setBusy(name); try { await run(); notify({ message: done }); } catch (e) { notify({ message: messageOf(e), bad: true }); } finally { setBusy(undefined); await refresh(); } };
   const filtered = !!(filter.kind || filter.dates || filter.from || filter.to);
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
+    <main className="w-full max-w-[1600px] px-6 pt-5 pb-10">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
-        <div><h1>Problems</h1><p className="max-w-[72ch] text-quiet">What went wrong inside Falcon, newest first. Repeats are counted together, and anything not seen for 90 days is cleared.</p></div>
+        <div className="min-w-0 max-sm:flex-1"><h1>Problems</h1><p className="max-w-[72ch] text-quiet">What went wrong inside Falcon, newest first. Repeats are counted together, and anything not seen for 90 days is cleared.</p></div>
         <ExportButton path={`/problems?${query}`} />
       </div>
       <section aria-label="Alerts" className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[8px] border border-line bg-surface px-4 py-3">
@@ -37,7 +37,7 @@ export function Problems() {
         { key: 'show', label: 'Show', all: 'Not fixed', options: [{ value: 'fixed', label: 'Fixed' }, { value: 'all', label: 'All' }] },
         { key: 'kind', label: 'Where', many: true, options: Object.entries(KINDS).map(([value, label]) => ({ value, label })) }, { key: 'dates', label: 'Dates', type: 'dates' }]} /></div>
       {!problems.length ? <Empty title={filtered ? 'No problems match these filters' : filter.show === 'fixed' ? 'Nothing has been marked as fixed' : 'No problems'}>{filtered ? 'Change or clear the filters to see more.' : filter.show ? '' : 'Everything Falcon keeps an eye on is working.'}</Empty>
-        : <div className={view.isPlaceholderData ? 'opacity-60' : ''}><TableBox label="Problems">
+        : <div className={view.isPlaceholderData ? 'stale' : ''}><TableBox label="Problems">
           <thead><tr><th className="num">Number</th><th>What happened</th><th className="num">Times</th><th>First</th><th>Last</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{problems.map((p) => <Row key={p.id} p={p} busy={!!busy} fix={() => work(`fix ${p.id}`, 'Marked as fixed', () => api('POST', `/problems/${p.id}/fixed`))} />)}</tbody>
         </TableBox></div>}

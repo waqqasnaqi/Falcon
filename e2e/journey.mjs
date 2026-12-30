@@ -39,6 +39,8 @@ const tick = async (page, label, ...values) => {
 const menu = async (page, actions, item) => { await press(page, actions); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
 const press = (page, name) => page.getByRole('button', { name, exact: true }).click();
 const accessible = async (page, name) => {
+  // Colours are judged once everything has come to rest.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   assert.deepEqual(violations.map((v) => `${name}: ${v.id} ${v.nodes[0].target} ${v.nodes[0].failureSummary}`), []);
   if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
@@ -546,8 +548,15 @@ try {
     await accessible(maya, 'edit-plan');
     await press(maya, 'Save plan');
     await maya.getByRole('cell', { name: 'Retail' }).waitFor();
-    await menu('Payments 2027', 'Commit');
+    await maya.goto(projectUrl.replace(/\/project.*/, '/overview'));
     await press(maya, 'Commit plan');
+    await accessible(maya, 'commit');
+    await maya.getByRole('dialog').getByRole('button', { name: 'Commit plan' }).click();
+    await maya.getByText('Plan committed and a version saved').waitFor();
+    await maya.getByRole('button', { name: 'Commit plan' }).waitFor({ state: 'detached' });
+    await maya.goto(projectUrl.replace(/\/project.*/, '/history'));
+    await maya.getByRole('cell', { name: /^Committed / }).first().waitFor();
+    await maya.getByRole('link', { name: 'Falcon' }).click();
     await maya.getByRole('cell', { name: 'Yes' }).waitFor();
     await menu('Payments 2027', 'Duplicate');
     await press(maya, 'Duplicate plan');
@@ -555,6 +564,9 @@ try {
     // The copy holds the same people, so committing it as well would double-book them.
     // From one plan to the same page of another, and back to the list.
     await maya.goto(projectUrl.replace(/\/project.*/, '/resourcing?by=quarter'));
+    await maya.getByRole('button', { name: /^Payments 2027 ?, switch plan/ }).waitFor();
+    // The mark under the open page ends up exactly on it, also when the name of the plan arrives late and pushes the pages along.
+    await maya.waitForFunction(() => [...document.querySelectorAll('nav')].every((nav) => { const [open, mark] = ['.active', '.mark'].map((q) => nav.querySelector(q)?.getBoundingClientRect()); return !!open && Math.abs(open.left - mark.left) < 1 && Math.abs(open.width - mark.width) < 1; }));
     await maya.getByRole('button', { name: /^Payments 2027 ?, switch plan/ }).click(); await accessible(maya, 'switch-plan');
     await maya.getByRole('menuitem', { name: 'Payments 2027 copy' }).click();
     const other = maya.getByRole('button', { name: /^Payments 2027 copy ?, switch plan/ }); await other.waitFor();
@@ -1020,12 +1032,14 @@ try {
     await maya.getByRole('link', { name: 'Help', exact: true }).click();
     await maya.getByRole('heading', { name: 'Build a plan' }).waitFor();
     await accessible(maya, 'help');
+    assert.equal(await maya.getByRole('link', { name: /^Give someone access/ }).count(), 0, 'help starts with the jobs of the reader');
+    await press(maya, 'Everyone’s jobs');
     await maya.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link', { name: /^Give someone access/ }).click();
     await maya.getByText('your account does not cover all of it').waitFor();
-    assert.equal(await maya.locator('ol').getByRole('link').count(), 0, 'no links to pages they cannot open');
+    assert.equal(await maya.locator('section ol').getByRole('link').count(), 0, 'no links to pages they cannot open');
     await accessible(maya, 'help-other');
-    await maya.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link', { name: 'Keep a plan on track' }).click();
-    await maya.locator('ol').getByRole('link', { name: 'Overview' }).click();
+    await maya.getByRole('navigation', { name: 'Jobs in Falcon' }).getByRole('link', { name: /^Keep a plan on track/ }).click();
+    await maya.locator('section ol').getByRole('link', { name: 'Overview' }).click();
     await maya.getByRole('heading', { name: 'Needs attention' }).waitFor();
     // Every step has to lead to a page that opens.
     await admin.goto(`${URL_}/help`);
@@ -1033,7 +1047,7 @@ try {
     await list.first().waitFor();
     const jobs = await list.evaluateAll((all) => all.map((a) => a.href)), pages = new Set();
     assert.equal(jobs.length, 18);
-    for (const job of jobs) { await admin.goto(job); await admin.locator('ol li').first().waitFor(); for (const href of await admin.locator('ol').getByRole('link').evaluateAll((all) => all.map((a) => a.href))) pages.add(href); }
+    for (const job of jobs) { await admin.goto(job); await admin.locator('section ol li').first().waitFor(); for (const href of await admin.locator('section ol').getByRole('link').evaluateAll((all) => all.map((a) => a.href))) pages.add(href); }
     const left = [...pages];
     await Promise.all([1, 2, 3].map(async () => {
       const tab = await admin.context().newPage();

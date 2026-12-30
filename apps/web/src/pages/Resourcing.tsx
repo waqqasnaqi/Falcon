@@ -34,7 +34,7 @@ export function Resourcing() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
-        <div><h1>Resourcing</h1>
+        <div className="min-w-0 max-sm:flex-1"><h1>Resourcing</h1>
           <p className="text-quiet">{assigned} {assigned === 1 ? 'person' : 'people'} assigned.{overall.needed > 0 && <> On average the work needs {short(overall.needed)} places, and <strong className={`font-semibold ${overall.open >= 0.005 ? 'text-bad' : 'text-ink'}`}>{overall.open >= 0.005 ? `${short(overall.open)} are open` : 'all of them are filled'}</strong>.</>}</p></div>
         <ExportButton path={`/plans/${planId}/resourcing?${query}`} />
       </div>

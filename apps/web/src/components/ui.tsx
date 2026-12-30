@@ -8,8 +8,8 @@ const VARIANTS = {
   quiet: 'text-slate hover:bg-raised',
   danger: 'text-bad hover:bg-bad-soft',
 };
-export function Button({ variant = 'plain', className = '', ...props }: ComponentProps<'button'> & { variant?: keyof typeof VARIANTS }) {
-  return <button type="button" {...props} className={`inline-flex h-9 items-center justify-center rounded-[5px] px-3.5 font-medium whitespace-nowrap disabled:opacity-60 ${VARIANTS[variant]} ${className}`} />;
+export function Button({ variant = 'plain', busy, className = '', ...props }: ComponentProps<'button'> & { variant?: keyof typeof VARIANTS; /** Waiting for the server. It cannot be pressed again, and shows a moving line if that takes a while. */ busy?: boolean }) {
+  return <button type="button" aria-busy={busy} disabled={busy} {...props} className={`btn inline-flex h-9 items-center justify-center rounded-[5px] px-3.5 font-medium whitespace-nowrap ${VARIANTS[variant]} ${className}`} />;
 }
 
 /** The page as it is shown now, filters included, as an Excel file. */
@@ -17,7 +17,7 @@ export function ExportButton({ path }: { path: string }) {
   const [busy, setBusy] = useState(false);
   const notify = useNotify();
   const run = async () => { setBusy(true); try { await download(`/excel${path}`); notify({ message: 'Excel file downloaded' }); } catch (e) { notify({ message: messageOf(e), bad: true }); } finally { setBusy(false); } };
-  return <Button disabled={busy} onClick={run}>{busy ? 'Exporting…' : 'Export to Excel'}</Button>;
+  return <Button busy={busy} aria-label="Export to Excel" onClick={run}>Export<span className="max-sm:hidden">&nbsp;to Excel</span></Button>;
 }
 const needsConfirming = (e: unknown) => e instanceof ApiFailure && ['over-allocated', 'overrides-lost'].includes(e.body.code);
 
@@ -84,7 +84,7 @@ export function Form({ action, submit, anyway, children, onCancel }: { action: (
         {failure && <p role="alert" className="rounded-[5px] bg-bad-soft px-3 py-2 whitespace-pre-line text-bad">{failure.message}</p>}
         <div className="flex justify-end gap-2">
           {onCancel && <Button onClick={onCancel}>Cancel</Button>}
-          <Button type="submit" variant="main" disabled={busy}>{asked ? anyway : submit}</Button>
+          <Button type="submit" variant="main" busy={busy}>{asked ? anyway : submit}</Button>
         </div>
       </form>
     </Errors>
@@ -95,11 +95,11 @@ export function Dialog({ title, description, onClose, children, side = false }: 
   return (
     <D.Root open onOpenChange={(open) => !open && onClose()}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-40 bg-[rgb(10_20_28/.45)]" />
+        <D.Overlay className="fade-in fixed inset-0 z-40 bg-[rgb(10_20_28/.45)]" />
         {/* Starts in the first field of a form rather than on Close. */}
         <D.Content onOpenAutoFocus={(e) => { const first = side ? null : (e.currentTarget as HTMLElement).querySelector<HTMLElement>('form :is(input, select, textarea):not([type=hidden], :disabled)'); if (first) { e.preventDefault(); first.focus(); } }} {...(!description && { 'aria-describedby': undefined })} className={side
           ? 'panel-in fixed inset-y-0 right-0 z-50 w-full max-w-[620px] overflow-y-auto bg-surface p-6 shadow-panel'
-          : 'fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-[480px] -translate-1/2 overflow-y-auto rounded-[8px] bg-surface p-6 shadow-panel'}>
+          : 'dialog-in fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-[480px] -translate-1/2 overflow-y-auto rounded-[8px] bg-surface p-6 shadow-panel'}>
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <D.Title className="text-[18px]">{title}</D.Title>
@@ -118,7 +118,7 @@ export function Dialog({ title, description, onClose, children, side = false }: 
 export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
   return (
     <div role="group" aria-label={label} className="flex rounded-[5px] border border-line bg-surface p-0.5">
-      {options.map(([v, text]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={`h-[30px] rounded-[4px] px-3 whitespace-nowrap ${v === value ? 'bg-slate font-medium text-on-slate' : 'text-quiet hover:bg-raised hover:text-ink'}`}>{text}</button>)}
+      {options.map(([v, text]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={`h-[30px] rounded-[4px] px-3 whitespace-nowrap transition-colors ${v === value ? 'bg-slate font-medium text-on-slate' : 'text-quiet hover:bg-raised hover:text-ink'}`}>{text}</button>)}
     </div>
   );
 }
@@ -148,7 +148,7 @@ export function Confirm({ title, children, action, anyway, danger, run, onClose 
     <Dialog title={title} onClose={onClose}>
       <div className="text-quiet">{children}</div>
       {error && <p role="alert" className="mt-4 rounded-[5px] bg-bad-soft px-3 py-2 whitespace-pre-line text-bad">{error}</p>}
-      <div className="mt-5 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'main'} className={danger ? 'border border-current' : ''} disabled={busy} onClick={go}>{asked ? anyway : action}</Button></div>
+      <div className="mt-5 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'main'} className={danger ? 'border border-current' : ''} busy={busy} onClick={go}>{asked ? anyway : action}</Button></div>
     </Dialog>
   );
 }
@@ -173,7 +173,7 @@ export function Notifications({ children }: { children: ReactNode }) {
       {children}
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-6 z-[60] flex justify-center px-4">
         {note && (
-          <div className="pointer-events-auto flex items-center gap-3 rounded-[6px] border border-line bg-surface px-4 py-2.5 shadow-panel">
+          <div key={note.id} className="toast-in pointer-events-auto flex items-center gap-3 rounded-[6px] border border-line bg-surface px-4 py-2.5 shadow-panel">
             <span className={note.bad ? 'text-bad' : ''}>{note.message}</span>
             {note.action && <button type="button" className="font-medium text-slate underline" onClick={() => { setNote(undefined); note.action!.run(); }}>{note.action.label}</button>}
             <button type="button" className="text-quiet underline" onClick={() => setNote(undefined)}>Dismiss</button>
@@ -194,7 +194,9 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export function Failed({ error, retry }: { error: unknown; retry: () => void }) {
   return <Empty title={messageOf(error)}><Button className="mt-4" onClick={retry}>Try again</Button></Empty>;
 }
-export const Loading = () => <p role="status" className="py-14 text-quiet">Loading…</p>;
+/** The outline of a page. It waits a moment before it shows, so a quick answer does not make the page flicker. */
+export const Loading = () => <div role="status" className="loading grid gap-3 pt-5 pb-14"><span className="sr-only">Loading…</span>
+  {['h-7 max-w-52', 'mb-4 h-4 max-w-96', ...Array<string>(6).fill('h-9')].map((size, i) => <span key={i} aria-hidden className={`rounded-[5px] bg-line ${size}`} />)}</div>;
 
 const STATUS_COLOUR: Record<string, string> = { 'At Risk': 'var(--warn)', Delayed: 'var(--bad)', Complete: 'var(--good)', 'In Progress': 'var(--slate)', Planned: 'var(--bar)', Active: 'var(--good)', Achieved: 'var(--good)', Missed: 'var(--bad)', 'On Hold': 'var(--warn)' };
 export const statusColour = (status: string) => STATUS_COLOUR[status] ?? 'var(--quiet)';

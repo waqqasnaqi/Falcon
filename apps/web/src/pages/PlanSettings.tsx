@@ -27,8 +27,8 @@ export function PlanSettings() {
   const done = async (message: string) => { await refresh(); setChoice(undefined); close(); notify({ message }); };
   const editOwn = canWrite && own;
   return (
-    <main className="mx-auto grid w-full max-w-[860px] gap-10 px-6 py-8">
-      <div className="flex items-start justify-between gap-4"><div><h1>Plan settings</h1><p className="text-quiet">Working days and hours decide what this plan costs and how many people it needs.</p></div><ExportButton path={`${base}/settings`} /></div>
+    <main className="grid w-full max-w-[860px] gap-10 px-6 pt-5 pb-10">
+      <div className="flex items-start justify-between gap-4"><div className="min-w-0 max-sm:flex-1"><h1>Plan settings</h1><p className="text-quiet">Working days and hours decide what this plan costs and how many people it needs.</p></div><ExportButton path={`${base}/settings`} /></div>
       <section className="[&_form>div:last-child]:justify-start">
         <h2 className="mb-3">Working time</h2>
         <Form key={`${hours} ${calendar}`} submit="Save settings" action={async (v) => { await saveChanges(`${base}/settings`, { hoursPerDay: hours, calendar }, { hoursPerDay: v.hoursPerDay, calendar: v.calendar }); await done('Settings saved'); }}>

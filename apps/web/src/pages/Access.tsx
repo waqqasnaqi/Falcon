@@ -17,8 +17,8 @@ export function AccessPage() {
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const { username, person, superAdmin, groups, pages, permissions, areas } = view.data;
   return (
-    <main className="mx-auto grid w-full max-w-[860px] gap-8 px-6 py-8">
-      <div><h1>My access</h1><p className="max-w-[70ch] text-quiet">You are signed in as {username}{person ? `, linked to ${person} in the directory` : ', not linked to a person in the directory'}. {superAdmin ? 'You are a SuperAdmin, so you can see and change everything.' : 'Access comes from your groups. To change it, ask a SuperAdmin.'}</p></div>
+    <main className="grid w-full max-w-[860px] gap-8 px-6 pt-5 pb-10">
+      <div className="min-w-0 max-sm:flex-1"><h1>My access</h1><p className="max-w-[70ch] text-quiet">You are signed in as {username}{person ? `, linked to ${person} in the directory` : ', not linked to a person in the directory'}. {superAdmin ? 'You are a SuperAdmin, so you can see and change everything.' : 'Access comes from your groups. To change it, ask a SuperAdmin.'}</p></div>
       {!superAdmin && <section><h2 className="mb-2">Your groups</h2>
         {groups.length ? <TableBox label="Your groups"><thead><tr><th>Group</th><th>Roles it gives you</th></tr></thead><tbody>{groups.map((g) => <tr key={g.name}><td className="font-medium">{g.name}</td><td>{g.roles.join(', ') || <span className="text-quiet">None</span>}</td></tr>)}</tbody></TableBox>
           : <p className="text-quiet">You are not in any group yet, so you cannot open any pages.</p>}</section>}

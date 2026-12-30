@@ -31,7 +31,7 @@ export function Cost() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-4 px-6 pt-5">
-        <div><h1>Cost</h1><p className="text-quiet"><strong className="font-semibold text-ink">{plan.currency} {money(costs.total)}</strong> {periods.length > 0 && `from ${dateRange(from, to)}`}, worked out from the plan as it is now. Select an amount to see what makes it up.</p></div>
+        <div className="min-w-0 max-sm:flex-1"><h1>Cost</h1><p className="text-quiet"><strong className="font-semibold text-ink">{plan.currency} {money(costs.total)}</strong> {periods.length > 0 && `from ${dateRange(from, to)}`}, worked out from the plan as it is now. Select an amount to see what makes it up.</p></div>
         <ExportButton path={`${base}?${query}`} />
       </div>
       <div className="px-6 pt-4 pb-4"><FilterBar filter={filter} fields={[
@@ -64,5 +64,5 @@ export function Cost() {
 function Bars({ cells, currency, periods }: { cells: string[]; currency: string; periods: PeriodView[] }) {
   const peak = Math.max(1, ...cells.map(Number));
   return <tr aria-hidden><td className="sticky left-0 z-10 border-b border-line bg-surface pl-6 text-[13px] text-quiet">Cost by period</td><td colSpan={2} className="border-b border-line" />
-    {cells.map((v, i) => <td key={i} className="h-[70px] border-b border-l border-line px-2 align-bottom" title={`${periodLabel(periods[i]!)}: ${currency} ${moneyExact(v)}`}>{Number(v) > 0 && <span className="mx-auto block w-5 rounded-t-[3px] border-[1.5px] border-b-0 border-quiet" style={{ height: `${(Number(v) / peak) * 56}px` }} />}</td>)}</tr>;
+    {cells.map((v, i) => <td key={i} className="h-[70px] border-b border-l border-line px-2 align-bottom" title={`${periodLabel(periods[i]!)}: ${currency} ${moneyExact(v)}`}>{Number(v) > 0 && <span className="grow-up mx-auto block w-5 rounded-t-[3px] border-[1.5px] border-b-0 border-quiet" style={{ height: `${(Number(v) / peak) * 56}px` }} />}</td>)}</tr>;
 }

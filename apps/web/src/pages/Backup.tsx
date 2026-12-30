@@ -24,8 +24,8 @@ export function Backup() {
     setChecked({ title, report: await api<RestoreReport>('POST', `${path}/check`, body), run: () => api('POST', `${path}/restore`, body) }));
   const failed = (about: string) => problem?.about === about && <div role="alert" className="mt-4 max-w-[80ch] rounded-[5px] bg-bad-soft px-3 py-2 whitespace-pre-line text-bad"><strong className="block font-semibold">Nothing was changed</strong>{problem.message}</div>;
   return (
-    <main className="mx-auto grid w-full max-w-[1000px] gap-10 px-6 py-8">
-      <div><h1>Backup</h1><p className="mt-1 max-w-[68ch] text-quiet">Every save is written to disk before Falcon says it is saved, so stopping the server loses nothing. Backups protect you if the disk is lost or a change needs undoing.</p></div>
+    <main className="grid w-full max-w-[1000px] gap-10 px-6 pt-5 pb-10">
+      <div className="min-w-0 max-sm:flex-1"><h1>Backup</h1><p className="mt-1 max-w-[68ch] text-quiet">Every save is written to disk before Falcon says it is saved, so stopping the server loses nothing. Backups protect you if the disk is lost or a change needs undoing.</p></div>
       <section>
         <h2>Back up and restore with Excel</h2>
         <p className="mt-1 mb-4 max-w-[68ch] text-quiet">One workbook holds every plan, person, rate, saved version and the full history. Keep it somewhere private: it includes pay rates and contact details. It never includes passwords or permissions.</p>

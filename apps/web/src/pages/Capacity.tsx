@@ -56,7 +56,7 @@ export function Capacity() {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
-        <div><h1>Team capacity</h1>
+        <div className="min-w-0 max-sm:flex-1"><h1>Team capacity</h1>
           <p className="max-w-[75ch] text-quiet">{people ? <><strong className="font-semibold text-ink">{dayCount(total.available)} days</strong> from {plural(people, 'person', 'people')}, {dateRange(from, to)}. Leave takes {dayCount(total.leave)} and holidays {dayCount(total.holidays)}.</> : dateRange(from, to)}{view.data.shortened && <span className="text-warn"> {view.data.shortened}</span>}</p></div>
         <ExportButton path={`/capacity/days?${query}`} />
       </div>
@@ -85,7 +85,7 @@ function ChartRow({ periods, available, lost }: { periods: PeriodView[]; availab
       <NameCell className="h-[92px] pl-6"><span className="grid gap-1 text-[13px] text-quiet"><span className="flex items-center gap-2"><span aria-hidden className="size-2.5 rounded-[2px] bg-leave" />Lost to leave</span><span className="flex items-center gap-2"><span aria-hidden className="size-2.5 rounded-[2px] bg-have" />Available</span></span></NameCell>
       {periods.map((p, i) => <td key={p.key} className="group relative h-[92px] border-b border-l border-line p-0 align-bottom">
         <span className="sr-only">{dayCount(available[i]!)} days available, {dayCount(lost[i]!)} lost to leave</span>
-        <span aria-hidden className="mx-auto flex w-6 flex-col gap-0.5">
+        <span aria-hidden className="grow-up mx-auto flex w-6 flex-col gap-0.5">
           {lost[i]! > 0 && <span className="rounded-t-[4px] bg-leave" style={{ height: height(lost[i]!) }} />}
           {available[i]! > 0 && <span className={`bg-have ${lost[i]! > 0 ? '' : 'rounded-t-[4px]'}`} style={{ height: height(available[i]!) }} />}
         </span>

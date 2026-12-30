@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
-import { canAccess, type OverviewView, type PeriodView, type SetupStep, type StreamView } from '@falcon/shared';
+import { canAccess, hasPermission, type OverviewView, type PeriodView, type SetupStep, type StreamView } from '@falcon/shared';
 import { get, refresh, toQuery } from '../api.ts';
 import { CostOutlook } from '../components/CostOutlook.tsx';
 import { FilterBar } from '../components/FilterBar.tsx';
@@ -9,7 +9,7 @@ import { BarRow, NameCell, PeriodGrid, VIEW_BY, periodLabel } from '../component
 import { Button, ExportButton, Failed, Loading, StatusDot, useNotify } from '../components/ui.tsx';
 import { date, dateRange, money, moneyExact, plural } from '../format.ts';
 import { useAccess } from '../session.ts';
-import { EditPlan } from './Plans.tsx';
+import { CommitPlan, EditPlan } from './Plans.tsx';
 
 const PAGE = { project: '/plans/$plan/project', milestones: '/plans/$plan/milestones', resourcing: '/plans/$plan/resourcing', budget: '/plans/$plan/budget', teams: '/plans/$plan/teams' } as const;
 const link = 'text-slate underline decoration-line underline-offset-3 hover:decoration-current';
@@ -26,10 +26,12 @@ export function Overview() {
   const notify = useNotify();
   const view = useQuery({ queryKey: ['overview', planId, query], queryFn: () => get<OverviewView>(`/plans/${planId}/overview?${query}`), placeholderData: keepPreviousData });
   const [editing, setEditing] = useState(false);
+  const [committing, setCommitting] = useState(false);
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const v = view.data, { plan, periods, streams, costs, staffing } = v;
   const unfinished = v.steps.some((s) => !s.done);
+  const canCommit = !plan.committed && plan.status !== 'Closed' && plan.lineCount > 0 && canAccess(access, 'plan.plans', 'write') && hasPermission(access, 'commit-plan');
   const about = [plan.manager && `managed by ${plan.manager}`, plan.sponsor && `sponsored by ${plan.sponsor}`].filter(Boolean).join(', ');
   const started = !!streams?.length || !!costs?.forecast.some((c) => Number(c)) || !!v.planMilestones.length;
   return (
@@ -39,7 +41,7 @@ export function Overview() {
           <h1>{plan.name}</h1>
           <p className="mt-1 text-quiet"><span className="mr-2 inline-flex align-middle"><StatusDot status={plan.status} /></span><span>{plan.status}{plan.committed ? ' and committed' : ''}, {dateRange(plan.startDate, plan.endDate)}{about && `, ${about}`}</span></p>
         </div>
-        <div className="flex flex-wrap gap-2"><ExportButton path={`/plans/${planId}/overview?${query}`} />{canAccess(access, 'plan.plans', 'write') && <Button onClick={() => setEditing(true)}>Edit details</Button>}</div>
+        <div className="flex flex-wrap gap-2"><ExportButton path={`/plans/${planId}/overview?${query}`} />{canAccess(access, 'plan.plans', 'write') && <Button onClick={() => setEditing(true)}>Edit details</Button>}{canCommit && <Button variant={unfinished ? 'plain' : 'main'} onClick={() => setCommitting(true)}>Commit plan</Button>}</div>
       </div>
       {unfinished && plan.status !== 'Closed' && <Setup steps={v.steps} planId={planId} />}
 
@@ -75,6 +77,7 @@ export function Overview() {
               plan={['Needed', staffing.map((s) => s.needed)]} got={['Assigned', staffing.map((s) => s.filled)]} show={people} exact={(n) => String(Number(n.toFixed(2)))} />}
           </PeriodGrid>)}
       </section>}
+      {committing && <CommitPlan plan={plan} onClose={() => setCommitting(false)} />}
       {editing && <EditPlan plan={plan} onClose={() => setEditing(false)} onDone={async () => { await refresh(); setEditing(false); notify({ message: 'Plan saved' }); }} />}
     </main>
   );
@@ -98,7 +101,7 @@ function Pair({ periods, title, link: more, plan, got, show, exact }: { periods:
         const [a, b] = [plan[1][i]!, got?.[1][i] ?? null];
         return (
           <td key={p.key} className="border-b border-l border-line px-1.5 pb-2 text-right align-bottom text-[13px]" title={`${periodLabel(p)}: ${plan[0].toLowerCase()} ${exact(a)}${b === null ? '' : `, ${got![0].toLowerCase()} ${exact(b)}`}`}>
-            <span aria-hidden className="mb-1.5 flex h-[66px] items-end justify-center gap-0.5 border-b border-line">
+            <span aria-hidden className="grow-up mb-1.5 flex h-[66px] items-end justify-center gap-0.5 border-b border-line">
               {a > 0 && <span className="w-full max-w-4 rounded-t-[3px] border-[1.5px] border-b-0 border-quiet" style={{ height: height(a) }} />}{b !== null && b > 0 && <span className="w-full max-w-4 rounded-t-[3px] bg-have" style={{ height: height(b) }} />}
             </span>
             <span className="block leading-5 text-quiet"><span className="sr-only">{plan[0]} </span>{show(a)}</span>

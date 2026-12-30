@@ -164,7 +164,7 @@ export function PlanGrid({ data, canWrite, act, stale, view, adding, chosen, set
               <tr key={`g-${row.name}`} style={{ height: ROW }}>
                 <th scope="rowgroup" className={`${name} bg-raised font-semibold`}><span className="flex items-center gap-2">{box(`Select all in ${row.name}`, row.lines.map((l) => l.id))}
                   <button type="button" aria-expanded={!row.closed} onClick={() => { const next = new Set(closed); row.closed ? next.delete(row.name) : next.add(row.name); setClosed(next); }} className="flex min-w-0 items-center gap-2 rounded px-1 py-1 hover:underline">
-                    <svg aria-hidden viewBox="0 0 10 10" className={`size-2.5 shrink-0 ${row.closed ? '-rotate-90' : ''}`}><path d="m1 3 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg><span className="truncate">{row.name}</span> <span className="font-normal text-quiet">{row.lines.length}</span></button></span></th>
+                    <svg aria-hidden viewBox="0 0 10 10" className={`size-2.5 shrink-0 transition-transform ${row.closed ? '-rotate-90' : ''}`}><path d="m1 3 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg><span className="truncate">{row.name}</span> <span className="font-normal text-quiet">{row.lines.length}</span></button></span></th>
                 <td colSpan={width - 1} className="border-b border-line bg-raised" />
               </tr>
             );

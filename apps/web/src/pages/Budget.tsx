@@ -193,7 +193,7 @@ function Bars({ row }: { row: BudgetRow }) {
     <tr aria-hidden><td className="sticky left-0 z-10 border-b border-line bg-surface pl-6 text-[13px] text-quiet"><span className="flex items-center gap-2"><span className="size-3 rounded-[3px] border-[1.5px] border-quiet" />Forecast</span><span className="mt-1 flex items-center gap-2"><span className="size-3 rounded-[3px] bg-have" />Actual</span></td>
       <td colSpan={4} className="border-b border-line" />
       {row.cells.map((c, i) => <td key={i} className="h-[76px] border-b border-l border-line px-2 align-bottom" title={`Forecast ${moneyExact(c.forecast)}${c.actual === null ? '' : `, actual ${moneyExact(c.actual)}`}`}>
-        <span className="flex items-end justify-center gap-0.5">{Number(c.forecast) > 0 && <span className="w-4 rounded-t-[3px] border-[1.5px] border-b-0 border-quiet" style={{ height: height(c.forecast) }} />}{c.actual !== null && <span className="w-4 rounded-t-[3px] bg-have" style={{ height: height(c.actual) }} />}</span></td>)}
+        <span className="grow-up flex items-end justify-center gap-0.5">{Number(c.forecast) > 0 && <span className="w-4 rounded-t-[3px] border-[1.5px] border-b-0 border-quiet" style={{ height: height(c.forecast) }} />}{c.actual !== null && <span className="w-4 rounded-t-[3px] bg-have" style={{ height: height(c.actual) }} />}</span></td>)}
     </tr>
   );
 }

@@ -10,7 +10,7 @@ export function CostOutlook({ whole, currency }: { whole: BudgetView['whole']; c
   const over = left !== null && Number(left) < 0;
   return <>
     <p className="mt-0.5 text-quiet">Expected to cost <strong className="font-semibold text-ink">{currency} {money(estimate)}</strong>{left === null ? '. No budget is set.' : Math.round(Number(left)) === 0 ? ', exactly the budget.' : <>, which is <strong className={`font-semibold ${over ? 'text-bad' : 'text-good'}`}>{money(String(Math.abs(Number(left))))} {over ? 'over' : 'under'}</strong> the budget.</>}</p>
-    <div aria-hidden className="relative mt-4 h-5">
+    <div aria-hidden className="grow-across relative mt-4 h-5">
       <span className="absolute inset-y-0 left-0 rounded-l-[4px] bg-have" style={{ width: share(spent) }} />
       <span className={`absolute inset-y-0 rounded-r-[4px] border-[1.5px] border-quiet ${spent ? 'ml-0.5' : 'rounded-l-[4px]'}`} style={{ left: share(spent), width: `max(0px, calc(${share(coming)} - 2px))` }} />
       {budget && <span className="absolute -inset-y-1.5 w-[3px] -translate-x-full rounded-full bg-ink" style={{ left: share(end) }} />}

@@ -5,7 +5,7 @@ import { PLAN_STATUSES, canAccess, hasPermission, type PlanSummary, type PlansVi
 import { api, get, refresh, toQuery } from '../api.ts';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { Button, Confirm, ExportButton, Dialog, Empty, Failed, Field, Form, Loading, RowMenu, StatusDot, saveChanges, useNotify } from '../components/ui.tsx';
-import { date, money, moneyExact } from '../format.ts';
+import { date, localToday, money, moneyExact } from '../format.ts';
 import { planHome } from '../navigation.ts';
 import { useAccess } from '../session.ts';
 
@@ -27,8 +27,8 @@ export function Plans() {
   const close = () => setOpen(undefined);
   const done = async (message: string) => { await refresh(); close(); notify({ message }); };
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 py-8">
-      <div className="mb-4 flex items-center justify-between gap-4">
+    <main className="w-full max-w-[1600px] px-6 pt-5 pb-10">
+      <div className="mb-4 flex items-start justify-between gap-4">
         <h1>Plans</h1>
         <div className="flex gap-2"><ExportButton path={`/plans?${query}`} />{canWrite && <Button variant="main" onClick={() => setOpen({ kind: 'new' })}>Create plan</Button>}</div>
       </div>
@@ -66,15 +66,30 @@ export function Plans() {
       {open?.kind === 'duplicate' && <Dialog title={`Duplicate ${open.plan.name}`} description="Copies its setup, work, costs and milestones. The copy is an uncommitted draft." onClose={close}>
         <Form submit="Duplicate plan" onCancel={close} action={async (v) => { await api('POST', `/plans/${open.plan.id}/duplicate`, v); await done(`${v.name} created`); }}><Field label="Name of the copy" name="name" defaultValue={`${open.plan.name} copy`} /></Form>
       </Dialog>}
-      {open?.kind === 'commit' && <Confirm title={open.plan.committed ? `Uncommit ${open.plan.name}?` : `Commit ${open.plan.name}?`} action={open.plan.committed ? 'Uncommit plan' : 'Commit plan'} anyway="Commit anyway" onClose={close}
-        run={async (confirmed) => { await api('POST', `/plans/${open.plan.id}/committed`, { committed: !open.plan.committed, confirmed }); await done(open.plan.committed ? 'Plan uncommitted' : 'Plan committed'); }}>
-        {open.plan.committed ? 'It will no longer count towards people\'s total allocation.' : 'It will count towards people\'s total allocation across plans. Keep drafts and what-if copies uncommitted.'}
-      </Confirm>}
+      {open?.kind === 'commit' && <CommitPlan plan={open.plan} onClose={close} />}
       {open?.kind === 'delete' && <Confirm title={`Delete ${open.plan.name}?`} action="Delete plan" danger onClose={close} run={async () => { await api('DELETE', `/plans/${open.plan.id}`); await done(`${open.plan.name} deleted`); }}>
         This removes its {open.plan.lineCount} {open.plan.lineCount === 1 ? 'line' : 'lines'}, teams, people assignments, rates, milestones and saved versions. It cannot be undone.
       </Confirm>}
     </main>
   );
+}
+
+/** Committing also saves a version, so what was agreed can always be found again. */
+export function CommitPlan({ plan, onClose }: { plan: PlanSummary; onClose: () => void }) {
+  const access = useAccess(), notify = useNotify();
+  const keeps = !plan.committed && canAccess(access, 'plan.audit', 'write');
+  const [keep, setKeep] = useState(keeps);
+  const run = async (confirmed: boolean) => {
+    await api('POST', `/plans/${plan.id}/committed`, { committed: !plan.committed, confirmed });
+    // It is committed by now, so a version that fails must not look like a commit that failed.
+    const lost = keep && await api('POST', `/plans/${plan.id}/versions`, { name: `Committed ${date(localToday())}` }).then(() => false, () => true);
+    await refresh();
+    notify(lost ? { message: 'Plan committed, but no version was saved. Save one on the History page.', bad: true } : { message: plan.committed ? 'Plan uncommitted' : keep ? 'Plan committed and a version saved' : 'Plan committed' });
+  };
+  return <Confirm title={plan.committed ? `Uncommit ${plan.name}?` : `Commit ${plan.name}?`} action={plan.committed ? 'Uncommit plan' : 'Commit plan'} anyway="Commit anyway" onClose={onClose} run={run}>
+    {plan.committed ? 'It will no longer count towards people\'s total allocation.' : 'It will count towards people\'s total allocation across plans. Keep drafts and what-if copies uncommitted.'}
+    {keeps && <label className="mt-4 flex items-center gap-2.5 text-ink"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />Save a version of what was agreed</label>}
+  </Confirm>;
 }
 
 export function NewPlan({ plans, onClose }: { plans: PlanSummary[]; onClose: () => void }) {

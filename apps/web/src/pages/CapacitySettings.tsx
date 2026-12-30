@@ -26,8 +26,8 @@ export function CapacitySettingsPage() {
   const shown = calendars.find((c) => c.id === calendar) ?? calendars[0]!;
   const holidays = s.holidays.filter((h) => (h.countryId ?? '') === shown.id), plans = s.followers[shown.id || 'standard'] ?? 0;
   return (
-    <main className="mx-auto grid w-full max-w-[1000px] gap-10 px-6 py-8">
-      <div className="flex items-center justify-between gap-4"><h1>Capacity settings</h1><ExportButton path="/capacity/settings" /></div>
+    <main className="grid w-full max-w-[1000px] gap-10 px-6 pt-5 pb-10">
+      <div className="flex items-start justify-between gap-4"><h1>Capacity settings</h1><ExportButton path="/capacity/settings" /></div>
       <section className="max-w-[640px] [&_form>div:last-child]:justify-start">
         <h2 className="mb-3">Rules</h2>
         <Form key={JSON.stringify([s.sprintDays, s.pastLeaveOpen])} submit="Save rules" action={async (v, data) => {

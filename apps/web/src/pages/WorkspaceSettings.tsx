@@ -21,8 +21,8 @@ export function WorkspaceSettings() {
   const done = async (message: string) => { await refresh(); close(); setMonth(undefined); notify({ message }); };
   const moving = month !== undefined && month !== startMonth;
   return (
-    <main className="mx-auto grid w-full max-w-[760px] gap-10 px-6 py-8">
-      <div className="flex items-start justify-between gap-4"><div><h1>Settings</h1><p className="text-quiet">These apply to everyone. Holidays and weekends are under Capacity, Settings.</p></div><ExportButton path="/settings" /></div>
+    <main className="grid w-full max-w-[760px] gap-10 px-6 pt-5 pb-10">
+      <div className="flex items-start justify-between gap-4"><div className="min-w-0 max-sm:flex-1"><h1>Settings</h1><p className="text-quiet">These apply to everyone. Holidays and weekends are under Capacity, Settings.</p></div><ExportButton path="/settings" /></div>
       <section className="[&_form>div:last-child]:justify-start">
         <h2 className="mb-3">Dates</h2>
         <Form key={`${timeZone} ${startMonth}`} submit="Save settings" action={async (v) => { await saveChanges('/settings', { timeZone, startMonth }, { timeZone: v.timeZone, startMonth: Number(v.startMonth) }); await done('Settings saved'); }}>
