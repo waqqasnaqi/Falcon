@@ -101,6 +101,11 @@ GitHub runs all of them on Windows and Linux on every push, the package on the o
 
 `.claude/skills/graphify` holds the [graphify](https://github.com/Graphify-Labs/graphify) skill, version 0.9.135, which maps the code so that you can ask questions about it. Type `/graphify .`. It installs its command the first time, which needs [uv](https://docs.astral.sh/uv/). The map goes in `graphify-out`, which Git ignores. To update the skill, run `graphify install --project` in a copy and take over only the skill folder, because the command also adds hooks that fail for anyone without graphify.
 
+Two design skills are there as well, both under the MIT licence. They are for Claude only and are not part of the app.
+
+- `ui-ux-pro-max`, from [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) at `c5bf3c9`, without its own tests. It is a library of design guidance to search, and needs Python 3. Falcon keeps its own colours, type and wording, so take its palettes and styles as suggestions.
+- `cinematic-scroll-storytelling`, from [MengTo/Skills](https://github.com/MengTo/Skills) at `e822e1e`. It is for landing pages, not for the screens people work in.
+
 ## Rules worth knowing
 
 - Falcon must run on Windows and Linux from the same files. Do not add a library with compiled parts to the server. Build paths with `resolve` or `join`, and keep npm scripts free of shell commands that exist on only one system.

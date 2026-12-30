@@ -5,6 +5,8 @@ dist
 test-results
 *.zip
 data
+!.claude/skills/*/data
+__pycache__
 *.xlsx
 graphify-out
 release
