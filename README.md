@@ -99,12 +99,16 @@ GitHub runs all of them on Windows and Linux on every push, the package on the o
 
 `.claude/settings.json` offers the [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model) plugin to anyone who opens this repository in Claude Code. Start with `/egm:egm` and describe the task: it drafts a design, then reviewers who have not seen the conversation check it. It is third-party, so it is fixed to one reviewed commit. Read what changed before moving `ref` to a newer one.
 
+The same file offers [Ponytail](https://github.com/DietrichGebert/ponytail), also third-party and fixed to one reviewed commit. It is on in every session and pushes for the smallest change that fully works. It runs small scripts at the start of a session and on each message, and keeps a log of session costs in `~/.config/ponytail` on your computer. Type `/ponytail lite` for a lighter touch or `/ponytail off` to stop it.
+
 `.claude/skills/graphify` holds the [graphify](https://github.com/Graphify-Labs/graphify) skill, version 0.9.135, which maps the code so that you can ask questions about it. Type `/graphify .`. It installs its command the first time, which needs [uv](https://docs.astral.sh/uv/). The map goes in `graphify-out`, which Git ignores. To update the skill, run `graphify install --project` in a copy and take over only the skill folder, because the command also adds hooks that fail for anyone without graphify.
 
-Two design skills are there as well, both under the MIT licence. They are for Claude only and are not part of the app.
+Four more skills are there as well. They are for Claude only and are not part of the app.
 
-- `ui-ux-pro-max`, from [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) at `c5bf3c9`, without its own tests. It is a library of design guidance to search, and needs Python 3. Falcon keeps its own colours, type and wording, so take its palettes and styles as suggestions.
-- `cinematic-scroll-storytelling`, from [MengTo/Skills](https://github.com/MengTo/Skills) at `e822e1e`. It is for landing pages, not for the screens people work in.
+- `ui-ux-pro-max`, from [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) at `c5bf3c9`, under the MIT licence and without its own tests. It is a library of design guidance to search, and needs Python 3. Falcon keeps its own colours, type and wording, so take its palettes and styles as suggestions.
+- `cinematic-scroll-storytelling`, from [MengTo/Skills](https://github.com/MengTo/Skills) at `e822e1e`, under the MIT licence. It is for landing pages, not for the screens people work in.
+- `unslop`, from [heydamir/unslop](https://github.com/heydamir/unslop) at `86c7e48`, by Damir Sokolovsky, under CC BY 4.0. It finds and fixes interface work that looks machine-made. Falcon’s colours, type and wording win here too.
+- `claude-automation-recommender`, from Anthropic’s [claude-code-setup](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-code-setup) at `c9308d8`. It suggests hooks, skills and connections for this repository and changes nothing itself.
 
 ## Rules worth knowing
 
