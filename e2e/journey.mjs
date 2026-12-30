@@ -996,7 +996,8 @@ try {
       const nadia = await join('Nadia Rahimi', lending); await join('Lena Fischer', lending); await join('Otto Brandt', web);
       await call('POST', '/users', { username: 'nadia', password, groupIds: [groups.find((g) => g.name === 'Team members').id], personId: nadia });
     }, PW);
-    const nadia = await signIn('nadia', {}, 'Leave');
+    // Computers without a graphics card, such as GitHub's, need many seconds to draw the garden.
+    const nadia = await signIn('nadia', {}, 'Leave'); nadia.setDefaultTimeout(40_000);
     await nadia.getByRole('link', { name: 'Kudos', exact: true }).click();
     await nadia.getByRole('group', { name: 'Loans' }).or(nadia.getByText('Loans', { exact: true })).first().waitFor();
     await nadia.getByRole('group', { name: 'Online' }).or(nadia.getByText('Online', { exact: true })).first().waitFor();
@@ -1027,7 +1028,7 @@ try {
     await nadia.goto(`${URL_}/kudos?view=list`);
     await nadia.getByRole('row', { name: /Otto Brandt.*Thanks.*Nadia Rahimi/ }).waitFor();
     await accessible(nadia, 'kudos-list');
-    const phone = await signIn('nadia', { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' }, 'Leave');
+    const phone = await signIn('nadia', { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' }, 'Leave'); phone.setDefaultTimeout(40_000);
     for (const [name, path] of [['garden', '/kudos'], ['kudos-list', '/kudos?view=list']]) {
       await phone.goto(URL_ + path); await phone.getByRole('heading', { name: 'Kudos garden' }).waitFor(); await phone.getByText('Lena Fischer').first().waitFor();
       assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways on a phone`);
