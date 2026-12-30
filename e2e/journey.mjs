@@ -490,7 +490,7 @@ try {
     await admin.goto(`${URL_}/people`);
     const dialog = admin.getByRole('dialog'), add = async (name) => { await press(admin, 'Add person'); await fill(admin, { Name: name, Employer: 'Umbrella' }); await dialog.getByRole('button', { name: 'Add person' }).click(); await press(admin, `Edit ${name}`); };
     await add('Typed Twice');
-    await press(admin, 'Delete person');
+    await press(admin, 'Delete person'); await dialog.waitFor();
     await accessible(admin, 'delete-person');
     await press(admin, 'Delete person');
     await admin.getByText('Typed Twice deleted').waitFor();
@@ -503,7 +503,7 @@ try {
     await dialog.getByLabel(/^Active/).uncheck();
     await press(admin, 'Save person');
     await press(admin, 'Edit Greta Vance');
-    await press(admin, 'Erase personal details');
+    await press(admin, 'Erase personal details'); await dialog.waitFor();
     await accessible(admin, 'erase-person');
     await press(admin, 'Erase for good');
     await admin.getByRole('cell', { name: 'Former person 1' }).waitFor();
@@ -578,7 +578,7 @@ try {
     await press(maya, 'Save plan');
     await maya.getByRole('cell', { name: 'Retail' }).waitFor();
     await maya.goto(projectUrl.replace(/\/project.*/, '/overview'));
-    await press(maya, 'Commit plan');
+    await press(maya, 'Commit plan'); await maya.getByRole('dialog').waitFor();
     await accessible(maya, 'commit');
     await maya.getByRole('dialog').getByRole('button', { name: 'Commit plan' }).click();
     await maya.getByText('Plan committed and a version saved').waitFor();
@@ -605,7 +605,7 @@ try {
     await press(maya, 'Commit plan');
     await maya.getByText(/Sam Lee to 200%/).waitFor();
     await accessible(maya, 'commit-warning');
-    await press(maya, 'Cancel');
+    await press(maya, 'Cancel'); await maya.getByRole('dialog').waitFor({ state: 'detached' });
     await accessible(maya, 'plans');
     await tick(maya, 'Status', 'Active', 'On Hold');
     await maya.getByRole('link', { name: 'Payments 2027 copy', exact: true }).waitFor({ state: 'detached' });
@@ -906,7 +906,7 @@ try {
     await menu(boss, 'Actions for viewer', 'Change access');
     await dialog.getByLabel('Plan viewers').uncheck(); await dialog.getByLabel('Auditors').check();
     await send('Save access');
-    await menu(boss, 'Actions for viewer', 'Reset password');
+    await menu(boss, 'Actions for viewer', 'Reset password'); await dialog.getByLabel('New password').waitFor();
     await accessible(boss, 'reset-password');
     const next = await dialog.getByLabel('New password').inputValue();
     assert.match(next, /^(\w{4}-){3}\w{4}$/);
