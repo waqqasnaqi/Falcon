@@ -488,6 +488,12 @@ This covers R12: working in the grid, the order of work, and moving lines by dra
 | Undo | One request puts back every line of a move | |
 | Touch | Bars do not drag with a finger; dates are typed | A finger on the timeline has to scroll it |
 | Keyboard and screen readers | Everything a drag does is also in the cells, "Starts after" and the row menu | Dragging cannot be the only way |
+| Zoom | Month, quarter or year, then closer with the buttons, a pinch, or Ctrl and scroll. Close up, the first day of each week is shown | The periods stay those of the other pages, and a drag can still land on a day |
+| Pointing at a bar | Shows its details, and marks everything it waits for and everything that waits for it | A chain of work is hard to follow across many arrows |
+| Movement | Bars, arrows and rows glide to where a change puts them. They follow a drag or pinch directly | It shows what a change did. It is off for people who ask for less movement |
+| Order | Lines are listed by start date until someone drags one by the dots before its name, or uses Move up and Move down. Then that workstream keeps its order for everyone, in exports, copies and versions too. Migration 014 adds `position` | The order is part of how a plan is read, so it belongs to the plan and not to a browser |
+| Sorting | A click on a column heading sorts the lines inside each workstream, for that visit only | Looking at the plan another way must not change it for others |
+| Free chart libraries | SVAR and DHTMLX Community were compared in December 2026 and not used | They drag and link as well, but not with costs on the bars, typed rows, or a question before a move, and they leave critical path to paid editions |
 | Code | `timeline.ts` holds the date arithmetic with tests, `PlanGrid.tsx` the grid, `MoveDialog.tsx` the question, `Dependencies.tsx` the links | |
 | Columns | Month, quarter or year, with quarters and years of the financial year. A part of a year is drawn narrower than a whole one | The same periods as Cost, Budget and Resourcing. Weeks were removed: exact days are in the cells and shown while dragging |
 | Dates on a plan's pages | A financial year of the plan, then a quarter or month of it, or the current month, quarter or year. Older links with other dates still work | Plans are funded and reported by financial year. History keeps exact dates, because it is about when something was changed |

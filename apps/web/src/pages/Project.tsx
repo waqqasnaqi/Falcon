@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { LINE_STATUSES, canAccess, type ApiError, type CostGroupView, type LineField, type LineView, type MovedLine, type PlanSummary, type ProjectView } from '@falcon/shared';
@@ -8,17 +8,18 @@ import { LinkDialog } from '../components/Dependencies.tsx';
 import { FilterBar } from '../components/FilterBar.tsx';
 import { LinePanel } from '../components/LinePanel.tsx';
 import { MoveDialog } from '../components/MoveDialog.tsx';
-import { PlanGrid, type GridActions, type GridView } from '../components/PlanGrid.tsx';
+import { PlanGrid, type GridActions, type GridHandle, type GridView } from '../components/PlanGrid.tsx';
 import { useSaver } from '../components/useSaver.ts';
 import { Button, Confirm, Dialog, Empty, Failed, Field, Form, Loading, Segments, useNotify, ExportButton, type MenuItem } from '../components/ui.tsx';
-import { money, plural } from '../format.ts';
+import { localToday, money, plural } from '../format.ts';
 import { useAccess } from '../session.ts';
 import type { Dates } from '../timeline.ts';
 
 const FIELD_NAMES: Record<string, string> = { name: 'Line', workstream: 'Workstream', startDate: 'Start', endDate: 'End', status: 'Status', description: 'Description', costGroupId: 'Cost group' };
 /** How the grid is shown is a habit rather than part of the plan, so the browser remembers it. */
 const VIEW_KEY = 'falcon.plan-view';
-const savedView = (): GridView => { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}'); return { columns: v.columns === 'timeline' ? 'timeline' : 'all', by: v.by === 'quarter' || v.by === 'year' ? v.by : 'month' }; } catch { return { columns: 'all', by: 'month' }; } };
+const savedView = (): GridView => { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}'); return { columns: v.columns === 'timeline' ? 'timeline' : 'all', by: v.by === 'quarter' || v.by === 'year' ? v.by : 'month', zoom: 1 }; } catch { return { columns: 'all', by: 'month', zoom: 1 }; } };
+const CLOSEST = 6;
 /** A move being asked about. `done` tells the grid whether it went ahead. */
 interface Moving { line: LineView; to?: Dates; done: (moved: boolean) => void }
 
@@ -41,7 +42,9 @@ export function Project() {
   const reload = useCallback(() => queryClient.invalidateQueries({ queryKey: ['project', planId] }), [planId]);
 
   const run = useSaver(reload);
-  const changeView = (change: Partial<GridView>) => { const next = { ...shown, ...change }; setView(next); try { localStorage.setItem(VIEW_KEY, JSON.stringify(next)); } catch { /* Storage is off or full. */ } };
+  useEffect(() => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ columns: shown.columns, by: shown.by })); } catch { /* Storage is off or full. */ } }, [shown.columns, shown.by]);
+  const changeView = (change: Partial<GridView>) => setView((now) => ({ ...now, ...change }));
+  const grid = useRef<GridHandle>(null);
   const move = useCallback((line: LineView, to?: Dates) => new Promise<boolean>((done) => setMoving({ line, ...(to && { to }), done })), []);
 
   const save = useCallback(async (line: LineView, field: LineField, to: string): Promise<boolean> => {
@@ -64,7 +67,7 @@ export function Project() {
 
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
-  const data = view.data;
+  const data = view.data, today = localToday();
   const filtered = Object.values(filter).some(Boolean);
   const archived = filter.archived === 'yes';
   const selected = data.lines.filter((l) => chosen.has(l.id));
@@ -72,17 +75,26 @@ export function Project() {
   const base = `/plans/${planId}`, linked = data.lines.some((l) => l.after.length);
   const act: GridActions = {
     planId, choices: data.choices, run, reload, save, move, open: setOpenId,
+    place: async (line, workstream, before) => {
+      const near = data.lines.filter((l) => l.workstream === line.workstream), back = { from: workstream, workstream: line.workstream, before: near[near.indexOf(line) + 1]?.id ?? null };
+      const put = (to: object, done: string, undo?: () => void) => run(api('POST', `${base}/lines/${line.id}/place`, to), done, undo && { label: 'Undo', run: undo });
+      return put({ from: line.workstream, workstream, before }, workstream === line.workstream ? `${line.name} moved` : `${line.name} moved to ${workstream}`, () => void put(back, 'Put back'));
+    },
     link: (from, to) => setLinking({ from, to }),
     moveLater: ({ id, name }) => void move(data.lines.find((l) => l.id === id) ?? ({ id, name } as LineView)),
     add: (line) => run(api('POST', `${base}/lines`, line), `${line.name} added`),
-    menu: (line): MenuItem[] => [
+    menu: (line): MenuItem[] => {
+      const near = data.lines.filter((l) => l.workstream === line.workstream), i = near.indexOf(line), sortable = canWrite && !archived && !shown.sort;
+      return [
       { label: 'Open details', run: () => setOpenId(line.id) },
+      ...(sortable && i > 0 ? [{ label: 'Move up', run: () => void act.place(line, line.workstream, near[i - 1]!.id) }] : []),
+      ...(sortable && i < near.length - 1 ? [{ label: 'Move down', run: () => void act.place(line, line.workstream, near[i + 2]?.id ?? null) }] : []),
       ...(canWrite ? [
         { label: 'Duplicate', run: () => void run(api('POST', `${base}/lines/${line.id}/duplicate`), `${line.name} duplicated`) },
         { label: line.archived ? 'Restore' : 'Archive', run: () => void run(api('POST', `${base}/lines/${line.id}/archived`, { archived: !line.archived }), `${line.name} ${line.archived ? 'restored' : 'archived'}`) },
         { label: 'Delete', danger: true, run: () => setDeleting(line) },
       ] : []),
-    ],
+    ]; },
   };
   const moved = async (lines: MovedLine[]) => {
     await reload();
@@ -117,10 +129,14 @@ export function Project() {
       {(data.lines.length > 0 || (canWrite && !filtered)) ? <>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line bg-surface px-6 py-2">
           <Segments label="Columns" value={shown.columns} options={[['all', 'All columns'], ['timeline', 'Timeline only']]} onChange={(columns) => changeView({ columns })} />
-          <Segments label="View by" value={shown.by} options={[['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']]} onChange={(by) => changeView({ by })} />
-          {canWrite && !archived && data.lines.length > 0 && <p className="text-[13px] text-quiet pointer-coarse:hidden max-lg:hidden">Drag a bar to move it, or an end to change its length. Drag its circle to the line that comes next.</p>}
+          <Segments label="View by" value={shown.by} options={[['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']]} onChange={(by) => changeView({ by, zoom: 1 })} />
+          <div role="group" aria-label="Timeline" className="flex items-center gap-1">
+            <Button className="px-3!" aria-label="Zoom out" disabled={shown.zoom <= 1} onClick={() => grid.current!.zoom(1 / 1.5)}>−</Button><Button className="px-3!" aria-label="Zoom in" title="Or hold Ctrl and scroll, or pinch" disabled={shown.zoom >= CLOSEST} onClick={() => grid.current!.zoom(1.5)}>+</Button>
+            {data.plan.startDate <= today && data.plan.endDate >= today && <Button variant="quiet" onClick={() => grid.current!.showToday()}>Today</Button>}</div>
+          {shown.sort && <Button variant="quiet" onClick={() => changeView({ sort: undefined })}>Back to the plan’s order</Button>}
+          {canWrite && !archived && !shown.sort && data.lines.length > 0 && <p className="text-[13px] text-quiet pointer-coarse:hidden max-lg:hidden">Drag a bar to move it, or an end to change its length. Drag its circle to the line that comes next, or the dots before a name to reorder.</p>}
         </div>
-        <PlanGrid chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} act={act} view={shown} adding={canWrite && !filtered} stale={view.isPlaceholderData} />
+        <PlanGrid ref={grid} onZoom={(by) => setView((now) => ({ ...now, zoom: Math.min(CLOSEST, Math.max(1, now.zoom * by)) }))} onSort={(sort) => changeView({ sort })} chosen={chosen} setChosen={setChosen} data={data} canWrite={canWrite} act={act} view={shown} adding={canWrite && !filtered} stale={view.isPlaceholderData} />
       </> : (
         <div className="border-t border-line bg-surface px-6">
           <Empty title={filtered ? 'No lines match these filters' : 'No work in this plan yet'}>

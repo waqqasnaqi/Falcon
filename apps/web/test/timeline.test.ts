@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { arrow, dayAt, daysBetween, lengthOf, partOf, pull, usualDates, xOf, type Edge } from '../src/timeline.ts';
+import { arrow, chain, dayAt, daysBetween, lengthOf, partOf, pull, usualDates, xOf, type Edge } from '../src/timeline.ts';
 
 const edges: Edge[] = [{ from: '2027-01-01', to: '2027-01-31', left: 100, width: 62 }, { from: '2027-02-01', to: '2027-02-28', left: 162, width: 56 }, { from: '2027-03-01', to: '2027-03-31', left: 218, width: 62 }];
 const plan = { startDate: '2027-01-01', endDate: '2027-12-31' }, line = { startDate: '2027-02-01', endDate: '2027-02-28' };
@@ -37,4 +37,11 @@ it('goes straight to the next bar when there is room, and round when there is no
   expect(arrow({ x: 10, y: 20 }, { x: 60, y: 60 }, 40)).toBe('M10 20H17V60H59');
   expect(arrow({ x: 50, y: 20 }, { x: 52, y: 60 }, 40)).toBe('M50 20H57V40H43V60H51');
   expect(daysBetween('2027-03-27', '2027-03-29')).toBe(2);
+});
+it('follows a chain of work both ways, but not to other lines that only share a start', () => {
+  const link = (lineId: string) => ({ lineId });
+  // a, then b and x; b, then c. The last two wait for each other, which must not go on for ever.
+  const lines = [{ id: 'a', after: [], before: [link('b'), link('x')] }, { id: 'b', after: [link('a')], before: [link('c')] }, { id: 'c', after: [link('b'), link('d')], before: [link('d')] }, { id: 'd', after: [link('c')], before: [link('c')] }, { id: 'x', after: [link('a')], before: [] }];
+  expect([...chain(lines, 'b')].sort()).toEqual(['a', 'b', 'c', 'd']);
+  expect([...chain(lines, 'x')].sort()).toEqual(['a', 'x']);
 });

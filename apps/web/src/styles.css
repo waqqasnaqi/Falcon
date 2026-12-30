@@ -60,6 +60,7 @@
 .btn[aria-busy='true'] { cursor: progress; }
 .btn[aria-busy='true']::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; background: currentcolor; opacity: 0; animation: appear 0s .25s forwards; }
 .table tbody tr:hover { background: color-mix(in srgb, var(--raised) 70%, transparent); }
+@media (hover: hover) { .grid-rows tbody tr:hover > * { background-image: linear-gradient(color-mix(in srgb, var(--slate) 6%, transparent) 0 0); } }
 /* Fingers need more room than a pointer, and a phone zooms in on a field with smaller text. */
 @media (pointer: coarse) {
   .btn { min-height: 44px; }
@@ -83,6 +84,9 @@
   [data-radix-menu-content] { animation: menu .13s var(--ease); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
   .grow-up { animation: grow-up .45s var(--ease); transform-origin: bottom; }
   .grow-across { animation: grow-across .5s var(--ease); transform-origin: left; }
+  .glide { transition: left .3s var(--ease), width .3s var(--ease), d .3s var(--ease), opacity .15s; }
+  .dragging .glide, [data-zooming] .glide { transition: none; }
+  .about { animation: rise .15s .3s var(--ease) backwards; }
   .saved { animation: saved 1.1s ease-out; }
   .bars-in { animation: fade .5s ease-out backwards; }
   @keyframes panel { from { transform: translateX(24px); opacity: 0; } }

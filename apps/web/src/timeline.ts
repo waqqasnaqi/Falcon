@@ -40,6 +40,16 @@ export function usualDates(plan: Dates, today: string): Dates {
   return { startDate, endDate: end < plan.endDate ? end : plan.endDate };
 }
 
+/** Everything a line waits for, everything that waits for it, and the line itself. */
+export function chain(lines: readonly { id: string; after: { lineId: string }[]; before: { lineId: string }[] }[], id: string): Set<string> {
+  const byId = new Map(lines.map((l) => [l.id, l])), found = new Set([id]);
+  for (const way of ['after', 'before'] as const) {
+    const left = [id];
+    for (let at; (at = left.pop());) for (const { lineId } of byId.get(at)?.[way] ?? []) if (!found.has(lineId)) { found.add(lineId); left.push(lineId); }
+  }
+  return found;
+}
+
 /** An arrow from the end of one bar to the start of another. `y` are the middles of their rows. */
 export function arrow(from: { x: number; y: number }, to: { x: number; y: number }, row: number): string {
   const out = from.x + 7, into = to.x - 9;

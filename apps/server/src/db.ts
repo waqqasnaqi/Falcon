@@ -35,7 +35,7 @@ export interface Schema {
   role: { id: Id; plan_id: string; name: string; grade: number; type_id: string; capability_id: string | null };
   delivery_team: { id: Id; plan_id: string; name: string; organisation_team_id: string | null };
   delivery_team_role: { plan_id: string; team_id: string; role_id: string; quantity: Numeric };
-  project_line: { id: Id; plan_id: string; name: string; workstream: string; start_date: string; end_date: string; status: string; description: Generated<string>; archived: Generated<boolean>; created_at: Timestamp; cost_group_id: string | null };
+  project_line: { id: Id; plan_id: string; name: string; workstream: string; start_date: string; end_date: string; status: string; description: Generated<string>; archived: Generated<boolean>; created_at: Timestamp; cost_group_id: string | null; position: Generated<number> };
   line_team: { id: Id; plan_id: string; line_id: string; team_id: string; allocation: Numeric; cost_excluded: Generated<boolean>; cost_group_id: string | null };
   line_dependency: { id: Id; plan_id: string; line_id: string; after_id: string; gap_days: Generated<number> };
   cost_group: { id: Id; plan_id: string; name: string; parent_id: string | null };

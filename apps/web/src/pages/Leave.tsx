@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { isWeekend, leaveDays, toDay, toIso, type CapacityCalendar } from '@falcon/engine';
@@ -12,7 +12,7 @@ import { countryField, unitFields } from './Capacity.tsx';
 
 type Person = LeavePage['people'][number];
 interface Entry { person: Person; leave: LeaveView }
-type Open = { kind: 'book'; personId?: string; startDate?: string } | { kind: 'leave'; entry: Entry } | { kind: 'day'; day: string };
+type Open = { kind: 'book'; personId?: string; startDate?: string; endDate?: string } | { kind: 'leave'; entry: Entry } | { kind: 'day'; day: string };
 type Span = 'month' | 'quarter' | 'year';
 const MONTHS: Record<Span, number> = { month: 1, quarter: 3, year: 12 };
 type CalendarOf = (person: { countryId: string | null } | null | undefined) => CapacityCalendar;
@@ -67,7 +67,7 @@ export function Leave() {
       </div>
       {!v.people.length && shape !== 'calendar' ? <div className="border-t border-line bg-surface px-6"><Empty title={shape === 'list' ? 'No leave to show' : 'Nobody matches these filters'}>{shape === 'list' ? 'Change the dates or filters to see more.' : 'Change or clear the filters to see more.'}</Empty></div>
         : <div className={`flex min-h-0 flex-1 flex-col ${view.isPlaceholderData ? 'stale' : ''}`}>
-          {shape === 'timeline' ? <Timeline v={v} span={span} pick={pick} book={(personId, startDate) => setOpen({ kind: 'book', personId, startDate })} /> : shape === 'calendar' ? <Calendar v={v} pick={(day) => setOpen({ kind: 'day', day })} /> : <List v={v} pick={pick} />}</div>}
+          {shape === 'timeline' ? <Timeline v={v} span={span} pick={pick} book={(personId, startDate, endDate) => setOpen({ kind: 'book', personId, startDate, endDate })} /> : shape === 'calendar' ? <Calendar v={v} pick={(day) => setOpen({ kind: 'day', day })} /> : <List v={v} pick={pick} />}</div>}
       {open?.kind === 'book' && <LeaveDialog v={v} {...open} onClose={close} onDone={done} />}
       {open?.kind === 'leave' && (open.entry.leave.canEdit ? <LeaveDialog v={v} entry={open.entry} onClose={close} onDone={done} /> : <Dialog title={open.entry.person.name} description={dateRange(open.entry.leave.startDate, open.entry.leave.endDate) + partOf(open.entry.leave)} onClose={close}>
         <p>{plural(open.entry.leave.days, 'working day')}{open.entry.leave.detail && `, ${open.entry.leave.detail.type}`}</p>{open.entry.leave.detail?.note && <p className="mt-1">{open.entry.leave.detail.note}</p>}
@@ -82,7 +82,7 @@ export function Leave() {
 const awayOn = (v: LeavePage, day: string, of: CalendarOf = calendarsOf(v)): Entry[] => v.people.flatMap((person) => person.leave.filter((l) => l.startDate <= day && l.endDate >= day && leaveDays(of(person), l, toDay(day), toDay(day)) > 0).map((leave) => ({ person, leave })));
 
 const WIDTH: Record<Span, number> = { month: 34, quarter: 12, year: 3.4 };
-function Timeline({ v, span, pick, book }: { v: LeavePage; span: Span; pick: (e: Entry) => void; book: (personId: string, day: string) => void }) {
+function Timeline({ v, span, pick, book }: { v: LeavePage; span: Span; pick: (e: Entry) => void; book: (personId: string, from: string, to: string) => void }) {
   const [first, last, px] = [toDay(v.from), toDay(v.to), WIDTH[span]], of = useMemo(() => calendarsOf(v), [v]);
   const days = Array.from({ length: last - first + 1 }, (_, i) => first + i), width = days.length * px;
   const x = (day: number) => (day - first) * px;
@@ -100,9 +100,13 @@ function Timeline({ v, span, pick, book }: { v: LeavePage; span: Span; pick: (e:
   const names = holidayNames(v);
   // On a narrow screen, start at today rather than at the first of the month.
   const box = useRef<HTMLDivElement>(null);
+  /** The days being drawn with a mouse or pen. A finger scrolls, and taps one day. */
+  const [drawing, setDrawing] = useState<{ person: string; from: number; to: number }>(), touch = useRef(false);
+  const drawn = drawing && [Math.min(drawing.from, drawing.to), Math.max(drawing.from, drawing.to)] as const;
+  const dayUnder = (e: MouseEvent<HTMLElement>) => Math.min(last, Math.max(first, first + Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left) / px)));
   useEffect(() => { if (box.current) box.current.scrollLeft = today >= first && today <= last ? Math.max(0, x(today) - 2 * px) : 0; }, [v.from, v.to]);
   return (
-    <div ref={box} tabIndex={0} role="region" aria-label="Leave timeline" className="relative min-h-0 flex-1 overflow-auto border-t border-line bg-surface max-sm:min-h-[70vh]">
+    <div ref={box} tabIndex={0} role="region" aria-label="Leave timeline" className="grid-rows relative min-h-0 flex-1 overflow-auto border-t border-line bg-surface max-sm:min-h-[70vh]">
       <table className="w-max border-separate border-spacing-0">
         <thead><tr>
           <th className="sticky top-0 left-0 z-30 w-(--person) border-b border-line bg-surface pb-1.5 pl-6 text-left align-bottom font-medium text-quiet">Person</th>
@@ -116,12 +120,16 @@ function Timeline({ v, span, pick, book }: { v: LeavePage; span: Span; pick: (e:
         <tbody>{v.people.map((p) => <tr key={p.id}>
           <NameCell className="h-11 pl-6 leading-tight"><span className="block truncate font-medium">{p.name}{p.mine && <span className="font-normal text-quiet"> (you)</span>}</span>{(p.teams || p.countryId) && <span className="block truncate text-[13px] text-quiet">{[p.teams, countryOf(v, p.countryId)].filter(Boolean).join(', ')}</span>}</NameCell>
           <td className={`relative h-11 border-b border-line p-0 ${v.canManage || (v.canBook && p.mine) ? 'cursor-cell' : ''}`} style={{ backgroundImage: shades.get(of(p)), minWidth: width }}
-            onClick={(e) => { if (e.target === e.currentTarget && (v.canManage || (v.canBook && p.mine))) book(p.id, toIso(first + Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left) / px))); }}>
+            onPointerDown={(e) => { touch.current = e.pointerType === 'touch'; if (touch.current || e.button !== 0 || e.target !== e.currentTarget || !(v.canManage || (v.canBook && p.mine))) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const day = dayUnder(e); setDrawing({ person: p.id, from: day, to: day }); }}
+            onPointerMove={(e) => { if (drawing) setDrawing({ ...drawing, to: dayUnder(e) }); }} onPointerCancel={() => setDrawing(undefined)}
+            onPointerUp={() => { if (drawn) { setDrawing(undefined); book(p.id, toIso(drawn[0]), toIso(drawn[1])); } }}
+            onClick={(e) => { if (touch.current && e.target === e.currentTarget && (v.canManage || (v.canBook && p.mine))) { const day = toIso(dayUnder(e)); book(p.id, day, day); } }}>
+            {drawn && drawing.person === p.id && <span aria-hidden className="pointer-events-none absolute top-2.5 z-[1] h-6 rounded-[4px] border border-dashed border-leave bg-leave/20 px-1.5 text-[13px] leading-[22px] whitespace-nowrap" style={{ left: x(drawn[0]), width: (drawn[1] - drawn[0] + 1) * px }}>{drawn[1] > drawn[0] && dateRange(toIso(drawn[0]), toIso(drawn[1]))}</span>}
             {span !== 'month' && months.map((d) => <span key={d} aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-line" style={{ left: x(d) }} />)}
             {today >= first && today <= last && <span aria-hidden className="pointer-events-none absolute inset-y-0 w-0.5 bg-eye" style={{ left: x(today) }} />}
             {p.leave.map((l) => { const [a, b] = [Math.max(first, toDay(l.startDate) + (l.startHalf ? 0.5 : 0)), Math.min(last + 1, toDay(l.endDate) + (l.endHalf ? 0.5 : 1))], w = (b - a) * px, text = l.detail?.type ?? 'Away'; return (
               <button key={l.id} type="button" onClick={() => pick({ person: p, leave: l })} title={`${text}, ${dateRange(l.startDate, l.endDate)}${partOf(l)}`} aria-label={`${p.name}, ${text}, ${dateRange(l.startDate, l.endDate)}${partOf(l)}, ${plural(l.days, 'working day')}`}
-                className="absolute top-2.5 h-6 truncate rounded-[4px] border-l-[3px] border-leave bg-leave/30 px-1.5 text-left text-[13px] leading-6 hover:bg-leave/45" style={{ left: x(a), width: Math.max(w - 1, 5), ...(w < 22 && { padding: 0 }) }}>{w > 36 && text}</button>); })}
+                className="glide absolute top-2.5 h-6 truncate rounded-[4px] border-l-[3px] border-leave bg-leave/30 px-1.5 text-left text-[13px] leading-6 hover:bg-leave/45" style={{ left: x(a), width: Math.max(w - 1, 5), ...(w < 22 && { padding: 0 }) }}>{w > 36 && text}</button>); })}
           </td></tr>)}</tbody>
       </table>
     </div>
@@ -161,9 +169,9 @@ function List({ v, pick }: { v: LeavePage; pick: (e: Entry) => void }) {
   );
 }
 
-export function LeaveDialog({ v, entry, personId, startDate = '', onClose, onDone }: { v: LeavePage; entry?: Entry; personId?: string; startDate?: string; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+export function LeaveDialog({ v, entry, personId, startDate = '', endDate = startDate, onClose, onDone }: { v: LeavePage; entry?: Entry; personId?: string; startDate?: string; endDate?: string; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const l = entry?.leave;
-  const [from, setFrom] = useState(l?.startDate ?? startDate), [to, setTo] = useState(l?.endDate ?? startDate);
+  const [from, setFrom] = useState(l?.startDate ?? startDate), [to, setTo] = useState(l?.endDate ?? endDate);
   const [startHalf, setStartHalf] = useState(l?.startHalf ?? false), [endHalf, setEndHalf] = useState(l?.endHalf ?? false);
   const attempt = useAttempt();
   const [deleting, setDeleting] = useState(false);

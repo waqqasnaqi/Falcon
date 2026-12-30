@@ -212,6 +212,7 @@ export async function buildApp({ db, copies, alerts, setupCode, secureCookies, w
   app.patch('/api/plans/:plan/lines/:line', projectWrite, async (req) => { await plans.updateLine(db, req.user, params(req).plan, params(req).line, parse(s.lineChange, req.body).changes); return { ok: true }; });
   app.post('/api/plans/:plan/lines/:line/move/preview', projectWrite, (req) => movePreview(db, params(req).plan, params(req).line, parse(s.lineMovePreview, req.body).to, hasPermission(req.user.access, 'view-costs')));
   app.post('/api/plans/:plan/lines/:line/move', projectWrite, async (req) => ({ moved: await plans.moveLine(db, req.user, params(req).plan, params(req).line, parse(s.lineMove, req.body)) }));
+  app.post('/api/plans/:plan/lines/:line/place', projectWrite, async (req) => { await plans.placeLine(db, req.user, params(req).plan, params(req).line, parse(s.linePlace, req.body)); return { ok: true }; });
   app.post('/api/plans/:plan/lines/dates', projectWrite, async (req) => { await plans.setLineDates(db, req.user, params(req).plan, parse(s.lineDates, req.body).lines); return { ok: true }; });
   app.post('/api/plans/:plan/dependencies', projectWrite, (req) => plans.createDependency(db, req.user, params(req).plan, parse(s.newDependency, req.body)));
   app.patch('/api/plans/:plan/dependencies/:id', projectWrite, (req) => plans.updateDependency(db, req.user, params(req).plan, params(req).id, parse(s.dependencyChange, req.body).changes));

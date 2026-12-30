@@ -87,7 +87,7 @@ export const JOURNEYS: Journey[] = [
   ] },
   { id: 'leave', title: 'Book leave', lane: 'Team member', stage: 3, why: 'Your team’s capacity goes down by itself, so nobody plans work for you while you are away.', steps: [
     { to: '/leave', does: 'See who else is away on those days.' },
-    { to: '/leave', does: 'Choose [Book leave] and give the first and last day. Half days are fine.', write: 'capacity.leave', tip: 'If the button is missing, ask a SuperAdmin to link your login to you.' },
+    { to: '/leave', does: 'Choose [Book leave] and give the first and last day. Half days are fine.', write: 'capacity.leave', tip: 'You can also drag across the days on the timeline. If the button is missing, ask a SuperAdmin to link your login to you.' },
     { to: '/leave', does: 'To change it, open your leave in the timeline. To drop it, choose [Cancel this leave].', write: 'capacity.leave', tip: 'Others see that you are away, but not the type or your note.' },
   ] },
   { id: 'thank', title: 'Thank someone', lane: 'Team member', stage: 5, why: 'Every thank-you grows a flower in the Kudos garden, where each area has its own island.', steps: [

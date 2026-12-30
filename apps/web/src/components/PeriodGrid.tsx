@@ -30,7 +30,7 @@ export function PeriodGrid({ label, first, periods, stale, children, foot, total
   const wide = periods.length && periods[0]!.label.startsWith('FY') ? 150 : periods[0]?.label.startsWith('Q') ? 112 : isDay(periods[0]) ? 68 : 88;
   const head = 'sticky top-0 z-20 border-b border-line bg-surface px-2 py-1.5 align-bottom font-medium text-quiet';
   return (
-    <div tabIndex={0} role="region" aria-label={label} className={`relative border-t border-line bg-surface ${fill ? 'overflow-x-auto overflow-y-hidden border-b' : 'min-h-0 flex-1 overflow-auto max-sm:min-h-[70vh]'} ${stale ? 'stale' : ''}`}>
+    <div tabIndex={0} role="region" aria-label={label} className={`grid-rows relative border-t border-line bg-surface ${fill ? 'overflow-x-auto overflow-y-hidden border-b' : 'min-h-0 flex-1 overflow-auto max-sm:min-h-[70vh]'} ${stale ? 'stale' : ''}`}>
       <table className={`border-separate border-spacing-0 ${fill ? 'w-full table-fixed' : 'w-max'}`} style={fill ? { minWidth: `calc(var(--person) + ${periods.length * FILL}px)` } : undefined}>
         <colgroup><col style={{ width: 'var(--person)' }} />{columns.map((c) => <col key={c} style={{ width: 100 }} />)}{periods.map((p) => <col key={p.key} style={{ width: fill ? undefined : wide }} />)}</colgroup>
         <thead><tr>
@@ -60,10 +60,10 @@ export function BarRow({ periods, startDate, endDate, label, over = [], muted, m
     <td colSpan={n} className="relative h-10 border-b border-line p-0" style={{ backgroundImage: 'linear-gradient(to right, var(--line) 1px, transparent 1px)', backgroundSize: `${100 / n}% 100%` }}>
       <span className="sr-only">{startDate && endDate && `${date(startDate)} to ${date(endDate)}, `}{label}{marks.map((m) => `. ${m.name}, ${date(m.targetDate)}, ${m.overdue ? 'overdue' : m.status}`).join('')}{over.map((v, i) => (v ? `, ${v}% in total in ${periodLabel(periods[i]!)}` : '')).join('')}</span>
       {now !== undefined && <span aria-hidden className="absolute inset-y-0 w-0.5 bg-eye" style={{ left: share(now) }} />}
-      {startDate && <span aria-hidden className={`absolute top-2 flex h-6 items-center overflow-clip rounded-[4px] ${muted ? 'border border-dashed border-quiet' : 'bg-bar/45'}`} style={{ left: share(from), width: share(Math.max(to - from, 0.04)) }}>
+      {startDate && <span aria-hidden className={`glide absolute top-2 flex h-6 items-center overflow-clip rounded-[4px] ${muted ? 'border border-dashed border-quiet' : 'bg-bar/45'}`} style={{ left: share(from), width: share(Math.max(to - from, 0.04)) }}>
         <span className="sticky left-(--person) px-2 text-[13px] whitespace-nowrap">{label}</span>
       </span>}
-      {marks.map((m) => <span key={m.id} title={`${m.name}, ${date(m.targetDate)}, ${m.overdue ? 'overdue' : m.status}`} className="absolute bottom-0.5 z-[1] -translate-x-1/2 p-1" style={{ left: share(place(periods, m.targetDate)) }}><span className="block size-2.5 rotate-45 rounded-[1px] ring-2 ring-surface" style={{ background: statusColour(m.overdue ? 'Missed' : m.status) }} /></span>)}
+      {marks.map((m) => <span key={m.id} title={`${m.name}, ${date(m.targetDate)}, ${m.overdue ? 'overdue' : m.status}`} className="glide absolute bottom-0.5 z-[1] -translate-x-1/2 p-1" style={{ left: share(place(periods, m.targetDate)) }}><span className="block size-2.5 rotate-45 rounded-[1px] ring-2 ring-surface" style={{ background: statusColour(m.overdue ? 'Missed' : m.status) }} /></span>)}
       {over.map((v, i) => v > 0 && <span key={i} aria-hidden className="absolute top-2 flex h-6 items-center justify-end rounded-[4px] bg-bad-soft px-1.5 text-[13px] font-semibold text-bad" style={{ left: share(Math.max(i, from)), width: share(Math.min(i + 1, to) - Math.max(i, from)) }}>{Math.min(i + 1, to) - Math.max(i, from) > 0.5 && `${v}%`}</span>)}
     </td>
   );

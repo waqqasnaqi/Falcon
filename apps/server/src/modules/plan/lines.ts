@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import type { z } from 'zod';
-import { lineFields, lineTeamFields, type LineField, type LineFilter, type bulkChange, type newLine, type newLineTeam } from '@falcon/shared';
+import { lineFields, lineTeamFields, type LineField, type LineFilter, type bulkChange, type linePlace, type newLine, type newLineTeam } from '@falcon/shared';
 import { applyChanges, columnsFor, outOfDate, type Changes } from '../../changes.ts';
 import type { Db, Tx } from '../../db.ts';
 import { invalid, notFound } from '../../errors.ts';
@@ -22,10 +22,14 @@ async function findLine(tx: Tx, planId: string, lineId: string) {
 
 export const getLineName = async (tx: Tx, planId: string, lineId: string) => (await findLine(tx, planId, lineId)).name;
 
+/** Where a line that joins a workstream goes: last if its lines were put in order by hand, and otherwise by date like the rest. */
+const lastPlace = async (tx: Tx, planId: string, workstream: string) =>
+  (await tx.selectFrom('project_line').select(sql<number>`coalesce(nullif(max(position), 0) + 1, 0)`.as('n')).where('plan_id', '=', planId).where('workstream', '=', workstream).executeTakeFirstOrThrow()).n;
+
 export const createLine = (db: Db, actor: Actor, planId: string, input: z.output<typeof newLine>) => changePlan(db, actor, planId, async (tx, plan) => {
   insidePlan(plan, input);
   const costGroup = await costGroupName(tx, planId, input.costGroupId);
-  const { id } = await tx.insertInto('project_line').values({ plan_id: planId, name: input.name, workstream: input.workstream, start_date: input.startDate, end_date: input.endDate, status: input.status, description: input.description, cost_group_id: input.costGroupId }).returning('id').executeTakeFirstOrThrow();
+  const { id } = await tx.insertInto('project_line').values({ plan_id: planId, name: input.name, workstream: input.workstream, start_date: input.startDate, end_date: input.endDate, status: input.status, description: input.description, cost_group_id: input.costGroupId, position: await lastPlace(tx, planId, input.workstream) }).returning('id').executeTakeFirstOrThrow();
   const { costGroupId: _, ...changes } = input;
   return { entries: [{ record: 'project line', recordId: id, label: input.name, action: 'create', changes: { ...changes, ...(costGroup && { costGroup }) } }], result: id };
 });
@@ -39,7 +43,8 @@ export const updateLine = (db: Db, actor: Actor, planId: string, lineId: string,
   if (!changed.length) return { entries: [], result: undefined };
   const { costGroupId: moved, ...rest } = log;
   const group = moved ? await groupChange(tx, planId, row.cost_group_id, next.costGroupId) : {};
-  await tx.updateTable('project_line').set(columnsFor(COLUMN, changed, next)).where('id', '=', lineId).execute();
+  const joins = changed.includes('workstream') && { position: await lastPlace(tx, planId, next.workstream) };
+  await tx.updateTable('project_line').set({ ...columnsFor(COLUMN, changed, next), ...joins }).where('id', '=', lineId).execute();
   return { entries: [{ record: 'project line', recordId: lineId, label: next.name, action: 'change', changes: { ...rest, ...group } }], result: undefined };
 });
 
@@ -61,10 +66,25 @@ export const changeLines = (db: Db, actor: Actor, planId: string, { lines, start
     for (const k of ['workstream', 'status'] as const) if (next[k] !== row[k]) Object.assign(log, { [k]: { from: row[k], to: next[k] } });
     const filed = archived !== undefined && archived !== row.archived;
     if (!filed && !Object.keys(log).length) continue;
-    await tx.updateTable('project_line').set({ start_date: next.startDate, end_date: next.endDate, cost_group_id: next.costGroupId, workstream: next.workstream, status: next.status, archived: archived ?? row.archived }).where('id', '=', row.id).execute();
+    await tx.updateTable('project_line').set({ start_date: next.startDate, end_date: next.endDate, cost_group_id: next.costGroupId, workstream: next.workstream, status: next.status, archived: archived ?? row.archived, ...(next.workstream !== row.workstream && { position: await lastPlace(tx, planId, next.workstream) }) }).where('id', '=', row.id).execute();
     entries.push({ record: 'project line', recordId: row.id, label: row.name, action: filed ? (archived ? 'archive' : 'restore') : 'change', changes: log });
   }
   return { entries, result: entries.length };
+});
+
+const inOrder = (tx: Tx | Db, planId: string) => tx.selectFrom('project_line').where('plan_id', '=', planId).orderBy('position').orderBy('start_date').orderBy('name', (o) => o.collate('nocase').asc());
+/** Moves a line up or down, or to another workstream. Every line there gets a number, also those a filter hides. */
+export const placeLine = (db: Db, actor: Actor, planId: string, lineId: string, { from, workstream, before }: z.output<typeof linePlace>) => changePlan(db, actor, planId, async (tx) => {
+  const row = await findLine(tx, planId, lineId);
+  if (row.workstream !== from) throw outOfDate([row.name]);
+  const now = (await inOrder(tx, planId).select('id').where('workstream', '=', workstream).execute()).map((l) => l.id), others = now.filter((id) => id !== lineId);
+  const at = before === null ? others.length : others.indexOf(before);
+  if (at < 0) throw outOfDate(['The order']);
+  const was = now.indexOf(lineId);
+  if (was === at) return { entries: [], result: undefined };
+  for (const [i, id] of others.toSpliced(at, 0, lineId).entries()) await tx.updateTable('project_line').set({ position: i + 1, ...(id === lineId && { workstream }) }).where('id', '=', id).execute();
+  const changes = workstream === from ? { order: { from: was + 1, to: at + 1 } } : { workstream: { from, to: workstream } };
+  return { entries: [{ record: 'project line', recordId: lineId, label: row.name, action: 'change', changes }], result: undefined };
 });
 
 export const setArchived = (db: Db, actor: Actor, planId: string, lineId: string, archived: boolean) => changePlan(db, actor, planId, async (tx) => {
@@ -132,7 +152,7 @@ export async function getLines(db: Db | Tx, planId: string, filter: LineFilter =
   if (filter.to) query = query.where('start_date', '<=', filter.to);
   if (filter.q) query = query.where(sql<boolean>`instr(fold(name || ' ' || workstream || ' ' || description), fold(${filter.q})) > 0`);
   const [lines, teams] = await Promise.all([
-    query.orderBy('workstream', (o) => o.collate('nocase').asc()).orderBy('start_date').orderBy('name', (o) => o.collate('nocase').asc()).execute(),
+    query.orderBy('workstream', (o) => o.collate('nocase').asc()).orderBy('position').orderBy('start_date').orderBy('name', (o) => o.collate('nocase').asc()).execute(),
     db.selectFrom('line_team as lt').innerJoin('delivery_team as t', 't.id', 'lt.team_id').select(['lt.id', 'line_id', 'team_id as teamId', 't.name as teamName', 'allocation', 'cost_excluded as costExcluded', 'lt.cost_group_id as costGroupId']).where('lt.plan_id', '=', planId).orderBy('t.name', (o) => o.collate('nocase').asc()).execute(),
   ]);
   const byLine = Map.groupBy(teams, (t) => t.line_id);

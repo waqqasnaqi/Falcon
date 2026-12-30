@@ -60,6 +60,8 @@ const dates = z.object({ startDate: isoDate, endDate: isoDate }).refine(inOrder,
 export const lineMovePreview = z.object({ to: dates.optional() });
 /** `following`: the later lines to move too, as they were shown. Left out, only the line itself moves. */
 export const lineMove = z.object({ from: dates, to: dates, following: z.array(z.object({ id: z.uuid(), to: dates })).max(5000).optional() });
+/** Puts a line above another one, or last in the workstream. `from` is the workstream it was in when it was picked up. */
+export const linePlace = z.object({ from: lineFields.shape.workstream, workstream: lineFields.shape.workstream, before: z.uuid().nullable() });
 export const lineDates = z.object({ lines: z.array(z.object({ id: z.uuid(), from: dates, to: dates })).min(1).max(1000) });
 export const userChange = changesTo(userFields.keyof());
 

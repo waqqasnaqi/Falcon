@@ -92,3 +92,27 @@ describe('saving', () => {
     expect(rows.map((r) => r.changes)).toContainEqual({ name: { from: 'Card rails', to: 'Card payments' } });
   });
 });
+it('keeps lines in the order people put them, for everyone', async () => {
+  const p = await referencePlan(manager), base = `/api/plans/${p.plan}`, ids: Record<string, string> = {};
+  for (const [name, month] of [['A', '04'], ['B', '05'], ['C', '06']] as const) ids[name] = (await manager('POST', `${base}/lines`, { name, workstream: 'Order', startDate: `2027-${month}-01`, endDate: `2027-${month}-20` })).body.id;
+  const order = async (of = base) => (await manager('GET', `${of}/project`)).body.lines.filter((l: any) => l.workstream === 'Order').map((l: any) => l.name).join('');
+  const place = (name: string, before: string | null, more = {}) => manager('POST', `${base}/lines/${ids[name]}/place`, { from: 'Order', workstream: 'Order', before: before && ids[before], ...more });
+  expect(await order()).toBe('ABC');
+  expect((await place('C', 'A')).status).toBe(200); expect(await order()).toBe('CAB');
+  expect((await place('C', null)).status).toBe(200); expect(await order()).toBe('ABC');
+  await place('B', 'A');
+  // Dates no longer decide the order, so a new line goes last even if it starts first.
+  ids.D = (await manager('POST', `${base}/lines`, { name: 'D', workstream: 'Order', startDate: '2027-04-01', endDate: '2027-04-02' })).body.id;
+  expect(await order()).toBe('BACD');
+  // Nothing is written when nothing moves.
+  const revision = async () => (await manager('GET', `${base}/project`)).body.plan.revision, was = await revision();
+  await place('D', null); expect(await revision()).toBe(was);
+  // To another workstream and back, refused when either line has moved in the meantime.
+  expect((await manager('POST', `${base}/lines/${ids.A}/place`, { from: 'Order', workstream: 'Other', before: null })).status).toBe(200);
+  expect(await order()).toBe('BCD');
+  expect((await place('A', 'C')).status).toBe(409);
+  expect((await place('B', 'A')).status).toBe(409);
+  expect((await place('A', 'C', { from: 'Other' })).status).toBe(200); expect(await order()).toBe('BACD');
+  const copy = (await manager('POST', `${base}/duplicate`, { name: 'Same order' })).body.id;
+  expect(await order(`/api/plans/${copy}`)).toBe('BACD');
+});

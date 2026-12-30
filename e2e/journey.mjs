@@ -254,6 +254,26 @@ try {
     // Dates are chosen by financial year, then a quarter or month of it.
     await maya.getByLabel('Dates').selectOption({ label: 'FY 2027/28' }); await maya.waitForURL(/from=2027-04-01&to=2028-03-31/);
     await press(maya, 'Month'); await maya.waitForFunction(() => document.querySelector('th[data-period]').dataset.period === '2027-04');
+    // Closer, and back. The bar grows with its column.
+    const wide = () => maya.locator('th[data-period="2027-04"]').evaluate((th) => th.offsetWidth), fits = await wide();
+    await press(maya, 'Zoom in'); assert.ok(Math.abs(await wide() - fits * 1.5) < 2);
+    await maya.locator('th[data-period="2027-05"]').hover(); await maya.keyboard.down('Control'); await maya.mouse.wheel(0, -100); await maya.keyboard.up('Control');
+    await maya.waitForFunction((w) => document.querySelector('th[data-period="2027-04"]').offsetWidth > w, fits * 1.6);
+    await press(maya, 'Zoom out'); await press(maya, 'Zoom out'); await maya.getByRole('button', { name: 'Zoom out' }).and(maya.locator(':disabled')).waitFor(); assert.equal(await wide(), fits);
+    // Pointing at a bar tells what it is about.
+    await row('Card rails').locator('[data-bar]').hover(); await maya.locator('[data-about]').getByText('Card rails').waitFor(); await maya.mouse.move(5, 5); await maya.locator('[data-about]').waitFor({ state: 'detached' });
+    // Sorting is for looking. The plan's own order is changed from the menu or by dragging, and can be undone.
+    const names = () => maya.locator('tr[data-line] th input[aria-label^="Name of"]').evaluateAll((all) => all.map((i) => i.value)), until = (want) => maya.waitForFunction((w) => [...document.querySelectorAll('tr[data-line] th input[aria-label^="Name of"]')].map((i) => i.value).join('|') === w, want.join('|'));
+    const own = await names(); assert.ok(own.length > 1);
+    await press(maya, 'Line'); await press(maya, 'Line'); await maya.locator('th[aria-sort=descending]').waitFor(); await accessible(maya, 'plan-sorted'); await press(maya, 'Back to the plan’s order'); await until(own);
+    const streams = await maya.locator('tr[data-line]').evaluateAll((all) => all.map((tr) => { let at = tr; while (!at.dataset.row.startsWith('g-')) at = at.previousElementSibling; return at.dataset.row; })), k = streams.findIndex((g, i) => g === streams[i + 1]);
+    const swapped = own.with(k, own[k + 1]).with(k + 1, own[k]);
+    await menu(maya, `Actions for ${own[k]}`, 'Move down'); await until(swapped);
+    await maya.getByRole('button', { name: 'Undo' }).last().click(); await until(own);
+    const two = own.slice(k, k + 2); await row(two[1]).hover();
+    const dots = await row(two[1]).locator('[data-move]').boundingBox(), up = await row(two[0]).boundingBox();
+    await maya.mouse.move(dots.x + 8, dots.y + 20); await maya.mouse.down(); await maya.mouse.move(dots.x + 8, dots.y + 8); await maya.mouse.move(dots.x + 12, up.y + 4, { steps: 4 }); await maya.mouse.up(); await until(swapped);
+    await maya.reload(); await row(own[k]).waitFor(); await until(swapped);
     await maya.getByLabel('Quarter or month').selectOption({ label: 'Q1, Apr to Jun' }); await maya.waitForURL(/to=2027-06-30/);
     await maya.waitForFunction(() => document.querySelectorAll('th[data-period]').length === 3); await accessible(maya, 'plan-dates');
     await maya.getByLabel('Quarter or month').selectOption({ label: 'May 2027' }); await maya.waitForURL(/from=2027-05-01&to=2027-05-31/);
@@ -494,6 +514,12 @@ try {
     await admin.getByLabel('Person in the directory').selectOption({ index: 1 });
     await press(admin, 'Save access');
     const sam = await signIn('sam', {}, 'Leave'), cara = await signIn('cara', {}, 'Leave');
+    // Drawn across the days of the timeline, both ways.
+    await sam.goto(`${URL_}/leave?on=2099-06-01`);
+    const days = sam.getByRole('row', { name: /^Sam Lee/ }).locator('td').first(), strip = await days.boundingBox(), day = strip.width / 30;
+    await sam.mouse.move(strip.x + day * 9.5, strip.y + 20); await sam.mouse.down(); await sam.mouse.move(strip.x + day * 7.5, strip.y + 20, { steps: 3 }); await sam.mouse.up();
+    assert.deepEqual([await sam.getByLabel('First day').inputValue(), await sam.getByLabel('Last day').inputValue()], ['2099-06-08', '2099-06-10']);
+    await press(sam, 'Cancel');
     await press(sam, 'Book leave');
     await fill(sam, { 'First day': '2099-06-01', 'Last day': '2099-06-02', Note: 'Hospital visit', Type: 'Sick leave' });
     await sam.getByLabel('Ends at midday').check();
