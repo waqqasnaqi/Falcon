@@ -215,6 +215,9 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await maya.reload(); await maya.getByLabel('Name of Rehearsal').waitFor();
     assert.equal(await day('Card rails', 'Start'), '2027-04-01');
+    // Card rails is all of April, so its bar has to cover that column exactly. A pixel is a third of a day here.
+    const [drawn, april] = [await row('Card rails').locator('[data-bar]').boundingBox(), await maya.locator('th[data-period="2027-04"]').boundingBox()];
+    assert.ok(Math.abs(drawn.x - april.x) < 0.1 && Math.abs(drawn.width - april.width) < 0.1, `the bar is at ${drawn.x}, ${drawn.width} wide, and April at ${april.x}, ${april.width} wide`);
     // Pulling the end moves what follows, and one Undo puts all of it back.
     await drag('Card rails', 'end', 5);
     await dialog.getByRole('button', { name: 'Move 3 lines' }).click();

@@ -79,7 +79,8 @@ export function PlanGrid({ ref, onZoom, onSort, data, canWrite, act, stale, view
 
   // The columns are measured rather than assumed. They share the space that the table leaves, so only the timeline stretches.
   const [edges, setEdges] = useState<Edge[]>([]), [head, setHead] = useState(0), [room, setRoom] = useState(0);
-  const measure = () => [...table.current!.querySelectorAll<HTMLElement>('th[data-period]')].map((th) => ({ from: th.dataset.from!, to: th.dataset.to!, left: th.offsetLeft, width: th.offsetWidth }));
+  // In parts of a pixel, as a day can be under three pixels wide.
+  const measure = () => { const zero = table.current!.getBoundingClientRect().left; return [...table.current!.querySelectorAll<HTMLElement>('th[data-period]')].map((th) => { const r = th.getBoundingClientRect(); return { from: th.dataset.from!, to: th.dataset.to!, left: r.left - zero, width: r.width }; }); };
   useLayoutEffect(() => {
     const read = () => { const next = measure(); setEdges((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next)); setHead(table.current!.tHead!.offsetHeight); setRoom(scroller.current!.clientWidth - (next[0]?.left ?? 0)); };
     read();
@@ -162,6 +163,8 @@ export function PlanGrid({ ref, onZoom, onSort, data, canWrite, act, stale, view
     if (held && !line) return;
     const spot = (ev: { clientX: number; clientY: number }) => { const r = table.current!.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
     const from = spot(e), still = e.pointerType === 'touch' || !live, fromDay = dayAt(measure(), from.x);
+    // A bar counts from the middle of the day it is held by, so it moves by the nearest whole days wherever that is.
+    const nudge = line ? (xOf(measure(), fromDay) + xOf(measure(), fromDay, 'right')) / 2 - from.x : 0;
     if (e.pointerType !== 'touch') e.preventDefault();
     const grip = (target.dataset.grip ?? 'move') as Grip | 'link', stream = blank?.dataset.draw;
     let now: Drag | undefined, moved = false;
@@ -175,7 +178,7 @@ export function PlanGrid({ ref, onZoom, onSort, data, canWrite, act, stale, view
       if (!moved && Math.hypot(at.x - from.x, at.y - from.y) < SMALL) return;
       moved = true;
       if (handle) { show({ kind: 'row', id: line!.id, ...at, gap: Math.max(1, Math.min(rows.length, Math.round((at.y - table.current!.tHead!.offsetHeight) / ROW))) }); return; }
-      const day = dayAt(measure(), at.x);
+      const day = dayAt(measure(), at.x + nudge);
       if (stream !== undefined) show({ kind: 'draw', stream, dates: day < fromDay ? { startDate: day < plan.startDate ? plan.startDate : day, endDate: fromDay } : { startDate: fromDay, endDate: day > plan.endDate ? plan.endDate : day }, ...at });
       else if (grip === 'link') show({ kind: 'link', id: line!.id, ...at });
       else show({ kind: 'bar', id: line!.id, dates: pull(line!, grip, daysBetween(fromDay, day), plan), ...at });
@@ -363,14 +366,15 @@ function About({ line, column, currency, x, box }: { line: LineView; column: Edg
 /** The line's bar, drawn to the day across all columns, so it can glide to new dates in one piece. Darker means costlier. */
 function Bar({ line, saved, edges, peak, today, live }: { line: LineView; saved: LineView; edges: Edge[]; peak: number; today: string; live: boolean }) {
   const start = edges[0]!, end = edges.at(-1)!, pulled = line !== saved;
-  const at = (day: string, side?: 'left' | 'right') => xOf(edges, day, side) - start.left, shown = (day: string) => day >= start.from && day <= end.to;
+  // Measured from inside the cell, which begins after its border.
+  const zero = start.left + 1, at = (day: string, side?: 'left' | 'right') => xOf(edges, day, side) - zero, shown = (day: string) => day >= start.from && day <= end.to;
   const middle = (day: string) => (at(day) + at(day, 'right')) / 2;
   const span = (l: LineView) => { const left = at(l.startDate); return { left, width: at(l.endDate, 'right') - left }; };
   const { left, width } = span(line), first = shown(line.startDate), last = shown(line.endDate);
   // While a bar is being pulled its old costs would mislead.
   const shades = edges.filter((e) => line.startDate <= e.to && line.endDate >= e.from).map((e) => {
     const cost = pulled ? undefined : costIn(line.costs, e), strength = pulled ? 70 : cost ? 35 + 65 * (Number(cost) / peak) : 35;
-    return `color-mix(in srgb, var(--bar) ${strength}%, var(--surface)) ${Math.max(0, e.left - start.left - left)}px ${e.left - start.left + e.width - left}px`;
+    return `color-mix(in srgb, var(--bar) ${strength}%, var(--surface)) ${Math.max(0, e.left - zero - left)}px ${e.left - zero + e.width - left}px`;
   });
   const grip = 'absolute inset-y-0 w-2 cursor-ew-resize rounded-[2px] opacity-0 group-hover/line:opacity-100 bg-slate';
   return <>
