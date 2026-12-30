@@ -20,6 +20,10 @@ export const setupInput = z.object({ code: z.string().trim().min(1, 'Enter the s
 export const passwordChange = z.object({ current: z.string().min(1, 'Enter your current password').max(200), next: newPassword });
 export const newUser = z.object({ username, password: newPassword, groupIds: z.array(z.uuid()).default([]), personId: z.uuid().nullable().default(null) });
 export const passwordReset = z.object({ password: newPassword });
+/** Many users at once: groups to put them in and groups to take them out of. */
+export const usersGroupsChange = z.object({ userIds: z.array(z.uuid()).min(1, 'Choose at least one user').max(500, 'Choose at most 500 users at a time'), add: z.array(z.uuid()).default([]), remove: z.array(z.uuid()).default([]) })
+  .refine((v) => v.add.length + v.remove.length > 0, { message: 'Choose a group to add or remove', path: ['add'] })
+  .refine((v) => !v.add.some((g) => v.remove.includes(g)), { message: 'A group cannot be both added and removed', path: ['remove'] });
 
 const atMostTenYears = (p: { startDate: string; endDate: string }) => {
   const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));

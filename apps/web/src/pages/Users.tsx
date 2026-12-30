@@ -11,7 +11,7 @@ import { AREA_LEVELS, KudosAreas } from '../components/KudosAreas.tsx';
 import { LEVEL_NAMES } from './Access.tsx';
 
 const CAPABILITIES = Object.keys(CAPABILITY_NAMES) as Capability[], ALL_PAGES = Object.keys(PAGES) as Page[];
-type Open = { kind: 'user'; user?: UserView } | { kind: 'password'; user: UserView } | { kind: 'group'; group?: AccessGroupView } | { kind: 'role'; role?: AccessRoleView; /** Starts a new role from an existing one. */ copy?: AccessRoleView } | { kind: 'delete'; title: string; note: string; path: string };
+type Open = { kind: 'user'; user?: UserView } | { kind: 'bulk'; users: UserView[] } | { kind: 'password'; user: UserView } | { kind: 'group'; group?: AccessGroupView } | { kind: 'role'; role?: AccessRoleView; /** Starts a new role from an existing one. */ copy?: AccessRoleView } | { kind: 'delete'; title: string; note: string; path: string };
 const Ticks = ({ legend, name, options, chosen }: { legend: string; name: string; options: { id: string; name: string }[]; chosen: readonly string[] }) => (
   <fieldset><legend className="mb-1 font-medium">{legend}</legend>
     {options.map((g) => <label key={g.id} className="flex items-center gap-2 py-1"><input type="checkbox" name={name} value={g.id} defaultChecked={chosen.includes(g.id)} className="size-4 accent-(--slate)" />{g.name}</label>)}
@@ -30,12 +30,15 @@ export function Users() {
   const view = useQuery({ queryKey: ['users', query], queryFn: () => get<UsersView>(`/users?${query}`), placeholderData: keepPreviousData });
   const people = useQuery({ queryKey: ['person-names'], queryFn: () => get<PersonName[]>('/people/names') });
   const [open, setOpen] = useState<Open>();
+  const [picked, setPicked] = useState<string[]>([]);
   const notify = useNotify();
   if (view.isPending) return <main className="px-6"><Loading /></main>;
   if (view.error) return <main className="px-6"><Failed error={view.error} retry={view.refetch} /></main>;
   const { users, total, groups, roles, areas } = view.data;
   const close = () => setOpen(undefined);
   const done = async (message: string) => { await refresh(); close(); notify({ message }); };
+  const chosen = users.filter((u) => picked.includes(u.id)), allChosen = users.length > 0 && chosen.length === users.length;
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const roleNames = (g: AccessGroupView) => g.roleIds.map((id) => roles.find((r) => r.id === id)?.name).join(', ');
   const box = 'relative overflow-x-auto rounded-[8px] border border-line bg-surface', actions = <th><span className="sr-only">Actions</span></th>;
   return (
@@ -51,10 +54,13 @@ export function Users() {
           { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }] }, { key: 'show', label: 'Show', all: 'Everyone', more: true, options: [{ value: 'super', label: 'SuperAdmins' }, { value: 'never', label: 'Never signed in' }] }, { key: 'dates', label: 'Last signed in', type: 'dates', all: 'Any time', more: true }]} />}
       </div>
 
+      {tab === 'users' && chosen.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-3 rounded-[8px] border border-line bg-raised px-4 py-2">
+        <span className="font-medium">{plural(chosen.length, 'user')} selected</span>
+        <Button variant="main" onClick={() => setOpen({ kind: 'bulk', users: chosen })}>Change groups</Button><Button onClick={() => setPicked([])}>Clear selection</Button></div>}
       {tab === 'users' && (users.length ? <div className={box}><table className="table">
-        <thead><tr><th>Username</th><th>Person</th><th>Groups</th><th>Last signed in</th><th>Status</th>{actions}</tr></thead>
+        <thead><tr><th className="w-10"><input type="checkbox" aria-label="Select all shown users" checked={allChosen} onChange={() => setPicked(allChosen ? [] : users.map((u) => u.id))} className="size-4 accent-(--slate)" /></th><th>Username</th><th>Person</th><th>Groups</th><th>Last signed in</th><th>Status</th>{actions}</tr></thead>
         <tbody>{users.map((u) => (
-          <tr key={u.id}><td className="font-medium">{u.username}</td><td>{u.personName ?? <span className="text-quiet">Not linked</span>}</td>
+          <tr key={u.id}><td><input type="checkbox" aria-label={`Select ${u.username}`} checked={picked.includes(u.id)} onChange={() => toggle(u.id)} className="size-4 accent-(--slate)" /></td><td className="font-medium">{u.username}</td><td>{u.personName ?? <span className="text-quiet">Not linked</span>}</td>
             <td>{u.superAdmin ? 'SuperAdmin, full access' : groups.filter((g) => u.groupIds.includes(g.id)).map((g) => g.name).join(', ') || <span className="text-quiet">None, so no access</span>}</td>
             <td className="whitespace-nowrap">{u.lastSignIn ? dateTime(u.lastSignIn) : <span className="text-quiet">Not recorded</span>}</td><td>{u.active ? 'Active' : <span className="text-quiet">Inactive</span>}</td>
             <td className="num py-1!"><RowMenu label={`Actions for ${u.username}`} items={[{ label: 'Change access', run: () => setOpen({ kind: 'user', user: u }) }, u.username !== me && { label: 'Reset password', run: () => setOpen({ kind: 'password', user: u }) }]} /></td></tr>
@@ -88,6 +94,15 @@ export function Users() {
             <option value="">Not linked</option>{people.data?.filter((p) => p.active || p.id === open.user?.personId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Field>
           <Ticks legend="Groups" name="groupIds" options={groups} chosen={open.user?.groupIds ?? []} />
+        </Form></Dialog>}
+      {open?.kind === 'bulk' && <Dialog title={`Change groups for ${plural(open.users.length, 'user')}`} description="Ticked groups are added to everyone selected. Groups ticked under Remove are taken away. Other groups are left alone." onClose={close}>
+        <Form submit="Apply" onCancel={close} action={async (_v, data) => {
+          const add = data.getAll('add'), remove = data.getAll('remove');
+          const { changed } = await api<{ changed: number }>('POST', '/users/groups', { userIds: open.users.map((u) => u.id), add, remove });
+          setPicked([]);
+          await done(`Groups changed for ${plural(changed, 'user')}`);
+        }}>
+          <Ticks legend="Add to" name="add" options={groups} chosen={[]} /><Ticks legend="Remove from" name="remove" options={groups} chosen={[]} />
         </Form></Dialog>}
       {open?.kind === 'password' && <Dialog title={`Reset the password of ${open.user.username}`} description="They are signed out everywhere, and the old password stops working." onClose={close}>
         <Form submit="Reset password" onCancel={close} action={async ({ password }) => { await api('POST', `/users/${open.user.id}/password`, { password }); await done(`Password of ${open.user.username} reset`); }}>

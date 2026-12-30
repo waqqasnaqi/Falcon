@@ -211,6 +211,30 @@ export async function changeUser(db: Db, actor: Actor, id: string, changes: Chan
   });
 }
 
+/** Puts many users in some groups and takes them out of others, in one save. Users already in the right state are left alone. */
+export async function changeUsersGroups(db: Db, actor: Actor, input: { userIds: string[]; add: string[]; remove: string[] }): Promise<{ changed: number }> {
+  const userIds = [...new Set(input.userIds)];
+  return db.transaction().execute(async (tx) => {
+    const users = await tx.selectFrom('user_account').select(['id', 'username']).where('id', 'in', userIds).execute();
+    if (users.length !== userIds.length) throw notFound('user');
+    const groups = new Set((await getGroups(tx)).map((g) => g.id));
+    if ([...input.add, ...input.remove].some((g) => !groups.has(g))) throw notFound('group');
+    const members = await tx.selectFrom('group_member').select(['user_id', 'group_id']).where('user_id', 'in', userIds).execute();
+    let changed = 0;
+    for (const user of users) {
+      const before = members.filter((m) => m.user_id === user.id).map((m) => m.group_id);
+      const next = [...new Set([...before, ...input.add])].filter((g) => !input.remove.includes(g));
+      const adding = next.filter((g) => !before.includes(g)), removing = before.filter((g) => !next.includes(g));
+      if (!adding.length && !removing.length) continue;
+      if (removing.length) await tx.deleteFrom('group_member').where('user_id', '=', user.id).where('group_id', 'in', removing).execute();
+      if (adding.length) await tx.insertInto('group_member').values(adding.map((group_id) => ({ group_id, user_id: user.id }))).execute();
+      await audit(tx, actor, { record: 'user', recordId: user.id, label: user.username, action: 'change', changes: { groups: { from: await groupNames(tx, before.sort()), to: await groupNames(tx, next.sort()) } } });
+      changed++;
+    }
+    return { changed };
+  });
+}
+
 export const loginOf = (tx: Tx, personId: string) => tx.selectFrom('user_account').select(['username', 'active']).where('person_id', '=', personId).executeTakeFirst();
 export const unlinkPerson = (tx: Tx, personId: string) => tx.updateTable('user_account').set({ person_id: null }).where('person_id', '=', personId).execute();
 export const peopleWithLogin = async (db: Db) => (await db.selectFrom('user_account').select('person_id').where('person_id', 'is not', null).execute()).map((u) => u.person_id!);

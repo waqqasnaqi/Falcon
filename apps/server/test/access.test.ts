@@ -63,6 +63,17 @@ describe('administration', () => {
     await s.admin('PATCH', `/api/users/${id}`, { changes: { active: { from: true, to: false } } });
     expect((await user('GET', '/api/plans')).status).toBe(401);
   });
+  it('adds and removes groups for many users at once, leaving the rest alone', async () => {
+    const a = (await s.admin('POST', '/api/users', { username: 'bulk-a', password: PASSWORD })).body.id, b = (await s.admin('POST', '/api/users', { username: 'bulk-b', password: PASSWORD })).body.id;
+    const [g1, g2] = (await s.admin('GET', '/api/users')).body.groups.map((g: any) => g.id);
+    const bulk = (body: object) => s.admin('POST', '/api/users/groups', { userIds: [a, b], add: [], remove: [], ...body });
+    expect((await bulk({ add: [g1] })).body).toEqual({ changed: 2 });
+    expect((await bulk({ add: [g1] })).body).toEqual({ changed: 0 });
+    expect((await bulk({ add: [g2], remove: [g1] })).body).toEqual({ changed: 2 });
+    expect((await find('bulk-a')).groupIds).toEqual([g2]);
+    expect((await bulk({ add: [g1], remove: [g1] })).status).toBe(422);
+    expect((await bulk({})).status).toBe(422);
+  });
   it('refuses writes sent from another site', async () => {
     expect((await s.admin('POST', '/api/users', {}, { origin: 'https://evil.example' })).status).toBe(403);
     expect((await s.admin('POST', '/api/users', {}, { origin: 'null' })).status).toBe(403);

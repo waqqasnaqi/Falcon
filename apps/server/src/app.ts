@@ -145,6 +145,7 @@ export async function buildApp({ db, copies, alerts, setupCode, secureCookies, w
   const superAdmin = { config: { access: { superAdmin: true as const } } };
   page('/users', { superAdmin: true }, async (req) => access.listUsers(db, parse(s.userFilter, req.query), (await workspace()).timeZone), sheets.userSheets);
   app.post('/api/users', superAdmin, async (req) => ({ id: await access.createUser(db, req.user, parse(s.newUser, req.body)) }));
+  app.post('/api/users/groups', superAdmin, async (req) => access.changeUsersGroups(db, req.user, parse(s.usersGroupsChange, req.body)));
   app.patch('/api/users/:id', superAdmin, async (req) => { await access.changeUser(db, req.user, params(req).id, parse(s.userChange, req.body).changes); return { ok: true }; });
   app.put('/api/users/:id/area', superAdmin, async (req) => { await access.setUserArea(db, req.user, params(req).id, parse(s.userAreaChange, req.body)); return { ok: true }; });
   app.post('/api/users/:id/password', superAdmin, async (req) => { await access.resetPassword(db, req.user, params(req).id, parse(s.passwordReset, req.body).password); return { ok: true }; });
